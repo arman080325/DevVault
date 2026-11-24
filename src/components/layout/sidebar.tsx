@@ -27,6 +27,7 @@ interface SidebarProps {
   isAuthenticated?: boolean;
   onOpenAuth?: (mode?: "sign-in" | "sign-up") => void;
   onSignOut?: () => void;
+  syncStatus?: "synced" | "local" | "syncing" | "error" | "offline";
 }
 
 interface NavItem {
@@ -46,8 +47,33 @@ export function Sidebar({
   isAuthenticated = false,
   onOpenAuth,
   onSignOut,
+  syncStatus,
 }: SidebarProps) {
   const { open, setOpen } = useSidebar();
+
+  const syncLabel = {
+    synced: "Synced Vault",
+    syncing: "Syncing Vault...",
+    offline: "Offline Vault",
+    error: "Sync Issue",
+    local: "Local Vault",
+  }[syncStatus || "synced"];
+
+  const syncDotColor = {
+    synced: "bg-emerald-500",
+    syncing: "bg-amber-500",
+    offline: "bg-stone-400",
+    error: "bg-rose-500",
+    local: "bg-amber-500",
+  }[syncStatus || "synced"];
+
+  const syncTextColor = {
+    synced: "text-emerald-600 dark:text-emerald-400",
+    syncing: "text-amber-600 dark:text-amber-400",
+    offline: "text-stone-500 dark:text-stone-400",
+    error: "text-rose-600 dark:text-rose-400",
+    local: "text-amber-600 dark:text-amber-400",
+  }[syncStatus || "synced"];
 
   const displayName = userProfile?.name || "Alex Lin";
   const displayRole = userProfile?.role || "Personal vault";
@@ -291,9 +317,9 @@ export function Sidebar({
                       <b className="whitespace-nowrap overflow-hidden text-ellipsis block">
                         {displayName}
                       </b>
-                      <small className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block animate-pulse shrink-0" />
-                        Synced Vault
+                      <small className={`flex items-center gap-1.5 ${syncTextColor} font-medium`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${syncDotColor} inline-block ${syncStatus === "syncing" ? "animate-spin" : "animate-pulse"} shrink-0`} />
+                        {syncLabel}
                       </small>
                     </div>
                     <Icon name="chevron" size={14} />
@@ -314,7 +340,7 @@ export function Sidebar({
                     type="button"
                     className="sidebar-profile-compact"
                     onClick={() => handleNavClick("settings")}
-                    title={`${displayName} (${displayRole}) — Synced`}
+                    title={`${displayName} (${displayRole}) — ${syncLabel}`}
                     aria-label={`${displayName} profile`}
                   >
                     <span className="avatar-circle overflow-hidden">
@@ -477,9 +503,9 @@ export function Sidebar({
                     <b className="whitespace-nowrap overflow-hidden text-ellipsis block">
                       {displayName}
                     </b>
-                    <small className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block animate-pulse shrink-0" />
-                      Synced Vault
+                    <small className={`flex items-center gap-1.5 ${syncTextColor} font-medium`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${syncDotColor} inline-block ${syncStatus === "syncing" ? "animate-spin" : "animate-pulse"} shrink-0`} />
+                      {syncLabel}
                     </small>
                   </div>
                   <Icon name="chevron" size={14} />

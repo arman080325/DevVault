@@ -20,6 +20,7 @@ import { avatarService } from "@/services/avatar-service";
 import { resourceService } from "@/services/resource-service";
 import { collectionService } from "@/services/collection-service";
 import { migrationService } from "@/services/migration-service";
+import { offlineSyncService } from "@/services/offline-sync-service";
 import { executeThemeTransition } from "@/lib/theme-transition";
 import { type User, type Session } from "@supabase/supabase-js";
 import {
@@ -114,6 +115,8 @@ function DashboardContent() {
   const [syncError, setSyncError] = React.useState<boolean>(false);
   const [isSyncBannerDismissed, setIsSyncBannerDismissed] = React.useState<boolean>(false);
   const [isLocalBannerDismissed, setIsLocalBannerDismissed] = React.useState<boolean>(false);
+  const [pendingSyncCount, setPendingSyncCount] = React.useState<number>(0);
+  const [isSyncEngineActive, setIsSyncEngineActive] = React.useState<boolean>(false);
 
   // User Profile State
   const [userProfile, setUserProfile] = React.useState<UserProfile>({
@@ -299,6 +302,9 @@ function DashboardContent() {
     const handleOnline = () => {
       setIsOnline(true);
       setSyncError(false);
+      if (authUser) {
+        offlineSyncService.synchronize(authUser.id).catch(() => {});
+      }
     };
     const handleOffline = () => setIsOnline(false);
 
@@ -308,17 +314,47 @@ function DashboardContent() {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, []);
+  }, [authUser]);
+
+  // Offline Synchronization Queue Subscription
+  React.useEffect(() => {
+    if (!authUser) {
+      setPendingSyncCount(0);
+      setIsSyncEngineActive(false);
+      return;
+    }
+
+    offlineSyncService.getPendingCount(authUser.id).then(setPendingSyncCount).catch(() => {});
+
+    const unsubscribe = offlineSyncService.subscribe((event) => {
+      if (event.userId === authUser.id) {
+        setPendingSyncCount(event.pendingCount);
+        setIsSyncEngineActive(event.isSyncing);
+        if (event.lastError) {
+          setSyncError(true);
+        }
+      }
+    });
+
+    if (navigator.onLine) {
+      offlineSyncService.synchronize(authUser.id).catch(() => {});
+    }
+
+    return () => {
+      unsubscribe();
+    };
+  }, [authUser]);
 
   const syncStatus: "synced" | "local" | "syncing" | "error" | "offline" = React.useMemo(() => {
     if (!isOnline) return "offline";
-    if (isMigrating) return "syncing";
+    if (isMigrating || isSyncEngineActive) return "syncing";
     if (syncError) return "error";
+    if (pendingSyncCount > 0) return "syncing";
     if (authUser) {
       return migrationAvailable ? "local" : "synced";
     }
     return "local";
-  }, [isOnline, isMigrating, syncError, authUser, migrationAvailable]);
+  }, [isOnline, isMigrating, isSyncEngineActive, syncError, pendingSyncCount, authUser, migrationAvailable]);
 
   const handleOpenAuth = React.useCallback((mode: "sign-in" | "sign-up" = "sign-in") => {
     setAuthModalMode(mode);
@@ -506,7 +542,7 @@ function DashboardContent() {
 
   const handleSaveResource = async (newRes: Partial<FigmaResource>) => {
     // Duplicate URL detection
-    if (newRes.url && authUser) {
+    if (newRes.url && authUser && isOnline) {
       const isDupe = await resourceService.checkDuplicateUrl(authUser.id, newRes.url);
       if (isDupe) {
         showToast("Notice: URL already in your vault");
@@ -516,14 +552,20 @@ function DashboardContent() {
     const created = await resourceService.createResource(authUser?.id || null, newRes);
     setResources((prev) => [created, ...prev]);
 
+    if (!isOnline || created.isPendingSync) {
+      showToast("Saved locally (pending cloud sync)");
+      if (authUser) {
+        setPendingSyncCount((c) => c + 1);
+      }
+    } else {
+      showToast("Resource captured to vault");
+    }
+
     // Refresh collection counts if assigned to a shelf
-    if (authUser && created.collection) {
+    if (authUser && created.collection && isOnline) {
       const refreshedCols = await collectionService.fetchCollections(authUser.id);
       if (refreshedCols.length > 0) setCollections(refreshedCols);
     }
-
-    setToast(true);
-    window.setTimeout(() => setToast(false), 3200);
   };
 
   const handleUpdateResource = React.useCallback(

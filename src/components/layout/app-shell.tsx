@@ -179,6 +179,7 @@ function AppShellContent({
         isAuthenticated={isAuthenticated}
         onOpenAuth={onOpenAuth}
         onSignOut={onSignOut}
+        syncStatus={syncStatus}
       />
       <div className="app-column">
         <TopNav

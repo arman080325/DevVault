@@ -15,6 +15,7 @@ import {
   paginateResources,
 } from "@/lib/search/search-matcher";
 import { resourceCache } from "@/lib/cache/resource-cache";
+import { offlineQueueDB } from "@/lib/offline/offline-queue-db";
 
 export interface SearchResourceCriteria {
   query?: string;
@@ -648,10 +649,16 @@ export const resourceService = {
     resource: Partial<FigmaResource>
   ): Promise<FigmaResource> {
     const norm = normalizeUrl(resource.url);
+    const clientUuid =
+      resource.remoteId ||
+      (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : undefined);
 
     // Default object
     const created: FigmaResource = {
       id: resource.id || Date.now(),
+      remoteId: clientUuid,
       kind: resource.kind || "article",
       source: resource.source || "Web",
       domain: resource.domain || "example.com",
@@ -669,14 +676,18 @@ export const resourceService = {
       pinned: resource.pinned || false,
       favorite: resource.favorite || false,
       imageUrl: resource.imageUrl,
+      isPendingSync: Boolean(userId),
     };
 
+    const isOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
     const supabase = getBrowserSupabase();
+    let remoteSaved = false;
 
-    if (supabase && userId) {
+    if (supabase && userId && isOnline) {
       try {
         const { data: inserted, error } = await (supabase.from("resources") as any)
           .insert({
+            id: clientUuid,
             user_id: userId,
             title: created.title,
             original_url: created.url || null,
@@ -697,10 +708,18 @@ export const resourceService = {
           .single();
 
         if (error) {
-          console.warn("Error inserting resource into Supabase:", error);
-          throw error;
+          if (error.code === "23505") {
+            // Already exists in remote database: treat as idempotent success
+            remoteSaved = true;
+            created.isPendingSync = false;
+          } else {
+            console.warn("Error inserting resource into Supabase:", error);
+            throw error;
+          }
         } else if (inserted) {
           created.remoteId = inserted.id;
+          created.isPendingSync = false;
+          remoteSaved = true;
 
           // Log Activity Event: CAPTURED
           try {
@@ -752,6 +771,23 @@ export const resourceService = {
       } catch (err) {
         console.warn("createResource remote error:", err);
       }
+    }
+
+    // If authenticated and not confirmed remotely (offline or error), enqueue in durable IndexedDB queue
+    if (userId && !remoteSaved) {
+      try {
+        created.isPendingSync = true;
+        await offlineQueueDB.enqueue({
+          idempotencyKey: clientUuid || `queue_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
+          ownerUserId: userId,
+          resourcePayload: created,
+          status: "pending",
+        });
+      } catch (qErr) {
+        console.warn("Failed to enqueue offline capture:", qErr);
+      }
+    } else if (!userId) {
+      created.isPendingSync = false;
     }
 
     // Update local cache if not authenticated or as an offline fallback
