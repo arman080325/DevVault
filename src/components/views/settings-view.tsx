@@ -711,6 +711,65 @@ export function SettingsView({
                 </div>
               </div>
 
+              {/* Progressive Web App / Install Action */}
+              <div className="setting-row install-setting-row">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <b>Desktop & Mobile App</b>
+                    {isStandalone ? (
+                      <span className="pwa-status-badge pwa-status-installed">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                        Standalone Installed
+                      </span>
+                    ) : canInstall ? (
+                      <span className="pwa-status-badge pwa-status-ready">
+                        Ready to Install
+                      </span>
+                    ) : isIOS ? (
+                      <span className="pwa-status-badge pwa-status-safari">
+                        Safari Home Screen
+                      </span>
+                    ) : null}
+                  </div>
+                  <small>
+                    {isStandalone
+                      ? "DevVault is running in dedicated standalone mode with offline storage and native window framing."
+                      : canInstall
+                      ? "Install DevVault for quick desktop or mobile launch, dedicated window, and fast offline access."
+                      : isIOS
+                      ? "Add DevVault to your iOS Home Screen for full-screen distraction-free reading."
+                      : "Direct install prompt is unavailable in your browser. Bookmark with ⌘D / Ctrl+D or open in Chrome/Safari."}
+                  </small>
+                </div>
+                <div>
+                  {isStandalone ? (
+                    <button type="button" className="settings-secondary-btn" disabled>
+                      <Icon name="check" size={14} />
+                      <span>Installed</span>
+                    </button>
+                  ) : canInstall ? (
+                    <button type="button" className="settings-primary-btn" onClick={promptInstall}>
+                      <Icon name="download" size={14} />
+                      <span>Install DevVault</span>
+                    </button>
+                  ) : isIOS ? (
+                    <button type="button" className="settings-secondary-btn" onClick={openIOSGuide}>
+                      <Icon name="share" size={14} />
+                      <span>How to Install</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="settings-secondary-btn"
+                      onClick={() => onToast?.("Bookmark DevVault with ⌘D or Ctrl+D")}
+                    >
+                      <Icon name="bookmark" size={14} />
+                      <span>Bookmark App</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
               {/* Local Vault Migration Option if available */}
               {migrationAvailable && (
                 <div className="vault-migration-banner mt-4">
