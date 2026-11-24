@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { ServiceWorkerRegister } from "@/components/pwa/service-worker-register";
+import { PWAInstallProvider } from "@/components/pwa/pwa-install-provider";
 
 export const metadata: Metadata = {
   title: "DevVault — Personal Developer Knowledge Management",
@@ -76,7 +77,9 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen font-sans antialiased">
-        {children}
+        <PWAInstallProvider>
+          {children}
+        </PWAInstallProvider>
         <ServiceWorkerRegister />
       </body>
     </html>
