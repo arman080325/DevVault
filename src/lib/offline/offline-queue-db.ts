@@ -40,9 +40,19 @@ const STORE_NAME = "capture_queue";
 
 // In-memory fallback if IndexedDB is blocked or unsupported
 const memoryStore = new Map<string, QueueRecord>();
+let hasIndexedDBFailed = false;
 
 function isIndexedDBAvailable(): boolean {
-  return typeof window !== "undefined" && typeof window.indexedDB !== "undefined";
+  if (hasIndexedDBFailed) return false;
+  try {
+    return (
+      typeof window !== "undefined" &&
+      typeof window.indexedDB !== "undefined" &&
+      Boolean(window.indexedDB)
+    );
+  } catch {
+    return false;
+  }
 }
 
 function openDB(): Promise<IDBDatabase> {
@@ -66,11 +76,29 @@ function openDB(): Promise<IDBDatabase> {
     };
 
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error("Failed to open IndexedDB"));
+    request.onerror = () => {
+      hasIndexedDBFailed = true;
+      reject(request.error || new Error("Failed to open IndexedDB"));
+    };
   });
 }
 
 export const offlineQueueDB = {
+  /**
+   * Returns whether durable IndexedDB storage is available and active.
+   * If false, operations fall back to temporary in-memory store (will not survive refresh).
+   */
+  isDurable(): boolean {
+    return isIndexedDBAvailable();
+  },
+
+  /**
+   * Allows marking IndexedDB as degraded/failed for testing or runtime recovery.
+   */
+  setDegradedMode(degraded: boolean): void {
+    hasIndexedDBFailed = degraded;
+  },
+
   /**
    * Enqueues a new resource capture operation with durable IndexedDB persistence.
    */

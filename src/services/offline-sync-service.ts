@@ -21,6 +21,13 @@ class OfflineSyncService {
   private maxAttempts = 5;
 
   /**
+   * Immediately aborts or cancels active synchronization (e.g. on user sign-out).
+   */
+  cancel(): void {
+    this.isSyncing = false;
+  }
+
+  /**
    * Subscribe to live synchronization progress events.
    */
   subscribe(listener: SyncListener): () => void {
@@ -118,6 +125,12 @@ class OfflineSyncService {
       const now = Date.now();
 
       for (const record of records) {
+        // Halt immediately if sync was cancelled (e.g. on user sign-out)
+        if (!this.isSyncing) {
+          console.log("[OfflineSyncService] Synchronization cancelled mid-batch. Halting.");
+          break;
+        }
+
         // Strict Account Isolation: Ensure record is owned by this user
         if (record.ownerUserId !== userId || record.ownerUserId === "guest") {
           skippedCount++;
@@ -278,8 +291,40 @@ class OfflineSyncService {
     if (insertError) {
       // Check for PostgreSQL unique violation (code 23505)
       if (insertError.code === "23505") {
-        console.log("[OfflineSyncService] PostgreSQL unique constraint handled duplicate gracefully.");
-        return true;
+        // Confirm the conflicting row belongs to the same authenticated user and represents the same normalized URL
+        const { data: conflictRow } = await supabase
+          .from("resources")
+          .select("id, user_id, normalized_url")
+          .eq("user_id", userId)
+          .eq("normalized_url", norm)
+          .maybeSingle();
+
+        if (conflictRow && conflictRow.user_id === userId) {
+          console.log("[OfflineSyncService] Verified 23505 conflict: row belongs to authenticated user with matching normalized URL. Treated as idempotent success.");
+          // Update local cache to clear isPendingSync and set remoteId
+          try {
+            if (typeof window !== "undefined" && window.localStorage) {
+              const raw = localStorage.getItem("devvault-local-resources");
+              if (raw) {
+                const list = JSON.parse(raw);
+                const updated = list.map((item: any) => {
+                  if (
+                    (stableId && item.remoteId === stableId) ||
+                    (item.url && norm && normalizeUrl(item.url) === norm)
+                  ) {
+                    return { ...item, remoteId: conflictRow.id, isPendingSync: false };
+                  }
+                  return item;
+                });
+                localStorage.setItem("devvault-local-resources", JSON.stringify(updated));
+              }
+            }
+          } catch {}
+          return true;
+        } else {
+          console.warn("[OfflineSyncService] 23505 conflict detected but conflicting row does not belong to user or match URL. Failing operation.");
+          throw new Error(`Unique constraint violation could not be verified for user ${userId} and URL ${norm}.`);
+        }
       }
       throw new Error(`Database insert error: ${insertError.message}`);
     }

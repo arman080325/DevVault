@@ -21,6 +21,7 @@ import { resourceService } from "@/services/resource-service";
 import { collectionService } from "@/services/collection-service";
 import { migrationService } from "@/services/migration-service";
 import { offlineSyncService } from "@/services/offline-sync-service";
+import { offlineQueueDB } from "@/lib/offline/offline-queue-db";
 import { executeThemeTransition } from "@/lib/theme-transition";
 import { type User, type Session } from "@supabase/supabase-js";
 import {
@@ -363,6 +364,9 @@ function DashboardContent() {
 
   const handleSignOut = React.useCallback(async () => {
     try {
+      offlineSyncService.cancel();
+      setPendingSyncCount(0);
+      setIsSyncEngineActive(false);
       await authService.signOut();
       setAuthUser(null);
       setAuthSession(null);
@@ -553,7 +557,11 @@ function DashboardContent() {
     setResources((prev) => [created, ...prev]);
 
     if (!isOnline || created.isPendingSync) {
-      showToast("Saved locally (pending cloud sync)");
+      if (!offlineQueueDB.isDurable()) {
+        showToast("Saved in-memory only (will not survive refresh). Reconnect to sync.");
+      } else {
+        showToast("Saved locally (pending cloud sync)");
+      }
       if (authUser) {
         setPendingSyncCount((c) => c + 1);
       }

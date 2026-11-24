@@ -709,9 +709,25 @@ export const resourceService = {
 
         if (error) {
           if (error.code === "23505") {
-            // Already exists in remote database: treat as idempotent success
-            remoteSaved = true;
-            created.isPendingSync = false;
+            // Confirm ownership and matching normalized URL before treating as idempotent success
+            try {
+              const { data: conflictRow } = await (supabase.from("resources") as any)
+                .select("id, user_id, normalized_url")
+                .eq("user_id", userId)
+                .eq("normalized_url", norm)
+                .maybeSingle();
+
+              if (conflictRow && conflictRow.user_id === userId) {
+                created.remoteId = conflictRow.id;
+                remoteSaved = true;
+                created.isPendingSync = false;
+              } else {
+                console.warn("23505 conflict detected but could not verify ownership/URL match:", error);
+                throw error;
+              }
+            } catch (vErr) {
+              throw vErr;
+            }
           } else {
             console.warn("Error inserting resource into Supabase:", error);
             throw error;

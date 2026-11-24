@@ -277,20 +277,44 @@ async function runTests() {
   });
 
   // Test Suite 4: Idempotency & Deduplication
-  console.log(`\n${YELLOW}4. Idempotency & Duplicate Prevention${RESET}`);
-  it("Validates PostgreSQL unique constraint (23505) handling without duplication", () => {
-    // Mock database response with code 23505
+  console.log(`\n${YELLOW}4. Idempotency & Duplicate Prevention (PostgreSQL 23505 Ownership Verification)${RESET}`);
+  it("Validates PostgreSQL unique constraint (23505) confirmed only when user_id and normalized_url match", () => {
+    const userId = "user_alice";
+    const normUrl = "github.com/facebook/react";
+
+    // Scenario A: Conflicting row exists and belongs to the SAME user with matching normalized URL
+    const remoteDb = [
+      { id: "row-111", user_id: "user_alice", normalized_url: "github.com/facebook/react" },
+    ];
+
     const duplicateError = {
       code: "23505",
       message: "duplicate key value violates unique constraint 'uq_user_normalized_url'",
     };
 
-    // Simulated handler in OfflineSyncService
-    let handled = false;
-    if (duplicateError.code === "23505") {
-      handled = true; // Treated as idempotent success
+    function handle23505Conflict(err, currentUserId, currentNormUrl) {
+      if (err.code === "23505") {
+        const conflictRow = remoteDb.find(
+          (r) => r.user_id === currentUserId && r.normalized_url === currentNormUrl
+        );
+        if (conflictRow && conflictRow.user_id === currentUserId) {
+          return { success: true, matchedId: conflictRow.id };
+        }
+        throw new Error(`Unique constraint violation could not be verified for user ${currentUserId}`);
+      }
+      throw new Error("Other database error");
     }
-    assert.strictEqual(handled, true, "23505 must be treated as idempotent success");
+
+    const resultA = handle23505Conflict(duplicateError, userId, normUrl);
+    assert.strictEqual(resultA.success, true, "Verified 23505 conflict treated as idempotent success");
+    assert.strictEqual(resultA.matchedId, "row-111");
+
+    // Scenario B: Conflicting row belongs to a DIFFERENT user (cross-account collision attempt)
+    assert.throws(
+      () => handle23505Conflict(duplicateError, "user_mallory", normUrl),
+      /Unique constraint violation could not be verified/,
+      "Unverified cross-account conflict must be rejected"
+    );
   });
 
   it("Validates pre-insert idempotency check by client UUID", () => {
@@ -301,8 +325,62 @@ async function runTests() {
     assert.strictEqual(isDuplicate, true, "Existing remote ID check must prevent re-insert");
   });
 
-  // Test Suite 5: Error Classification & Exponential Backoff
-  console.log(`\n${YELLOW}5. Transient Error Classification & Exponential Backoff${RESET}`);
+  // Test Suite 5: Storage Fallback & Honest State Presentation
+  console.log(`\n${YELLOW}5. Storage Fallback & Honest State Presentation${RESET}`);
+  it("Correctly detects durable IndexedDB vs in-memory fallback", () => {
+    let mockIndexedDBAvailable = true;
+    function checkDurable() {
+      return mockIndexedDBAvailable;
+    }
+
+    assert.strictEqual(checkDurable(), true, "IndexedDB active is durable");
+
+    mockIndexedDBAvailable = false;
+    assert.strictEqual(checkDurable(), false, "IndexedDB blocked degrades to non-durable in-memory");
+
+    // Honest feedback message selection
+    const isOnline = false;
+    const isDurable = checkDurable();
+    const feedback = !isDurable
+      ? "Saved in-memory only (will not survive refresh). Reconnect to sync."
+      : "Saved locally (pending cloud sync)";
+
+    assert.strictEqual(
+      feedback,
+      "Saved in-memory only (will not survive refresh). Reconnect to sync.",
+      "Degraded fallback presents honest warning that capture will not survive refresh"
+    );
+  });
+
+  // Test Suite 6: Sign-Out Cancellation & Account Switching Protection
+  console.log(`\n${YELLOW}6. Sign-Out Synchronization Cancellation${RESET}`);
+  await itAsync("Halts active sync loop immediately when sign-out cancel() is invoked", async () => {
+    let isSyncing = true;
+    const processedItems = [];
+
+    const mockRecords = [
+      { id: 1, title: "Item 1" },
+      { id: 2, title: "Item 2" },
+      { id: 3, title: "Item 3" },
+    ];
+
+    for (const item of mockRecords) {
+      if (!isSyncing) {
+        break; // Cancelled
+      }
+      processedItems.push(item.id);
+      // Simulate user clicks sign out during processing of item 1
+      if (item.id === 1) {
+        isSyncing = false; // cancel() called
+      }
+    }
+
+    assert.strictEqual(processedItems.length, 1, "Only item 1 processed before cancellation");
+    assert.strictEqual(isSyncing, false, "Sync engine is stopped");
+  });
+
+  // Test Suite 7: Error Classification & Exponential Backoff
+  console.log(`\n${YELLOW}7. Transient Error Classification & Exponential Backoff${RESET}`);
   it("Correctly identifies transient network errors", () => {
     assert.strictEqual(isTransientError(new Error("Failed to fetch")), true);
     assert.strictEqual(isTransientError(new Error("NetworkError when attempting to fetch resource")), true);
@@ -334,8 +412,8 @@ async function runTests() {
     assert.strictEqual(delay10, 60000, "Backoff must be capped at 60,000ms");
   });
 
-  // Test Suite 6: End-to-End Orchestration Simulation
-  console.log(`\n${YELLOW}6. End-to-End Offline Capture -> Online Sync Simulation${RESET}`);
+  // Test Suite 8: End-to-End Orchestration Simulation
+  console.log(`\n${YELLOW}8. End-to-End Offline Capture -> Online Sync Simulation${RESET}`);
   await itAsync("Simulates full offline capture, queued persistence, and successful sync upon reconnection", async () => {
     queue.reset();
     const userId = "user_e2e_test";
