@@ -22,6 +22,8 @@ import { collectionService } from "@/services/collection-service";
 import { migrationService } from "@/services/migration-service";
 import { offlineSyncService } from "@/services/offline-sync-service";
 import { offlineQueueDB } from "@/lib/offline/offline-queue-db";
+import { MobileInstallBanner } from "@/components/pwa/mobile-install-banner";
+import { IOSInstallModal } from "@/components/pwa/ios-install-modal";
 import { executeThemeTransition } from "@/lib/theme-transition";
 import { type User, type Session } from "@supabase/supabase-js";
 import {
@@ -1135,6 +1137,12 @@ function DashboardContent() {
           <button onClick={() => setToastMessage(null)}>Dismiss</button>
         </div>
       )}
+
+      {/* PWA Mobile Contextual Install Banner */}
+      <MobileInstallBanner />
+
+      {/* iOS Safari Manual Installation Guidance Modal */}
+      <IOSInstallModal />
     </AppShell>
   );
 }
