@@ -25,8 +25,8 @@ function wait(ms) {
 
 async function run() {
   console.log("Starting Next.js production server on port " + PORT + "...");
-  const server = spawn("npx.cmd", ["next", "start", "-H", "127.0.0.1", "-p", String(PORT)], {
-    shell: true,
+  const nextBin = require.resolve("next/dist/bin/next");
+  const server = spawn(process.execPath, [nextBin, "start", "-H", "127.0.0.1", "-p", String(PORT)], {
     stdio: ["ignore", "pipe", "pipe"],
   });
 
@@ -58,6 +58,8 @@ async function run() {
 
   const endpoints = [
     { path: "/manifest.json", expectedType: "json" },
+    { path: "/sw.js", expectedType: "javascript" },
+    { path: "/offline", expectedType: "text/html" },
     { path: "/icons/icon-192x192.png", expectedType: "image/png" },
     { path: "/icons/icon-512x512.png", expectedType: "image/png" },
     { path: "/icons/maskable-icon-512x512.png", expectedType: "image/png" },
