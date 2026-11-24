@@ -183,8 +183,24 @@ async function main() {
     // 3. Desktop Verification: Settings PWA Action
     console.log("\n3. Testing Desktop Settings PWA Action (1440x900)...");
     await client.setViewport(1440, 900);
-    await client.send("Page.navigate", { url: `http://127.0.0.1:${NEXT_PORT}/?tab=settings` });
+    await client.send("Page.navigate", { url: `http://127.0.0.1:${NEXT_PORT}/` });
     await wait(2500);
+
+    // Open Settings view via Settings nav button
+    const clickResult = await client.eval(`
+      (() => {
+        const btn = document.querySelector('button[aria-label="Settings"]') ||
+                    Array.from(document.querySelectorAll('button')).find(b => (b.getAttribute('aria-label') || '').toLowerCase().includes('settings'));
+        if (btn) {
+          btn.click();
+          return { clicked: true, tag: btn.tagName, label: btn.getAttribute('aria-label') };
+        }
+        const allButtons = Array.from(document.querySelectorAll('button')).map(b => b.getAttribute('aria-label') || b.textContent.trim());
+        return { clicked: false, allButtons };
+      })()
+    `);
+    console.log("  Settings button search result:", JSON.stringify(clickResult));
+    await wait(1500);
 
     // Check presence of install row (present in both profile & appearance tabs)
     const settingsInstallCheck = await client.eval(`

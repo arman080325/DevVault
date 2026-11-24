@@ -48,16 +48,24 @@ class CDPClient {
     });
   }
 
-  async eval(expression) {
-    const res = await this.send("Runtime.evaluate", {
-      expression,
-      returnByValue: true,
-      awaitPromise: true,
-    });
-    if (res.exceptionDetails) {
-      throw new Error(`Eval error: ${JSON.stringify(res.exceptionDetails)}`);
+  async eval(expression, retries = 2) {
+    try {
+      const res = await this.send("Runtime.evaluate", {
+        expression,
+        returnByValue: true,
+        awaitPromise: true,
+      });
+      if (res.exceptionDetails) {
+        throw new Error(`Eval error: ${JSON.stringify(res.exceptionDetails)}`);
+      }
+      return res.result ? res.result.value : undefined;
+    } catch (err) {
+      if (retries > 0 && err.message && err.message.includes("navigated or closed")) {
+        await wait(1500);
+        return this.eval(expression, retries - 1);
+      }
+      throw err;
     }
-    return res.result ? res.result.value : undefined;
   }
 
   async screenshot(filePath) {
@@ -184,7 +192,7 @@ async function main() {
     // 3. Navigate to DevVault Home
     console.log("\n3. Navigating to DevVault home page...");
     await client.send("Page.navigate", { url: `http://127.0.0.1:${NEXT_PORT}/` });
-    await wait(2500);
+    await wait(3500);
 
     const docTitle = await client.eval("document.title");
     console.log(`  ✓ Document title: "${docTitle}"`);
