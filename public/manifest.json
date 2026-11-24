@@ -1,17 +1,70 @@
 {
-  "name": "DevVault — Personal Developer Knowledge Management",
+  "name": "DevVault",
   "short_name": "DevVault",
   "description": "An editorial, calm, high-signal personal developer knowledge workspace. Discover. Capture. Organize. Explore. Grow.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#f4f0e8",
-  "theme_color": "#f4f0e8",
+  "orientation": "portrait-primary",
+  "background_color": "#F5F1E9",
+  "theme_color": "#F5F1E9",
+  "categories": [
+    "productivity",
+    "developer-tools",
+    "utilities"
+  ],
   "icons": [
+    {
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/maskable-icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
     {
       "src": "/icons/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Quick Capture",
+      "short_name": "Capture",
+      "description": "Quickly capture a developer resource or link to your vault",
+      "url": "/?modal=capture",
+      "icons": [
+        {
+          "src": "/icons/icon-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Library",
+      "short_name": "Library",
+      "description": "Browse and search your saved knowledge resources",
+      "url": "/?tab=library",
+      "icons": [
+        {
+          "src": "/icons/icon-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }
