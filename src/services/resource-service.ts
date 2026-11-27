@@ -682,103 +682,54 @@ export const resourceService = {
 
     if (supabase && userId && isOnline) {
       try {
-        const { data: inserted, error } = await (supabase.from("resources") as any)
-          .insert({
-            id: clientUuid,
-            user_id: userId,
-            title: created.title,
-            original_url: created.url || null,
-            normalized_url: norm,
-            description: created.description || null,
-            thumbnail_url: created.imageUrl || null,
-            source_domain: created.domain || null,
-            platform: created.source || "WEBSITE",
-            category: created.category || "General",
-            status: created.status,
-            personal_notes: created.notes || null,
-            read_time: created.length || null,
-            is_pinned: created.pinned || false,
-            is_favorite: created.favorite || false,
-            progress: created.progress || 0,
-          })
-          .select()
-          .single();
-
-        if (error) {
-          if (error.code === "23505") {
-            // Confirm ownership and matching normalized URL before treating as idempotent success
-            try {
-              const { data: conflictRow } = await (supabase.from("resources") as any)
-                .select("id, user_id, normalized_url")
-                .eq("user_id", userId)
-                .eq("normalized_url", norm)
-                .maybeSingle();
-
-              if (conflictRow && conflictRow.user_id === userId) {
-                created.remoteId = conflictRow.id;
-                remoteSaved = true;
-                created.isPendingSync = false;
-              } else {
-                console.warn("23505 conflict detected but could not verify ownership/URL match:", error);
-                throw error;
-              }
-            } catch (vErr) {
-              throw vErr;
-            }
-          } else {
-            console.warn("Error inserting resource into Supabase:", error);
-            throw error;
+        const { data: rpcResult, error: rpcError } = await (supabase.rpc as any)(
+          "create_resource_atomic",
+          {
+            p_title: created.title,
+            p_id: clientUuid,
+            p_original_url: created.url || null,
+            p_normalized_url: norm,
+            p_description: created.description || null,
+            p_thumbnail_url: created.imageUrl || null,
+            p_source_domain: created.domain || null,
+            p_platform: created.source || "WEBSITE",
+            p_category: created.category || "General",
+            p_status: created.status || "To explore",
+            p_personal_notes: created.notes || null,
+            p_read_time: created.length || "5 min read",
+            p_is_pinned: created.pinned || false,
+            p_is_favorite: created.favorite || false,
+            p_progress: created.progress || 0,
+            p_tags: created.tags || [],
+            p_collection_name: created.collection || null,
           }
-        } else if (inserted) {
-          created.remoteId = inserted.id;
+        );
+
+        if (rpcError) {
+          // If RPC is not yet deployed on remote database, fall back to legacy sequence gracefully
+          if (
+            rpcError.code === "PGRST202" ||
+            rpcError.message?.includes("create_resource_atomic")
+          ) {
+            console.warn(
+              "[ResourceService] create_resource_atomic RPC not yet deployed remotely. Falling back to multi-step creation."
+            );
+            await this._createResourceLegacy(supabase, userId, created, clientUuid, norm);
+            remoteSaved = !created.isPendingSync;
+          } else {
+            console.warn("[ResourceService] Error executing create_resource_atomic:", rpcError);
+            throw rpcError;
+          }
+        } else if (rpcResult && rpcResult.resource) {
+          created.remoteId = rpcResult.resource.id;
           created.isPendingSync = false;
           remoteSaved = true;
 
-          // Log Activity Event: CAPTURED
-          try {
-            await (supabase.from("activity_events") as any).insert({
-              user_id: userId,
-              resource_id: inserted.id,
-              event_type: "CAPTURED",
-              metadata: { title: created.title, platform: created.source },
-            });
-          } catch {}
-
-          // Insert tags
-          if (created.tags && created.tags.length > 0) {
-            for (const tagName of created.tags) {
-              try {
-                const { data: tagRow } = await (supabase.from("tags") as any)
-                  .upsert({ user_id: userId, name: tagName }, { onConflict: "user_id,name" })
-                  .select("id")
-                  .single();
-
-                if (tagRow) {
-                  await (supabase.from("resource_tags") as any).insert({
-                    resource_id: inserted.id,
-                    tag_id: tagRow.id,
-                  });
-                }
-              } catch {}
-            }
+          if (Array.isArray(rpcResult.tags) && rpcResult.tags.length > 0) {
+            created.tags = rpcResult.tags;
           }
-
-          // Link collection if specified
-          if (created.collection) {
-            try {
-              const { data: colRow } = await (supabase.from("collections") as any)
-                .select("id")
-                .eq("user_id", userId)
-                .eq("name", created.collection)
-                .maybeSingle();
-
-              if (colRow) {
-                await (supabase.from("collection_resources") as any).insert({
-                  collection_id: colRow.id,
-                  resource_id: inserted.id,
-                });
-              }
-            } catch {}
+          if (rpcResult.collection_name) {
+            created.collection = rpcResult.collection_name;
           }
         }
       } catch (err) {
@@ -813,6 +764,117 @@ export const resourceService = {
     resourceCache.invalidateUser(userId);
 
     return created;
+  },
+
+  // Fallback for when atomic RPC is not yet deployed on remote PostgreSQL
+  async _createResourceLegacy(
+    supabase: any,
+    userId: string,
+    created: FigmaResource,
+    clientUuid?: string,
+    norm?: string | null
+  ): Promise<void> {
+    try {
+      const { data: inserted, error } = await (supabase.from("resources") as any)
+        .insert({
+          id: clientUuid,
+          user_id: userId,
+          title: created.title,
+          original_url: created.url || null,
+          normalized_url: norm,
+          description: created.description || null,
+          thumbnail_url: created.imageUrl || null,
+          source_domain: created.domain || null,
+          platform: created.source || "WEBSITE",
+          category: created.category || "General",
+          status: created.status,
+          personal_notes: created.notes || null,
+          read_time: created.length || null,
+          is_pinned: created.pinned || false,
+          is_favorite: created.favorite || false,
+          progress: created.progress || 0,
+        })
+        .select()
+        .single();
+
+      if (error) {
+        if (error.code === "23505") {
+          // Confirm ownership and matching normalized URL before treating as idempotent success
+          try {
+            const { data: conflictRow } = await (supabase.from("resources") as any)
+              .select("id, user_id, normalized_url")
+              .eq("user_id", userId)
+              .eq("normalized_url", norm)
+              .maybeSingle();
+
+            if (conflictRow && conflictRow.user_id === userId) {
+              created.remoteId = conflictRow.id;
+              created.isPendingSync = false;
+            } else {
+              console.warn("23505 conflict detected but could not verify ownership/URL match:", error);
+              throw error;
+            }
+          } catch (vErr) {
+            throw vErr;
+          }
+        } else {
+          console.warn("Error inserting resource into Supabase via legacy fallback:", error);
+          throw error;
+        }
+      } else if (inserted) {
+        created.remoteId = inserted.id;
+        created.isPendingSync = false;
+
+        // Log Activity Event: CAPTURED
+        try {
+          await (supabase.from("activity_events") as any).insert({
+            user_id: userId,
+            resource_id: inserted.id,
+            event_type: "CAPTURED",
+            metadata: { title: created.title, platform: created.source },
+          });
+        } catch {}
+
+        // Insert tags
+        if (created.tags && created.tags.length > 0) {
+          for (const tagName of created.tags) {
+            try {
+              const { data: tagRow } = await (supabase.from("tags") as any)
+                .upsert({ user_id: userId, name: tagName }, { onConflict: "user_id,name" })
+                .select("id")
+                .single();
+
+              if (tagRow) {
+                await (supabase.from("resource_tags") as any).insert({
+                  resource_id: inserted.id,
+                  tag_id: tagRow.id,
+                });
+              }
+            } catch {}
+          }
+        }
+
+        // Link collection if specified
+        if (created.collection) {
+          try {
+            const { data: colRow } = await (supabase.from("collections") as any)
+              .select("id")
+              .eq("user_id", userId)
+              .eq("name", created.collection)
+              .maybeSingle();
+
+            if (colRow) {
+              await (supabase.from("collection_resources") as any).insert({
+                collection_id: colRow.id,
+                resource_id: inserted.id,
+              });
+            }
+          } catch {}
+        }
+      }
+    } catch (err) {
+      console.warn("Legacy resource creation failed:", err);
+    }
   },
 
   // Update resource status, notes, pinned, favorite, title, description, category
