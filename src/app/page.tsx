@@ -22,6 +22,7 @@ import { collectionService } from "@/services/collection-service";
 import { migrationService } from "@/services/migration-service";
 import { offlineSyncService } from "@/services/offline-sync-service";
 import { offlineQueueDB } from "@/lib/offline/offline-queue-db";
+import { partitionedStorage } from "@/lib/storage/partitioned-storage";
 import { MobileInstallBanner } from "@/components/pwa/mobile-install-banner";
 import { IOSInstallModal } from "@/components/pwa/ios-install-modal";
 import { executeThemeTransition } from "@/lib/theme-transition";
@@ -120,6 +121,7 @@ function DashboardContent() {
   const [isLocalBannerDismissed, setIsLocalBannerDismissed] = React.useState<boolean>(false);
   const [pendingSyncCount, setPendingSyncCount] = React.useState<number>(0);
   const [isSyncEngineActive, setIsSyncEngineActive] = React.useState<boolean>(false);
+  const authEpochRef = React.useRef(0);
 
   // User Profile State
   const [userProfile, setUserProfile] = React.useState<UserProfile>({
@@ -169,63 +171,73 @@ function DashboardContent() {
         });
       }
 
-      // Check local cache for resources if not yet loaded
-      const localResRaw = localStorage.getItem("devvault-local-resources");
-      if (localResRaw) {
-        try {
-          const parsed = JSON.parse(localResRaw);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setResources(parsed);
-          }
-        } catch { }
+      // Initialize partitioned storage and quarantine any legacy shared keys
+      partitionedStorage.quarantineLegacyDataIfNeeded();
+
+      // Load guest cache initially (or default fixtures)
+      const guestRes = partitionedStorage.getUserResources(null);
+      if (guestRes.length > 0) {
+        setResources(guestRes);
       } else {
-        // Save initial fixtures to local storage
-        resourceService.saveLocalCache(INITIAL_FIGMA_RESOURCES);
+        setResources(INITIAL_FIGMA_RESOURCES);
       }
 
-      // Check local collections
-      const localColRaw = localStorage.getItem("devvault-local-collections");
-      if (localColRaw) {
-        try {
-          const parsedCols = JSON.parse(localColRaw);
-          if (Array.isArray(parsedCols) && parsedCols.length > 0) {
-            setCollections(parsedCols);
-          }
-        } catch { }
+      const guestCols = partitionedStorage.getUserCollections(null);
+      if (guestCols.length > 0) {
+        setCollections(guestCols);
       } else {
-        collectionService.saveLocalCollections(INITIAL_COLLECTIONS);
+        setCollections(INITIAL_COLLECTIONS);
       }
     } catch { }
 
     // Check Auth Session & listen to changes
     const loadSessionAndData = async () => {
+      authEpochRef.current += 1;
+      const epoch = authEpochRef.current;
+
       try {
         const session = await authService.getSession();
+        if (authEpochRef.current !== epoch) return;
+
         setAuthSession(session);
         setAuthUser(session?.user ?? null);
 
         if (session?.user) {
-          // Fetch remote profile
-          const remoteProfile = await authService.getProfile(session.user.id);
-          setUserProfile(resolveProfileDisplayName(remoteProfile, session.user));
+          const userId = session.user.id;
 
-          // Fetch cloud resources
-          const cloudResources = await resourceService.fetchResources(session.user.id);
+          // Invalidate query cache to guarantee user isolation
+          resourceService.invalidateCache(userId);
+
+          // Fast mount: load partitioned offline cache for this user immediately
+          const cachedRes = partitionedStorage.getUserResources(userId);
+          const cachedCols = partitionedStorage.getUserCollections(userId);
+          if (cachedRes.length > 0) {
+            setResources(cachedRes);
+          }
+          if (cachedCols.length > 0) {
+            setCollections(cachedCols);
+          }
+
+          // Fetch cloud profile, resources, and collections in parallel
+          const [remoteProfile, cloudResources, cloudCollections] = await Promise.all([
+            authService.getProfile(userId),
+            resourceService.fetchResources(userId),
+            collectionService.fetchCollections(userId),
+          ]);
+
+          if (authEpochRef.current !== epoch) return;
+
+          setUserProfile(resolveProfileDisplayName(remoteProfile, session.user));
           if (cloudResources.length > 0) {
             setResources(cloudResources);
           }
-
-          // Fetch cloud collections
-          const cloudCollections = await collectionService.fetchCollections(session.user.id);
           if (cloudCollections.length > 0) {
             setCollections(cloudCollections);
           }
 
-          // Check if local data is eligible for migration
-          const detection = migrationService.detectLocalData();
-          if (detection.hasData) {
-            setMigrationAvailable(true);
-          }
+          // Check if local guest data is eligible for migration to this account
+          const detection = migrationService.detectLocalData(userId);
+          setMigrationAvailable(detection.hasData);
         }
       } catch (err) {
         console.warn("Error initializing auth state:", err);
@@ -236,50 +248,51 @@ function DashboardContent() {
 
     // Subscribe to auth state updates
     const unsubscribe = authService.onAuthStateChange(async (session, user) => {
+      authEpochRef.current += 1;
+      const epoch = authEpochRef.current;
+
       setAuthSession(session);
       setAuthUser(user);
 
       // Invalidate in-memory query cache on auth session changes to guarantee user isolation
-      resourceService.invalidateCache();
+      resourceService.invalidateCache(user?.id);
 
       if (user) {
-        const remoteProfile = await authService.getProfile(user.id);
+        const userId = user.id;
+
+        // Immediately load user's partitioned local cache while remote requests are in flight
+        const cachedRes = partitionedStorage.getUserResources(userId);
+        const cachedCols = partitionedStorage.getUserCollections(userId);
+        setResources(cachedRes);
+        setCollections(cachedCols.length > 0 ? cachedCols : INITIAL_COLLECTIONS);
+
+        const [remoteProfile, cloudResources, cloudCols] = await Promise.all([
+          authService.getProfile(userId),
+          resourceService.fetchResources(userId),
+          collectionService.fetchCollections(userId),
+        ]);
+
+        if (authEpochRef.current !== epoch) {
+          // Stale request discarded
+          return;
+        }
+
         setUserProfile(resolveProfileDisplayName(remoteProfile, user));
-        const cloudResources = await resourceService.fetchResources(user.id);
         setResources(cloudResources);
-        const cloudCols = await collectionService.fetchCollections(user.id);
         if (cloudCols.length > 0) {
           setCollections(cloudCols);
         }
-        const detection = migrationService.detectLocalData();
-        if (detection.hasData) {
-          setMigrationAvailable(true);
-        }
-      } else {
-        // Clear authenticated state and restore local cache
-        const localResRaw = localStorage.getItem("devvault-local-resources");
-        if (localResRaw) {
-          try {
-            const parsed = JSON.parse(localResRaw);
-            setResources(Array.isArray(parsed) ? parsed : INITIAL_FIGMA_RESOURCES);
-          } catch {
-            setResources(INITIAL_FIGMA_RESOURCES);
-          }
-        } else {
-          setResources(INITIAL_FIGMA_RESOURCES);
-        }
 
-        const localColsRaw = localStorage.getItem("devvault-local-collections");
-        if (localColsRaw) {
-          try {
-            const parsedCols = JSON.parse(localColsRaw);
-            setCollections(Array.isArray(parsedCols) ? parsedCols : INITIAL_COLLECTIONS);
-          } catch {
-            setCollections(INITIAL_COLLECTIONS);
-          }
-        } else {
-          setCollections(INITIAL_COLLECTIONS);
-        }
+        const detection = migrationService.detectLocalData(userId);
+        setMigrationAvailable(detection.hasData);
+      } else {
+        // Clear authenticated state and restore guest cache
+        setMigrationAvailable(false);
+        const guestRes = partitionedStorage.getUserResources(null);
+        setResources(guestRes.length > 0 ? guestRes : INITIAL_FIGMA_RESOURCES);
+
+        const guestCols = partitionedStorage.getUserCollections(null);
+        setCollections(guestCols.length > 0 ? guestCols : INITIAL_COLLECTIONS);
       }
     });
 
@@ -366,6 +379,7 @@ function DashboardContent() {
 
   const handleSignOut = React.useCallback(async () => {
     try {
+      authEpochRef.current += 1;
       offlineSyncService.cancel();
       setPendingSyncCount(0);
       setIsSyncEngineActive(false);
@@ -377,30 +391,12 @@ function DashboardContent() {
       // Invalidate in-memory query cache on sign out
       resourceService.invalidateCache();
 
-      // Restore local data so unauthenticated view does not leak cloud data
-      const localResRaw = localStorage.getItem("devvault-local-resources");
-      if (localResRaw) {
-        try {
-          const parsed = JSON.parse(localResRaw);
-          setResources(Array.isArray(parsed) ? parsed : INITIAL_FIGMA_RESOURCES);
-        } catch {
-          setResources(INITIAL_FIGMA_RESOURCES);
-        }
-      } else {
-        setResources(INITIAL_FIGMA_RESOURCES);
-      }
+      // Restore guest data so unauthenticated view does not leak cloud data
+      const guestRes = partitionedStorage.getUserResources(null);
+      setResources(guestRes.length > 0 ? guestRes : INITIAL_FIGMA_RESOURCES);
 
-      const localColsRaw = localStorage.getItem("devvault-local-collections");
-      if (localColsRaw) {
-        try {
-          const parsedCols = JSON.parse(localColsRaw);
-          setCollections(Array.isArray(parsedCols) ? parsedCols : INITIAL_COLLECTIONS);
-        } catch {
-          setCollections(INITIAL_COLLECTIONS);
-        }
-      } else {
-        setCollections(INITIAL_COLLECTIONS);
-      }
+      const guestCols = partitionedStorage.getUserCollections(null);
+      setCollections(guestCols.length > 0 ? guestCols : INITIAL_COLLECTIONS);
 
       setUserProfile({
         name: localStorage.getItem("devvault-user-name") || "Alex Lin",
@@ -419,13 +415,23 @@ function DashboardContent() {
     setIsMigrating(true);
     setSyncError(false);
     try {
-      const detection = migrationService.detectLocalData();
+      const detection = migrationService.detectLocalData(authUser.id);
       const res = await migrationService.migrateLocalToCloud(
         authUser.id,
         detection.resources.length > 0 ? detection.resources : resources,
         collections,
         (cur, tot) => setMigrationProgress({ current: cur, total: tot })
       );
+
+      if (res.errors.length > 0) {
+        console.warn("Migration encountered errors:", res.errors);
+        setSyncError(true);
+        showToast(`Migration partially failed: ${res.errors.length} error(s).`);
+      } else {
+        setMigrationAvailable(false);
+        setSyncError(false);
+        showToast(`Migrated ${res.migratedCount} resources to cloud vault`);
+      }
 
       // Reload fresh data from PostgreSQL
       const refreshedResources = await resourceService.fetchResources(authUser.id);
@@ -436,10 +442,6 @@ function DashboardContent() {
       if (refreshedCols.length > 0) {
         setCollections(refreshedCols);
       }
-
-      setMigrationAvailable(false);
-      setSyncError(false);
-      showToast(`Migrated ${res.migratedCount} resources to cloud vault`);
     } catch (err) {
       console.warn("Migration failed:", err);
       setSyncError(true);

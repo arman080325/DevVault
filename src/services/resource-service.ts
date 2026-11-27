@@ -16,6 +16,7 @@ import {
 } from "@/lib/search/search-matcher";
 import { resourceCache } from "@/lib/cache/resource-cache";
 import { offlineQueueDB } from "@/lib/offline/offline-queue-db";
+import { partitionedStorage } from "@/lib/storage/partitioned-storage";
 
 export interface SearchResourceCriteria {
   query?: string;
@@ -36,8 +37,6 @@ export interface SearchResourceCriteria {
   page?: number;
   pageSize?: number;
 }
-
-const LOCAL_STORAGE_KEY = "devvault-local-resources";
 
 export function normalizeUrl(rawUrl?: string): string | null {
   if (!rawUrl) return null;
@@ -113,11 +112,8 @@ export const resourceService = {
     if (!supabase) {
       // Local fallback check
       try {
-        const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-        if (raw) {
-          const list: FigmaResource[] = JSON.parse(raw);
-          return list.some((r) => normalizeUrl(r.url) === norm);
-        }
+        const list = partitionedStorage.getUserResources(userId);
+        return list.some((r) => normalizeUrl(r.url) === norm);
       } catch {}
       return false;
     }
@@ -137,16 +133,9 @@ export const resourceService = {
     }
   },
 
-  // Helper to read local cache
-  getLocalResources(): FigmaResource[] {
-    try {
-      const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {}
-    return [];
+  // Helper to read partitioned local cache
+  getLocalResources(userId?: string | null): FigmaResource[] {
+    return partitionedStorage.getUserResources(userId);
   },
 
   // Explicit cache invalidation trigger
@@ -166,7 +155,7 @@ export const resourceService = {
 
     const supabase = getBrowserSupabase();
     if (!supabase || !userId) {
-      return this.getLocalResources();
+      return this.getLocalResources(userId);
     }
 
     try {
@@ -188,16 +177,20 @@ export const resourceService = {
       if (error) throw error;
       if (!rows) return [];
 
-      return rows.map((r: any) => {
+      const items = rows.map((r: any) => {
         const tags = (r.resource_tags || [])
           .map((rt: any) => rt.tags?.name)
           .filter(Boolean);
         const colName = r.collection_resources?.[0]?.collections?.name;
         return mapRowToFigmaResource(r, tags, colName);
       });
+
+      // Keep partitioned local cache updated for offline resilience
+      partitionedStorage.setUserResources(userId, items);
+      return items;
     } catch (err) {
       console.warn("fetchResources error, falling back to local storage:", err);
-      return this.getLocalResources();
+      return this.getLocalResources(userId);
     }
   },
 
@@ -211,7 +204,7 @@ export const resourceService = {
     const supabase = getBrowserSupabase();
 
     if (!supabase || !userId) {
-      const local = this.getLocalResources();
+      const local = this.getLocalResources(userId);
       return paginateResources(local, page, pageSize);
     }
 
@@ -258,22 +251,26 @@ export const resourceService = {
       };
     } catch (err) {
       console.warn("fetchResourcesPaginated error, falling back to local storage:", err);
-      const local = this.getLocalResources();
+      const local = this.getLocalResources(userId);
       return paginateResources(local, page, pageSize);
     }
   },
 
   // Local cache search fallback using normalized search-matcher
-  searchLocalCache(criteria?: SearchResourceCriteria): FigmaResource[] {
-    const paginated = this.searchLocalCachePaginated(criteria);
+  searchLocalCache(
+    criteria?: SearchResourceCriteria,
+    userId?: string | null
+  ): FigmaResource[] {
+    const paginated = this.searchLocalCachePaginated(criteria, userId);
     return paginated.items;
   },
 
   // Local cache search fallback with pagination
   searchLocalCachePaginated(
-    criteria?: SearchResourceCriteria
+    criteria?: SearchResourceCriteria,
+    userId?: string | null
   ): PaginatedResult<FigmaResource> {
-    const list = this.getLocalResources();
+    const list = this.getLocalResources(userId);
     const cleanQ = (criteria?.query || "").trim();
     const combinedTags: string[] = [];
     if (Array.isArray(criteria?.tags) && criteria.tags.length > 0) {
@@ -346,7 +343,7 @@ export const resourceService = {
     const executionPromise = (async (): Promise<PaginatedResult<FigmaResource>> => {
       const supabase = getBrowserSupabase();
       if (!supabase || !userId) {
-        return this.searchLocalCachePaginated(criteria);
+        return this.searchLocalCachePaginated(criteria, userId);
       }
 
       if (criteria?.signal?.aborted) {
@@ -639,7 +636,7 @@ export const resourceService = {
         };
       }
       console.warn("searchResourcesPaginated error, falling back to local storage:", err);
-      return this.searchLocalCachePaginated(criteria);
+      return this.searchLocalCachePaginated(criteria, userId);
     }
   },
 
@@ -806,11 +803,10 @@ export const resourceService = {
       created.isPendingSync = false;
     }
 
-    // Update local cache if not authenticated or as an offline fallback
+    // Update partitioned local cache for user/guest
     try {
-      const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-      const existing: FigmaResource[] = raw ? JSON.parse(raw) : [];
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify([created, ...existing]));
+      const existing = partitionedStorage.getUserResources(userId);
+      partitionedStorage.setUserResources(userId, [created, ...existing]);
     } catch {}
 
     // Invalidate query cache on mutation
@@ -890,18 +886,15 @@ export const resourceService = {
       }
     }
 
-    // Sync to local cache
+    // Sync to partitioned local cache
     try {
-      const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (raw) {
-        const list: FigmaResource[] = JSON.parse(raw);
-        const updated = list.map((item) =>
-          item.id === id || (remoteId && item.remoteId === remoteId)
-            ? { ...item, ...updates }
-            : item
-        );
-        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
-      }
+      const list = partitionedStorage.getUserResources(userId);
+      const updated = list.map((item) =>
+        item.id === id || (remoteId && item.remoteId === remoteId)
+          ? { ...item, ...updates }
+          : item
+      );
+      partitionedStorage.setUserResources(userId, updated);
     } catch {}
 
     // Invalidate query cache on mutation
@@ -933,29 +926,26 @@ export const resourceService = {
       }
     }
 
-    // Remove from local cache
+    // Remove from partitioned local cache
     try {
-      const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (raw) {
-        const list: FigmaResource[] = JSON.parse(raw);
-        const filtered = list.filter((item) =>
-          remoteId ? item.remoteId !== remoteId : item.id !== id
-        );
-        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(filtered));
-      }
+      const list = partitionedStorage.getUserResources(userId);
+      const filtered = list.filter((item) =>
+        remoteId ? item.remoteId !== remoteId : item.id !== id
+      );
+      partitionedStorage.setUserResources(userId, filtered);
     } catch {}
 
     // Invalidate query cache on mutation
     resourceCache.invalidateUser(userId);
   },
 
-  // Save full resource collection to local cache (for initial hydration)
-  saveLocalCache(resources: FigmaResource[]) {
+  // Save full resource collection to partitioned local cache (for hydration)
+  saveLocalCache(resources: FigmaResource[], userId?: string | null) {
     try {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(resources));
+      partitionedStorage.setUserResources(userId, resources);
     } catch {}
 
     // Invalidate all query caches on batch local update
-    resourceCache.invalidateUser(null);
+    resourceCache.invalidateUser(userId);
   },
 };

@@ -1,8 +1,7 @@
 import { getBrowserSupabase } from "@/lib/supabase/client";
 import { CollectionItem, FigmaResource } from "@/data/figmaResources";
 import { mapRowToFigmaResource } from "./resource-service";
-
-const LOCAL_COLLECTIONS_KEY = "devvault-local-collections";
+import { partitionedStorage } from "@/lib/storage/partitioned-storage";
 
 export const collectionService = {
   // Fetch all collections with accurate counts derived from collection_resources
@@ -10,11 +9,7 @@ export const collectionService = {
     const supabase = getBrowserSupabase();
 
     if (!supabase || !userId) {
-      try {
-        const raw = localStorage.getItem(LOCAL_COLLECTIONS_KEY);
-        if (raw) return JSON.parse(raw);
-      } catch {}
-      return [];
+      return partitionedStorage.getUserCollections(userId);
     }
 
     try {
@@ -33,20 +28,18 @@ export const collectionService = {
       if (error) throw error;
       if (!data) return [];
 
-      return data.map((c: any) => ({
+      const cols = data.map((c: any) => ({
         id: c.id,
         name: c.name,
         note: c.description || "",
         tone: c.cover_tone || "rust",
         count: c.collection_resources?.[0]?.count || 0,
       }));
+      partitionedStorage.setUserCollections(userId, cols);
+      return cols;
     } catch (err) {
       console.warn("fetchCollections remote error:", err);
-      try {
-        const raw = localStorage.getItem(LOCAL_COLLECTIONS_KEY);
-        if (raw) return JSON.parse(raw);
-      } catch {}
-      return [];
+      return partitionedStorage.getUserCollections(userId);
     }
   },
 
@@ -92,10 +85,9 @@ export const collectionService = {
     }
 
     try {
-      const raw = localStorage.getItem(LOCAL_COLLECTIONS_KEY);
-      const existing: CollectionItem[] = raw ? JSON.parse(raw) : [];
+      const existing = partitionedStorage.getUserCollections(userId);
       const updated = [createdItem, ...existing.filter((c) => c.name !== item.name)];
-      localStorage.setItem(LOCAL_COLLECTIONS_KEY, JSON.stringify(updated));
+      partitionedStorage.setUserCollections(userId, updated);
     } catch {}
 
     return createdItem;
@@ -122,12 +114,9 @@ export const collectionService = {
     }
 
     try {
-      const raw = localStorage.getItem(LOCAL_COLLECTIONS_KEY);
-      if (raw) {
-        const list: CollectionItem[] = JSON.parse(raw);
-        const updated = list.map((c) => (c.name === oldName ? { ...c, name: newName } : c));
-        localStorage.setItem(LOCAL_COLLECTIONS_KEY, JSON.stringify(updated));
-      }
+      const list = partitionedStorage.getUserCollections(userId);
+      const updated = list.map((c) => (c.name === oldName ? { ...c, name: newName } : c));
+      partitionedStorage.setUserCollections(userId, updated);
     } catch {}
   },
 
@@ -156,14 +145,11 @@ export const collectionService = {
     }
 
     try {
-      const raw = localStorage.getItem(LOCAL_COLLECTIONS_KEY);
-      if (raw) {
-        const list: CollectionItem[] = JSON.parse(raw);
-        const updated = list.map((c) =>
-          c.name === name ? { ...c, ...updates } : c
-        );
-        localStorage.setItem(LOCAL_COLLECTIONS_KEY, JSON.stringify(updated));
-      }
+      const list = partitionedStorage.getUserCollections(userId);
+      const updated = list.map((c) =>
+        c.name === name ? { ...c, ...updates } : c
+      );
+      partitionedStorage.setUserCollections(userId, updated);
     } catch {}
   },
 
@@ -191,14 +177,11 @@ export const collectionService = {
     }
 
     try {
-      const raw = localStorage.getItem(LOCAL_COLLECTIONS_KEY);
-      if (raw) {
-        const list: CollectionItem[] = JSON.parse(raw);
-        const filtered = list.filter((c) =>
-          collectionId ? c.id !== collectionId : c.name !== name
-        );
-        localStorage.setItem(LOCAL_COLLECTIONS_KEY, JSON.stringify(filtered));
-      }
+      const list = partitionedStorage.getUserCollections(userId);
+      const filtered = list.filter((c) =>
+        collectionId ? c.id !== collectionId : c.name !== name
+      );
+      partitionedStorage.setUserCollections(userId, filtered);
     } catch {}
   },
 
@@ -311,10 +294,10 @@ export const collectionService = {
     }
   },
 
-  // Save collections to local cache
-  saveLocalCollections(collections: CollectionItem[]) {
+  // Save collections to partitioned local cache
+  saveLocalCollections(collections: CollectionItem[], userId?: string | null) {
     try {
-      localStorage.setItem(LOCAL_COLLECTIONS_KEY, JSON.stringify(collections));
+      partitionedStorage.setUserCollections(userId, collections);
     } catch {}
   },
 };

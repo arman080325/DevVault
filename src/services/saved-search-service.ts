@@ -5,6 +5,7 @@ import {
   type SortOption,
   type AdvancedSortOption,
 } from "@/data/figmaResources";
+import { partitionedStorage } from "@/lib/storage/partitioned-storage";
 
 export const LOCAL_SAVED_SEARCHES_KEY = "devvault-local-saved-searches";
 
@@ -161,27 +162,14 @@ export function sortSavedSearches(items: SavedSearchItem[]): SavedSearchItem[] {
 }
 
 /**
- * Local storage persistence helpers for guest and offline operation.
+ * Local storage persistence helpers for guest and offline operation using partitioned storage.
  */
-function getLocalSavedSearches(): SavedSearchItem[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(LOCAL_SAVED_SEARCHES_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+function getLocalSavedSearches(userId?: string | null): SavedSearchItem[] {
+  return partitionedStorage.getUserSavedSearches(userId);
 }
 
-function setLocalSavedSearches(items: SavedSearchItem[]): void {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(LOCAL_SAVED_SEARCHES_KEY, JSON.stringify(items));
-  } catch (err) {
-    console.warn("setLocalSavedSearches error:", err);
-  }
+function setLocalSavedSearches(items: SavedSearchItem[], userId?: string | null): void {
+  partitionedStorage.setUserSavedSearches(userId, items);
 }
 
 /**
@@ -219,7 +207,7 @@ export const savedSearchService = {
 
     // Guest / Offline fallback
     if (!supabase || !resolvedUserId) {
-      const local = getLocalSavedSearches();
+      const local = getLocalSavedSearches(resolvedUserId);
       return sortSavedSearches(local);
     }
 
@@ -239,11 +227,11 @@ export const savedSearchService = {
       const mapped = data.map(mapRowToSavedSearchItem);
 
       // Keep local storage cache in sync for offline availability
-      setLocalSavedSearches(mapped);
+      setLocalSavedSearches(mapped, resolvedUserId);
       return mapped;
     } catch (err) {
       console.warn("getSavedSearches remote error, falling back to local storage:", err);
-      const local = getLocalSavedSearches();
+      const local = getLocalSavedSearches(resolvedUserId);
       return sortSavedSearches(local);
     }
   },
@@ -265,7 +253,7 @@ export const savedSearchService = {
 
     // Guest / Demo mode via localStorage
     if (!supabase || !resolvedUserId) {
-      const existing = getLocalSavedSearches();
+      const existing = getLocalSavedSearches(resolvedUserId);
       const isDuplicate = existing.some(
         (s) => s.name.toLowerCase() === validatedName.toLowerCase()
       );
@@ -297,7 +285,7 @@ export const savedSearchService = {
         lastUsedAt: now,
       };
 
-      setLocalSavedSearches([newItem, ...existing]);
+      setLocalSavedSearches([newItem, ...existing], resolvedUserId);
       return newItem;
     }
 
@@ -324,8 +312,8 @@ export const savedSearchService = {
     const created = mapRowToSavedSearchItem(data);
 
     // Update local cache
-    const existing = getLocalSavedSearches();
-    setLocalSavedSearches([created, ...existing.filter((s) => s.id !== created.id)]);
+    const existing = getLocalSavedSearches(resolvedUserId);
+    setLocalSavedSearches([created, ...existing.filter((s) => s.id !== created.id)], resolvedUserId);
 
     return created;
   },
@@ -354,7 +342,7 @@ export const savedSearchService = {
 
     // Guest / Offline mode
     if (!supabase || !resolvedUserId) {
-      const existing = getLocalSavedSearches();
+      const existing = getLocalSavedSearches(resolvedUserId);
       const index = existing.findIndex((s) => s.id === id);
       if (index === -1) {
         throw new Error(`Saved search with ID "${id}" not found`);
@@ -427,7 +415,7 @@ export const savedSearchService = {
       };
 
       existing[index] = updated;
-      setLocalSavedSearches(existing);
+      setLocalSavedSearches(existing, resolvedUserId);
       return updated;
     }
 
@@ -487,11 +475,11 @@ export const savedSearchService = {
     const updated = mapRowToSavedSearchItem(data);
 
     // Update local cache
-    const existing = getLocalSavedSearches();
+    const existing = getLocalSavedSearches(resolvedUserId);
     const idx = existing.findIndex((s) => s.id === id);
     if (idx !== -1) {
       existing[idx] = updated;
-      setLocalSavedSearches(existing);
+      setLocalSavedSearches(existing, resolvedUserId);
     }
 
     return updated;
@@ -510,9 +498,9 @@ export const savedSearchService = {
 
     // Guest / Offline mode
     if (!supabase || !resolvedUserId) {
-      const existing = getLocalSavedSearches();
+      const existing = getLocalSavedSearches(resolvedUserId);
       const filtered = existing.filter((s) => s.id !== id);
-      setLocalSavedSearches(filtered);
+      setLocalSavedSearches(filtered, resolvedUserId);
       return true;
     }
 
@@ -528,8 +516,8 @@ export const savedSearchService = {
     }
 
     // Keep local cache in sync
-    const existing = getLocalSavedSearches();
-    setLocalSavedSearches(existing.filter((s) => s.id !== id));
+    const existing = getLocalSavedSearches(resolvedUserId);
+    setLocalSavedSearches(existing.filter((s) => s.id !== id), resolvedUserId);
     return true;
   },
 
@@ -546,11 +534,11 @@ export const savedSearchService = {
 
     // Guest / Offline mode
     if (!supabase || !resolvedUserId) {
-      const existing = getLocalSavedSearches();
+      const existing = getLocalSavedSearches(resolvedUserId);
       const item = existing.find((s) => s.id === id);
       if (item) {
         item.lastUsedAt = now;
-        setLocalSavedSearches(existing);
+        setLocalSavedSearches(existing, resolvedUserId);
       }
       return;
     }
@@ -571,25 +559,25 @@ export const savedSearchService = {
     }
 
     // Keep local cache in sync
-    const existing = getLocalSavedSearches();
+    const existing = getLocalSavedSearches(resolvedUserId);
     const item = existing.find((s) => s.id === id);
     if (item) {
       item.lastUsedAt = now;
-      setLocalSavedSearches(existing);
+      setLocalSavedSearches(existing, resolvedUserId);
     }
   },
 
   /**
    * Directly read cached local saved searches.
    */
-  getLocalSavedSearches(): SavedSearchItem[] {
-    return getLocalSavedSearches();
+  getLocalSavedSearches(userId?: string | null): SavedSearchItem[] {
+    return getLocalSavedSearches(userId);
   },
 
   /**
    * Directly replace cached local saved searches.
    */
-  setLocalSavedSearches(items: SavedSearchItem[]): void {
-    setLocalSavedSearches(items);
+  setLocalSavedSearches(items: SavedSearchItem[], userId?: string | null): void {
+    setLocalSavedSearches(items, userId);
   },
 };

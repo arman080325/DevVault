@@ -3,6 +3,7 @@ import { offlineQueueDB, QueueRecord } from "@/lib/offline/offline-queue-db";
 import { normalizeUrl, mapRowToFigmaResource } from "./resource-service";
 import { resourceCache } from "@/lib/cache/resource-cache";
 import { FigmaResource } from "@/data/figmaResources";
+import { partitionedStorage } from "@/lib/storage/partitioned-storage";
 
 export interface SyncProgressEvent {
   userId: string;
@@ -301,24 +302,19 @@ class OfflineSyncService {
 
         if (conflictRow && conflictRow.user_id === userId) {
           console.log("[OfflineSyncService] Verified 23505 conflict: row belongs to authenticated user with matching normalized URL. Treated as idempotent success.");
-          // Update local cache to clear isPendingSync and set remoteId
+          // Update partitioned local cache to clear isPendingSync and set remoteId
           try {
-            if (typeof window !== "undefined" && window.localStorage) {
-              const raw = localStorage.getItem("devvault-local-resources");
-              if (raw) {
-                const list = JSON.parse(raw);
-                const updated = list.map((item: any) => {
-                  if (
-                    (stableId && item.remoteId === stableId) ||
-                    (item.url && norm && normalizeUrl(item.url) === norm)
-                  ) {
-                    return { ...item, remoteId: conflictRow.id, isPendingSync: false };
-                  }
-                  return item;
-                });
-                localStorage.setItem("devvault-local-resources", JSON.stringify(updated));
+            const list = partitionedStorage.getUserResources(userId);
+            const updated = list.map((item: any) => {
+              if (
+                (stableId && item.remoteId === stableId) ||
+                (item.url && norm && normalizeUrl(item.url) === norm)
+              ) {
+                return { ...item, remoteId: conflictRow.id, isPendingSync: false };
               }
-            }
+              return item;
+            });
+            partitionedStorage.setUserResources(userId, updated);
           } catch {}
           return true;
         } else {
@@ -333,24 +329,19 @@ class OfflineSyncService {
       throw new Error("Supabase insert succeeded but returned no record.");
     }
 
-    // Update local cache to clear isPendingSync and set remoteId
+    // Update partitioned local cache to clear isPendingSync and set remoteId
     try {
-      if (typeof window !== "undefined" && window.localStorage) {
-        const raw = localStorage.getItem("devvault-local-resources");
-        if (raw) {
-          const list = JSON.parse(raw);
-          const updated = list.map((item: any) => {
-            if (
-              (stableId && item.remoteId === stableId) ||
-              (item.url && norm && normalizeUrl(item.url) === norm)
-            ) {
-              return { ...item, remoteId: inserted.id, isPendingSync: false };
-            }
-            return item;
-          });
-          localStorage.setItem("devvault-local-resources", JSON.stringify(updated));
+      const list = partitionedStorage.getUserResources(userId);
+      const updated = list.map((item: any) => {
+        if (
+          (stableId && item.remoteId === stableId) ||
+          (item.url && norm && normalizeUrl(item.url) === norm)
+        ) {
+          return { ...item, remoteId: inserted.id, isPendingSync: false };
         }
-      }
+        return item;
+      });
+      partitionedStorage.setUserResources(userId, updated);
     } catch {}
 
     // 3. Log Activity Event

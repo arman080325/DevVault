@@ -1,6 +1,7 @@
 import { getBrowserSupabase } from "@/lib/supabase/client";
 import { normalizeUrl } from "./resource-service";
 import { FigmaResource, CollectionItem } from "@/data/figmaResources";
+import { partitionedStorage } from "@/lib/storage/partitioned-storage";
 
 export interface MigrationResult {
   totalDetected: number;
@@ -10,32 +11,18 @@ export interface MigrationResult {
 }
 
 export const migrationService = {
-  // Detect whether there are local resources that haven't been migrated yet
-  detectLocalData(): {
+  // Detect whether there is local guest data that hasn't been migrated to targetUserId yet
+  detectLocalData(targetUserId?: string): {
     resources: FigmaResource[];
     collections: CollectionItem[];
     hasData: boolean;
   } {
-    if (typeof window === "undefined") {
-      return { resources: [], collections: [], hasData: false };
-    }
-
-    try {
-      const rawRes = localStorage.getItem("devvault-local-resources");
-      const rawCols = localStorage.getItem("devvault-local-collections");
-      const alreadyMigrated = localStorage.getItem("devvault-migrated-to-cloud");
-
-      const resources: FigmaResource[] = rawRes ? JSON.parse(rawRes) : [];
-      const collections: CollectionItem[] = rawCols ? JSON.parse(rawCols) : [];
-
-      return {
-        resources,
-        collections,
-        hasData: !alreadyMigrated && resources.length > 0,
-      };
-    } catch {
-      return { resources: [], collections: [], hasData: false };
-    }
+    const eligibility = partitionedStorage.detectGuestMigrationEligibility(targetUserId);
+    return {
+      resources: eligibility.resources,
+      collections: eligibility.collections,
+      hasData: eligibility.hasData,
+    };
   },
 
   // Perform migration for an authenticated user
@@ -59,8 +46,18 @@ export const migrationService = {
 
     // 1. Create safety backup before touching anything
     try {
-      const backupKey = `devvault-backup-${Date.now()}`;
-      localStorage.setItem(backupKey, JSON.stringify({ resources, collections }));
+      const backupKey = `devvault-backup-${userId}-${Date.now()}`;
+      if (typeof window !== "undefined" && window.localStorage) {
+        localStorage.setItem(
+          backupKey,
+          JSON.stringify({
+            userId,
+            timestamp: new Date().toISOString(),
+            resources,
+            collections,
+          })
+        );
+      }
     } catch (err) {
       console.warn("Could not save backup:", err);
     }
@@ -168,10 +165,14 @@ export const migrationService = {
       }
     }
 
-    // Mark migration complete in localStorage only after verification
-    try {
-      localStorage.setItem("devvault-migrated-to-cloud", "true");
-    } catch {}
+    // Mark migration complete in partitioned storage ONLY if no errors occurred
+    if (result.errors.length === 0) {
+      partitionedStorage.markGuestDataMigratedTo(userId);
+    } else {
+      console.warn(
+        `[MigrationService] Cloud migration encountered ${result.errors.length} error(s). Partial migration not marked complete.`
+      );
+    }
 
     return result;
   },
