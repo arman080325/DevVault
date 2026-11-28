@@ -105,9 +105,12 @@ function DashboardContent() {
   const [toast, setToast] = React.useState(false);
   const [toastMessage, setToastMessage] = React.useState<string | null>(null);
 
-  // Authentication & Session State (Phase 02)
+  // Authentication & Session State (Phase 02 & Phase 06)
   const [authUser, setAuthUser] = React.useState<User | null>(null);
   const [authSession, setAuthSession] = React.useState<Session | null>(null);
+  const [authStatus, setAuthStatus] = React.useState<"initializing" | "authenticated" | "guest" | "signing_out">(
+    authService.isConfigured() ? "initializing" : "guest"
+  );
   const [isAuthModalOpen, setIsAuthModalOpen] = React.useState(false);
   const [authModalMode, setAuthModalMode] = React.useState<"sign-in" | "sign-up">("sign-in");
 
@@ -121,7 +124,12 @@ function DashboardContent() {
   const [isLocalBannerDismissed, setIsLocalBannerDismissed] = React.useState<boolean>(false);
   const [pendingSyncCount, setPendingSyncCount] = React.useState<number>(0);
   const [isSyncEngineActive, setIsSyncEngineActive] = React.useState<boolean>(false);
+
+  // Authentication Lifecycle & Epoch Guards (AUTH-01, DATA-01)
   const authEpochRef = React.useRef(0);
+  const activeUserIdRef = React.useRef<string | null | undefined>(undefined);
+  const initialResolutionDoneRef = React.useRef(false);
+  const isMountedRef = React.useRef(true);
 
   // User Profile State
   const [userProfile, setUserProfile] = React.useState<UserProfile>({
@@ -132,6 +140,8 @@ function DashboardContent() {
 
   // Synchronize profile & theme from localStorage and Supabase session
   React.useEffect(() => {
+    isMountedRef.current = true;
+
     try {
       const savedTheme = localStorage.getItem("devvault-theme") as "light" | "dark" | null;
       const activeTheme = urlTheme || savedTheme;
@@ -173,130 +183,204 @@ function DashboardContent() {
 
       // Initialize partitioned storage and quarantine any legacy shared keys
       partitionedStorage.quarantineLegacyDataIfNeeded();
-
-      // Load guest cache initially (or default fixtures)
-      const guestRes = partitionedStorage.getUserResources(null);
-      if (guestRes.length > 0) {
-        setResources(guestRes);
-      } else {
-        setResources(INITIAL_FIGMA_RESOURCES);
-      }
-
-      const guestCols = partitionedStorage.getUserCollections(null);
-      if (guestCols.length > 0) {
-        setCollections(guestCols);
-      } else {
-        setCollections(INITIAL_COLLECTIONS);
-      }
     } catch { }
 
-    // Check Auth Session & listen to changes
-    const loadSessionAndData = async () => {
-      authEpochRef.current += 1;
-      const epoch = authEpochRef.current;
+    const loadGuestData = (epoch: number) => {
+      if (!isMountedRef.current || authEpochRef.current !== epoch) return;
+      setMigrationAvailable(false);
+      const guestRes = partitionedStorage.getUserResources(null);
+      setResources(guestRes.length > 0 ? guestRes : INITIAL_FIGMA_RESOURCES);
 
-      try {
-        const session = await authService.getSession();
-        if (authEpochRef.current !== epoch) return;
+      const guestCols = partitionedStorage.getUserCollections(null);
+      setCollections(guestCols.length > 0 ? guestCols : INITIAL_COLLECTIONS);
 
-        setAuthSession(session);
-        setAuthUser(session?.user ?? null);
-
-        if (session?.user) {
-          const userId = session.user.id;
-
-          // Invalidate query cache to guarantee user isolation
-          resourceService.invalidateCache(userId);
-
-          // Fast mount: load partitioned offline cache for this user immediately
-          const cachedRes = partitionedStorage.getUserResources(userId);
-          const cachedCols = partitionedStorage.getUserCollections(userId);
-          if (cachedRes.length > 0) {
-            setResources(cachedRes);
-          }
-          if (cachedCols.length > 0) {
-            setCollections(cachedCols);
-          }
-
-          // Fetch cloud profile, resources, and collections in parallel
-          const [remoteProfile, cloudResources, cloudCollections] = await Promise.all([
-            authService.getProfile(userId),
-            resourceService.fetchResources(userId),
-            collectionService.fetchCollections(userId),
-          ]);
-
-          if (authEpochRef.current !== epoch) return;
-
-          setUserProfile(resolveProfileDisplayName(remoteProfile, session.user));
-          if (cloudResources.length > 0) {
-            setResources(cloudResources);
-          }
-          if (cloudCollections.length > 0) {
-            setCollections(cloudCollections);
-          }
-
-          // Check if local guest data is eligible for migration to this account
-          const detection = migrationService.detectLocalData(userId);
-          setMigrationAvailable(detection.hasData);
-        }
-      } catch (err) {
-        console.warn("Error initializing auth state:", err);
-      }
+      setUserProfile({
+        name: localStorage.getItem("devvault-user-name") || "Alex Lin",
+        email: localStorage.getItem("devvault-user-email") || "alex@devvault.app",
+        role: localStorage.getItem("devvault-user-role") || "Personal vault",
+      });
     };
 
-    loadSessionAndData();
+    const loadAccountData = async (
+      userId: string,
+      session: Session,
+      epoch: number
+    ) => {
+      // Invalidate in-memory query cache to guarantee user isolation
+      resourceService.invalidateCache(userId);
 
-    // Subscribe to auth state updates
-    const unsubscribe = authService.onAuthStateChange(async (session, user) => {
-      authEpochRef.current += 1;
-      const epoch = authEpochRef.current;
-
-      setAuthSession(session);
-      setAuthUser(user);
-
-      // Invalidate in-memory query cache on auth session changes to guarantee user isolation
-      resourceService.invalidateCache(user?.id);
-
-      if (user) {
-        const userId = user.id;
-
-        // Immediately load user's partitioned local cache while remote requests are in flight
-        const cachedRes = partitionedStorage.getUserResources(userId);
-        const cachedCols = partitionedStorage.getUserCollections(userId);
+      // Fast mount: load partitioned offline cache for this user immediately without flashing guest data
+      const cachedRes = partitionedStorage.getUserResources(userId);
+      const cachedCols = partitionedStorage.getUserCollections(userId);
+      if (isMountedRef.current && authEpochRef.current === epoch) {
         setResources(cachedRes);
         setCollections(cachedCols.length > 0 ? cachedCols : INITIAL_COLLECTIONS);
+      }
 
-        const [remoteProfile, cloudResources, cloudCols] = await Promise.all([
+      // Fetch cloud profile, resources, and collections in parallel
+      try {
+        const [remoteProfile, cloudResources, cloudCollections] = await Promise.all([
           authService.getProfile(userId),
           resourceService.fetchResources(userId),
           collectionService.fetchCollections(userId),
         ]);
 
-        if (authEpochRef.current !== epoch) {
-          // Stale request discarded
+        // Stale asynchronous response discarded if user or session transitioned
+        if (!isMountedRef.current || authEpochRef.current !== epoch) {
           return;
         }
 
-        setUserProfile(resolveProfileDisplayName(remoteProfile, user));
-        setResources(cloudResources);
-        if (cloudCols.length > 0) {
-          setCollections(cloudCols);
+        setUserProfile(resolveProfileDisplayName(remoteProfile, session.user));
+        if (cloudResources.length > 0) {
+          setResources(cloudResources);
+        }
+        if (cloudCollections.length > 0) {
+          setCollections(cloudCollections);
         }
 
+        // Check if local guest data is eligible for migration to this account
         const detection = migrationService.detectLocalData(userId);
         setMigrationAvailable(detection.hasData);
-      } else {
-        // Clear authenticated state and restore guest cache
-        setMigrationAvailable(false);
-        const guestRes = partitionedStorage.getUserResources(null);
-        setResources(guestRes.length > 0 ? guestRes : INITIAL_FIGMA_RESOURCES);
-
-        const guestCols = partitionedStorage.getUserCollections(null);
-        setCollections(guestCols.length > 0 ? guestCols : INITIAL_COLLECTIONS);
+      } catch (err) {
+        console.warn("[AuthLifecycle] Error fetching cloud data for user:", err);
       }
-    });
+    };
+
+    const handleAuthEvent = async (
+      event: string,
+      session: Session | null,
+      user: User | null
+    ) => {
+      if (!isMountedRef.current) return;
+
+      const currentUserId = user?.id ?? null;
+      const previousUserId = activeUserIdRef.current;
+
+      // 1. Initial Session Resolution
+      if (event === "INITIAL_SESSION") {
+        initialResolutionDoneRef.current = true;
+        activeUserIdRef.current = currentUserId;
+        authEpochRef.current += 1;
+        const epoch = authEpochRef.current;
+
+        setAuthSession(session);
+        setAuthUser(user);
+
+        if (user && session) {
+          setAuthStatus("authenticated");
+          await loadAccountData(user.id, session, epoch);
+        } else {
+          setAuthStatus("guest");
+          loadGuestData(epoch);
+        }
+        return;
+      }
+
+      // 2. Token Refreshed: Same user renewed access token in background
+      if (event === "TOKEN_REFRESHED") {
+        setAuthSession(session);
+        setAuthUser(user);
+        if (currentUserId && currentUserId === previousUserId) {
+          // User identity is unchanged, do not trigger redundant data reload
+          return;
+        }
+      }
+
+      // 3. User Updated
+      if (event === "USER_UPDATED") {
+        setAuthSession(session);
+        setAuthUser(user);
+        if (user) {
+          setUserProfile((prev) => resolveProfileDisplayName(null, user));
+        }
+        return;
+      }
+
+      // 4. Signed In (modal sign-in, signup, or cross-tab login)
+      if (event === "SIGNED_IN") {
+        if (currentUserId && currentUserId === previousUserId && initialResolutionDoneRef.current) {
+          // Redundant event for already active user
+          setAuthSession(session);
+          setAuthUser(user);
+          return;
+        }
+
+        initialResolutionDoneRef.current = true;
+        activeUserIdRef.current = currentUserId;
+        authEpochRef.current += 1;
+        const epoch = authEpochRef.current;
+
+        setAuthSession(session);
+        setAuthUser(user);
+
+        if (user && session) {
+          setAuthStatus("authenticated");
+          await loadAccountData(user.id, session, epoch);
+        }
+        return;
+      }
+
+      // 5. Signed Out (explicit sign-out or cross-tab sign-out)
+      if (event === "SIGNED_OUT" || !user) {
+        if (previousUserId === null && initialResolutionDoneRef.current) {
+          // Already in guest state, ignore redundant event
+          return;
+        }
+
+        initialResolutionDoneRef.current = true;
+        activeUserIdRef.current = null;
+        authEpochRef.current += 1;
+        const epoch = authEpochRef.current;
+
+        // Isolate state immediately
+        offlineSyncService.cancel();
+        setPendingSyncCount(0);
+        setIsSyncEngineActive(false);
+        resourceService.invalidateCache();
+
+        setAuthSession(null);
+        setAuthUser(null);
+        setAuthStatus("guest");
+
+        loadGuestData(epoch);
+        return;
+      }
+    };
+
+    if (!authService.isConfigured()) {
+      initialResolutionDoneRef.current = true;
+      activeUserIdRef.current = null;
+      loadGuestData(authEpochRef.current);
+      setAuthStatus("guest");
+      return () => {
+        isMountedRef.current = false;
+      };
+    }
+
+    // Subscribe to auth state updates
+    const unsubscribe = authService.onAuthStateChange(handleAuthEvent);
+
+    // Resolve initial session exactly once via fallback if INITIAL_SESSION is delayed
+    const resolveInitialFallback = async () => {
+      try {
+        const session = await authService.getSession();
+        if (!initialResolutionDoneRef.current && isMountedRef.current) {
+          await handleAuthEvent("INITIAL_SESSION", session, session?.user ?? null);
+        }
+      } catch (err) {
+        if (!initialResolutionDoneRef.current && isMountedRef.current) {
+          initialResolutionDoneRef.current = true;
+          activeUserIdRef.current = null;
+          loadGuestData(authEpochRef.current);
+          setAuthStatus("guest");
+        }
+      }
+    };
+
+    resolveInitialFallback();
 
     return () => {
+      isMountedRef.current = false;
       unsubscribe();
     };
   }, [urlTheme]);
@@ -380,12 +464,14 @@ function DashboardContent() {
   const handleSignOut = React.useCallback(async () => {
     try {
       authEpochRef.current += 1;
+      activeUserIdRef.current = null;
       offlineSyncService.cancel();
       setPendingSyncCount(0);
       setIsSyncEngineActive(false);
       await authService.signOut();
       setAuthUser(null);
       setAuthSession(null);
+      setAuthStatus("guest");
       setMigrationAvailable(false);
 
       // Invalidate in-memory query cache on sign out
