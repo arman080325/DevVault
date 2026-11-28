@@ -10,6 +10,21 @@ export interface AuthState {
   isConfigured: boolean;
 }
 
+export type AuthChangeEvent =
+  | "INITIAL_SESSION"
+  | "SIGNED_IN"
+  | "SIGNED_OUT"
+  | "TOKEN_REFRESHED"
+  | "USER_UPDATED"
+  | "PASSWORD_RECOVERY"
+  | string;
+
+export type AuthChangeCallback = (
+  event: AuthChangeEvent,
+  session: Session | null,
+  user: User | null
+) => void;
+
 export const authService = {
   isConfigured(): boolean {
     return isSupabaseConfigured();
@@ -79,17 +94,6 @@ export const authService = {
     });
 
     if (error) throw error;
-
-    // Ensure profile row exists
-    if (data.user) {
-      await (supabase.from("profiles") as any).upsert({
-        id: data.user.id,
-        full_name: fullName,
-        email: email,
-        role_title: "Personal vault",
-      });
-    }
-
     return data;
   },
 
@@ -142,14 +146,16 @@ export const authService = {
     return data as ProfileRow;
   },
 
-  onAuthStateChange(callback: (session: Session | null, user: User | null) => void) {
+  onAuthStateChange(callback: AuthChangeCallback): () => void {
     const supabase = getBrowserSupabase();
     if (!supabase) {
       return () => {};
     }
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      callback(session, session?.user ?? null);
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      callback(event as AuthChangeEvent, session, session?.user ?? null);
     });
 
     return () => {
