@@ -117,6 +117,15 @@ export const collectionService = {
       const list = partitionedStorage.getUserCollections(userId);
       const updated = list.map((c) => (c.name === oldName ? { ...c, name: newName } : c));
       partitionedStorage.setUserCollections(userId, updated);
+
+      // Synchronize resource collection references in partitioned cache
+      const resList = partitionedStorage.getUserResources(userId);
+      if (resList.length > 0) {
+        const updatedRes = resList.map((r) =>
+          r.collection === oldName ? { ...r, collection: newName } : r
+        );
+        partitionedStorage.setUserResources(userId, updatedRes);
+      }
     } catch {}
   },
 
@@ -182,6 +191,15 @@ export const collectionService = {
         collectionId ? c.id !== collectionId : c.name !== name
       );
       partitionedStorage.setUserCollections(userId, filtered);
+
+      // Clear collection references from resources in partitioned cache
+      const resList = partitionedStorage.getUserResources(userId);
+      if (resList.length > 0) {
+        const updatedRes = resList.map((r) =>
+          r.collection === name ? { ...r, collection: undefined } : r
+        );
+        partitionedStorage.setUserResources(userId, updatedRes);
+      }
     } catch {}
   },
 
