@@ -13,7 +13,7 @@
 -- - Fully qualified schema references: public.profiles, pg_catalog.split_part,
 --   pg_catalog.timezone, pg_catalog.now.
 -- - Preserves exact metadata mapping: full_name, avatar_url, role_title, and email-prefix fallback.
--- - Trigger deduplication: DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+-- - Continuous trigger attachment: Preserves on_auth_user_created without detachment.
 -- - Forward-only non-destructive migration.
 -- ============================================================================
 
@@ -47,11 +47,24 @@ $$;
 COMMENT ON FUNCTION public.handle_new_user() IS
   'Securely provisions user profile upon auth.users creation with hardened search_path.';
 
--- 2. Ensure trigger on auth.users remains attached without duplicates
-DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
-CREATE TRIGGER on_auth_user_created
-  AFTER INSERT ON auth.users
-  FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+-- 2. Continuous Trigger Attachment
+-- Note: In PostgreSQL, CREATE OR REPLACE FUNCTION updates the function body, settings,
+-- and attributes in-place while preserving the function's OID. The existing trigger
+-- (on_auth_user_created on auth.users) remains continuously attached and immediately
+-- uses the hardened function definition without requiring detachment.
+-- We avoid DROP TRIGGER to prevent race condition windows during concurrent user signups
+-- and to avoid unnecessary DDL operations on the managed auth.users table.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'on_auth_user_created'
+  ) THEN
+    CREATE TRIGGER on_auth_user_created
+      AFTER INSERT ON auth.users
+      FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+  END IF;
+END $$;
 
 -- ============================================================================
 -- VERIFICATION QUERIES
