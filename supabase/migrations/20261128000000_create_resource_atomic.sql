@@ -263,11 +263,11 @@ BEGIN
 END;
 $$;
 
--- Explicit Execution Privileges
+-- Explicit Execution Privileges (Strict Principle of Least Privilege)
 REVOKE ALL ON FUNCTION public.create_resource_atomic FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.create_resource_atomic FROM anon;
+REVOKE ALL ON FUNCTION public.create_resource_atomic FROM service_role;
 GRANT EXECUTE ON FUNCTION public.create_resource_atomic TO authenticated;
-GRANT EXECUTE ON FUNCTION public.create_resource_atomic TO service_role;
 
 COMMENT ON FUNCTION public.create_resource_atomic IS
   'Performs atomic resource creation, tag resolution, collection linking, and activity logging within a single PostgreSQL transaction.';
