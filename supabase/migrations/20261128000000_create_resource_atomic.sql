@@ -263,11 +263,11 @@ BEGIN
 END;
 $$;
 
--- Explicit Execution Privileges (Strict Principle of Least Privilege)
-REVOKE ALL ON FUNCTION public.create_resource_atomic FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.create_resource_atomic FROM anon;
-REVOKE ALL ON FUNCTION public.create_resource_atomic FROM service_role;
-GRANT EXECUTE ON FUNCTION public.create_resource_atomic TO authenticated;
+-- Explicit Execution Privileges (Strict Principle of Least Privilege with Exact Argument Signature)
+REVOKE ALL ON FUNCTION public.create_resource_atomic(TEXT, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, INTEGER, TEXT[], UUID, TEXT, JSONB) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.create_resource_atomic(TEXT, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, INTEGER, TEXT[], UUID, TEXT, JSONB) FROM anon;
+REVOKE ALL ON FUNCTION public.create_resource_atomic(TEXT, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, INTEGER, TEXT[], UUID, TEXT, JSONB) FROM service_role;
+GRANT EXECUTE ON FUNCTION public.create_resource_atomic(TEXT, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, INTEGER, TEXT[], UUID, TEXT, JSONB) TO authenticated;
 
 COMMENT ON FUNCTION public.create_resource_atomic IS
   'Performs atomic resource creation, tag resolution, collection linking, and activity logging within a single PostgreSQL transaction.';
