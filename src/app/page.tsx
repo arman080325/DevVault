@@ -500,19 +500,30 @@ function DashboardContent() {
     if (!authUser) return;
     setIsMigrating(true);
     setSyncError(false);
+    const migrationEpoch = authEpochRef.current;
     try {
       const detection = migrationService.detectLocalData(authUser.id);
       const res = await migrationService.migrateLocalToCloud(
         authUser.id,
         detection.resources.length > 0 ? detection.resources : resources,
         collections,
-        (cur, tot) => setMigrationProgress({ current: cur, total: tot })
+        {
+          authEpoch: migrationEpoch,
+          getAuthEpoch: () => authEpochRef.current,
+          onProgress: (cur, tot) => setMigrationProgress({ current: cur, total: tot }),
+        }
       );
 
-      if (res.errors.length > 0) {
-        console.warn("Migration encountered errors:", res.errors);
+      if (!isMountedRef.current || authEpochRef.current !== migrationEpoch) {
+        return;
+      }
+
+      if (!res.isComplete || res.errors.length > 0) {
+        console.warn("Migration incomplete or encountered errors:", res.errors);
         setSyncError(true);
-        showToast(`Migration partially failed: ${res.errors.length} error(s).`);
+        showToast(
+          `Migration incomplete: ${res.unresolvedCount} unresolved, ${res.errors.length} error(s).`
+        );
       } else {
         setMigrationAvailable(false);
         setSyncError(false);
@@ -521,19 +532,23 @@ function DashboardContent() {
 
       // Reload fresh data from PostgreSQL
       const refreshedResources = await resourceService.fetchResources(authUser.id);
-      if (refreshedResources.length > 0) {
+      if (isMountedRef.current && authEpochRef.current === migrationEpoch && refreshedResources.length > 0) {
         setResources(refreshedResources);
       }
       const refreshedCols = await collectionService.fetchCollections(authUser.id);
-      if (refreshedCols.length > 0) {
+      if (isMountedRef.current && authEpochRef.current === migrationEpoch && refreshedCols.length > 0) {
         setCollections(refreshedCols);
       }
     } catch (err) {
       console.warn("Migration failed:", err);
-      setSyncError(true);
-      showToast("Migration failed. Please check network.");
+      if (isMountedRef.current && authEpochRef.current === migrationEpoch) {
+        setSyncError(true);
+        showToast("Migration failed. Please check network.");
+      }
     } finally {
-      setIsMigrating(false);
+      if (isMountedRef.current && authEpochRef.current === migrationEpoch) {
+        setIsMigrating(false);
+      }
     }
   }, [authUser, resources, collections, showToast]);
 
@@ -667,7 +682,7 @@ function DashboardContent() {
   };
 
   const handleUpdateResource = React.useCallback(
-    async (id: number, updates: Partial<FigmaResource>, remoteId?: string) => {
+    async (id: string, updates: Partial<FigmaResource>, remoteId?: string) => {
       const previous = resources;
       // Optimistic update
       setResources((prev) =>
@@ -701,7 +716,7 @@ function DashboardContent() {
   );
 
   const handleDeleteResource = React.useCallback(
-    async (id: number, url?: string, remoteId?: string) => {
+    async (id: string, url?: string, remoteId?: string) => {
       const previous = resources;
       // Optimistic delete
       setResources((prev) =>
@@ -798,7 +813,7 @@ function DashboardContent() {
     [authUser, showToast]
   );
 
-  const handleToggleStatus = async (id: number) => {
+  const handleToggleStatus = async (id: string) => {
     const target = resources.find((r) => r.id === id);
     const nextStatus = target?.status === "Completed" ? "Exploring" : "Completed";
     const nextProgress = target?.status === "Completed" ? 30 : 100;
@@ -833,7 +848,7 @@ function DashboardContent() {
     );
   };
 
-  const handleToggleBookmark = async (id: number) => {
+  const handleToggleBookmark = async (id: string) => {
     const target = resources.find((r) => r.id === id);
     const isCurrentlyBookmarked = Boolean(target?.pinned || target?.favorite);
     const next = !isCurrentlyBookmarked;
@@ -864,7 +879,7 @@ function DashboardContent() {
     );
   };
 
-  const handleUpdateNotes = async (id: number, notes: string) => {
+  const handleUpdateNotes = async (id: string, notes: string) => {
     const target = resources.find((r) => r.id === id);
 
     setResources((prev) =>
@@ -892,7 +907,7 @@ function DashboardContent() {
     );
   };
 
-  const handleRemoveFromQueue = (id: number) => {
+  const handleRemoveFromQueue = (id: string) => {
     setResources((prev) =>
       prev.map((r) => (r.id === id ? { ...r, status: "Completed" } : r))
     );
