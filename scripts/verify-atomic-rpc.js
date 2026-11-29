@@ -145,29 +145,31 @@ test("Validates collection ownership and records 'CAPTURED' activity event", () 
   );
 });
 
-test("Enforces least-privilege execution permissions: authenticated only, service_role revoked", () => {
+test("Enforces least-privilege execution permissions with exact 19-parameter argument signature", () => {
+  const exactSigPattern = /public\.create_resource_atomic\s*\(\s*TEXT,\s*UUID,\s*TEXT,\s*TEXT,\s*TEXT,\s*TEXT,\s*TEXT,\s*TEXT,\s*TEXT,\s*TEXT,\s*TEXT,\s*TEXT,\s*BOOLEAN,\s*BOOLEAN,\s*INTEGER,\s*TEXT\[\],\s*UUID,\s*TEXT,\s*JSONB\s*\)/i;
+
   assert.match(
     migrationSql,
-    /REVOKE\s+ALL\s+ON\s+FUNCTION\s+public\.create_resource_atomic\s+FROM\s+PUBLIC/i,
-    "Must revoke from PUBLIC"
+    new RegExp(`REVOKE\\s+ALL\\s+ON\\s+FUNCTION\\s+${exactSigPattern.source}\\s+FROM\\s+PUBLIC`, "i"),
+    "Must revoke from PUBLIC with exact 19-parameter argument signature"
   );
   assert.match(
     migrationSql,
-    /REVOKE\s+ALL\s+ON\s+FUNCTION\s+public\.create_resource_atomic\s+FROM\s+anon/i,
-    "Must revoke from anon"
+    new RegExp(`REVOKE\\s+ALL\\s+ON\\s+FUNCTION\\s+${exactSigPattern.source}\\s+FROM\\s+anon`, "i"),
+    "Must revoke from anon with exact 19-parameter argument signature"
   );
   assert.match(
     migrationSql,
-    /REVOKE\s+ALL\s+ON\s+FUNCTION\s+public\.create_resource_atomic\s+FROM\s+service_role/i,
-    "Must explicitly revoke from service_role (least-privilege)"
+    new RegExp(`REVOKE\\s+ALL\\s+ON\\s+FUNCTION\\s+${exactSigPattern.source}\\s+FROM\\s+service_role`, "i"),
+    "Must revoke from service_role with exact 19-parameter argument signature"
   );
   assert.match(
     migrationSql,
-    /GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\.create_resource_atomic\s+TO\s+authenticated/i,
-    "Must grant execute to authenticated role"
+    new RegExp(`GRANT\\s+EXECUTE\\s+ON\\s+FUNCTION\\s+${exactSigPattern.source}\\s+TO\\s+authenticated`, "i"),
+    "Must grant execute to authenticated with exact 19-parameter argument signature"
   );
   assert.strictEqual(
-    /GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\.create_resource_atomic\s+TO\s+service_role/i.test(migrationSql),
+    /GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\.create_resource_atomic.*TO\s+service_role/i.test(migrationSql),
     false,
     "Must NOT grant execute to service_role"
   );

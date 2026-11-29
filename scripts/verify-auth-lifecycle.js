@@ -347,16 +347,21 @@ async function runAll() {
     );
   });
 
-  test("Hardening migration prevents duplicate trigger creation on auth.users", () => {
+  test("Hardening migration avoids unnecessary trigger detachment and avoids duplicates", () => {
+    assert.strictEqual(
+      /^\s*DROP\s+TRIGGER/m.test(hardeningSql),
+      false,
+      "Must avoid active DROP TRIGGER on auth.users to prevent race conditions during signups"
+    );
     assert.match(
       hardeningSql,
-      /DROP\s+TRIGGER\s+IF\s+EXISTS\s+on_auth_user_created\s+ON\s+auth\.users;/i,
-      "Must drop trigger if exists before recreating"
+      /IF\s+NOT\s+EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+pg_trigger\s+WHERE\s+tgname\s*=\s*'on_auth_user_created'/i,
+      "Must verify trigger exists before creating to prevent duplicate triggers"
     );
     assert.match(
       hardeningSql,
       /CREATE\s+TRIGGER\s+on_auth_user_created\s+AFTER\s+INSERT\s+ON\s+auth\.users/i,
-      "Must recreate single trigger"
+      "Must define valid trigger definition if missing"
     );
   });
 

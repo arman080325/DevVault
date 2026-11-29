@@ -107,29 +107,69 @@ test("Preserves all historical baseline event types without breaking existing ro
   }
 });
 
-test("Unrelated check constraints on activity_events are preserved and not targeted", () => {
-  const tableConstraints = [
-    { name: "activity_events_pkey", type: "PRIMARY KEY", def: "PRIMARY KEY (id)" },
-    { name: "activity_events_event_type_check", type: "CHECK", def: "CHECK (event_type IN ('CAPTURED', ...))" },
-    { name: "activity_events_metadata_check", type: "CHECK", def: "CHECK (metadata IS NOT NULL)" },
-    { name: "activity_events_custom_event_type_meta_check", type: "CHECK", def: "CHECK (metadata ? 'event_type')" },
+test("Guarded activity constraint block is safe for repeated execution (idempotent re-run)", () => {
+  const ALL_NINE_TYPES = [
+    "CAPTURED", "EXPLORED", "COMPLETED", "FAVORITED", "PINNED",
+    "UNPINNED", "UPDATED", "COLLECTION_CREATED", "COLLECTION_ADDED"
   ];
 
-  // Old broad logic matched anything with 'event_type' in definition:
-  const oldDropped = tableConstraints.filter(
-    (c) => c.type === "CHECK" && c.def.includes("event_type")
-  );
-  assert.strictEqual(oldDropped.length, 2, "Old broad logic erroneously targeted 2 constraints");
+  // Simulates the PL/pgSQL block logic in 20261127000000
+  function simulateGuardedBlock(existingConstraints) {
+    let ddlOperations = [];
+    const con = existingConstraints.find(
+      (c) => c.name === "activity_events_event_type_check" && c.type === "CHECK"
+    );
 
-  // Narrowed logic targets strictly activity_events_event_type_check:
-  const TARGET_CONSTRAINT = "activity_events_event_type_check";
-  const newDropped = tableConstraints.filter((c) => c.name === TARGET_CONSTRAINT);
-  const preserved = tableConstraints.filter((c) => c.name !== TARGET_CONSTRAINT);
+    let conDef = con ? con.def : null;
+    if (conDef) {
+      for (const t of ALL_NINE_TYPES) {
+        if (!conDef.includes(`'${t}'`)) {
+          conDef = null;
+          break;
+        }
+      }
+    }
 
-  assert.strictEqual(newDropped.length, 1);
-  assert.strictEqual(newDropped[0].name, "activity_events_event_type_check");
-  assert.strictEqual(preserved.some((c) => c.name === "activity_events_metadata_check"), true);
-  assert.strictEqual(preserved.some((c) => c.name === "activity_events_custom_event_type_meta_check"), true);
+    if (!conDef) {
+      ddlOperations.push("DROP CONSTRAINT IF EXISTS activity_events_event_type_check");
+      ddlOperations.push("ADD CONSTRAINT activity_events_event_type_check");
+    }
+
+    return {
+      executedDdl: ddlOperations,
+      skipped: ddlOperations.length === 0,
+    };
+  }
+
+  // Run 1: Outdated constraint with only 5 event types
+  const state1 = [
+    {
+      name: "activity_events_event_type_check",
+      type: "CHECK",
+      def: "CHECK (event_type IN ('CAPTURED', 'EXPLORED', 'COMPLETED', 'FAVORITED', 'PINNED'))",
+    },
+  ];
+  const run1 = simulateGuardedBlock(state1);
+  assert.strictEqual(run1.skipped, false, "Run 1 must update outdated constraint");
+  assert.strictEqual(run1.executedDdl.length, 2);
+
+  // State after Run 1 has all 9 event types:
+  const state2 = [
+    {
+      name: "activity_events_event_type_check",
+      type: "CHECK",
+      def: "CHECK (event_type IN ('CAPTURED', 'EXPLORED', 'COMPLETED', 'FAVORITED', 'PINNED', 'UNPINNED', 'UPDATED', 'COLLECTION_CREATED', 'COLLECTION_ADDED'))",
+    },
+  ];
+
+  // Run 2: Safe re-execution on updated database
+  const run2 = simulateGuardedBlock(state2);
+  assert.strictEqual(run2.skipped, true, "Run 2 must skip DDL when 9 event types already match");
+  assert.strictEqual(run2.executedDdl.length, 0);
+
+  // Run 3: Safe repeat execution
+  const run3 = simulateGuardedBlock(state2);
+  assert.strictEqual(run3.skipped, true, "Run 3 must also be a safe no-op");
 });
 
 // ----------------------------------------------------------------------------
