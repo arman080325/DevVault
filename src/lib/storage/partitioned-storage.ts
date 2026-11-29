@@ -21,13 +21,34 @@ import {
   INITIAL_COLLECTIONS,
 } from "@/data/figmaResources";
 
-export type PartitionDataType = "resources" | "collections" | "saved-searches";
+export type PartitionDataType = "resources" | "collections" | "saved-searches" | "profile";
+
+export interface UserProfileData {
+  name: string;
+  email: string;
+  role: string;
+  avatar_url?: string | null;
+  avatar_path?: string | null;
+}
+
+export const DEFAULT_GUEST_PROFILE: UserProfileData = {
+  name: "Alex Lin",
+  email: "alex@devvault.app",
+  role: "Personal vault",
+  avatar_url: null,
+  avatar_path: null,
+};
 
 export const LEGACY_STORAGE_KEYS = {
   resources: "devvault-local-resources",
   collections: "devvault-local-collections",
   migrated: "devvault-migrated-to-cloud",
   savedSearches: "devvault-local-saved-searches",
+  userName: "devvault-user-name",
+  userEmail: "devvault-user-email",
+  userRole: "devvault-user-role",
+  avatarUrl: "devvault-user-avatar-url",
+  avatarPath: "devvault-user-avatar-path",
 } as const;
 
 export const QUARANTINE_STORAGE_KEYS = {
@@ -35,6 +56,11 @@ export const QUARANTINE_STORAGE_KEYS = {
   collections: "devvault-quarantine-legacy-collections",
   migrated: "devvault-quarantine-legacy-migrated",
   savedSearches: "devvault-quarantine-legacy-saved-searches",
+  userName: "devvault-quarantine-legacy-user-name",
+  userEmail: "devvault-quarantine-legacy-user-email",
+  userRole: "devvault-quarantine-legacy-user-role",
+  avatarUrl: "devvault-quarantine-legacy-user-avatar-url",
+  avatarPath: "devvault-quarantine-legacy-user-avatar-path",
   metadata: "devvault-quarantine-metadata",
 } as const;
 
@@ -42,6 +68,7 @@ export const GUEST_STORAGE_KEYS = {
   resources: "devvault-guest-resources",
   collections: "devvault-guest-collections",
   savedSearches: "devvault-guest-saved-searches",
+  profile: "devvault-guest-profile",
   migratedAccounts: "devvault-guest-migrated-accounts",
 } as const;
 
@@ -111,13 +138,35 @@ export function quarantineLegacyDataIfNeeded(): {
   const legacyKeysFound: string[] = [];
 
   try {
+    // Migrate legacy unpartitioned profile to guest profile partition if guest partition does not exist yet
+    const guestProfileKey = GUEST_STORAGE_KEYS.profile;
+    if (localStorage.getItem(guestProfileKey) === null) {
+      const legacyName = localStorage.getItem(LEGACY_STORAGE_KEYS.userName);
+      const legacyEmail = localStorage.getItem(LEGACY_STORAGE_KEYS.userEmail);
+      const legacyRole = localStorage.getItem(LEGACY_STORAGE_KEYS.userRole);
+      const legacyAvatarUrl = localStorage.getItem(LEGACY_STORAGE_KEYS.avatarUrl);
+      const legacyAvatarPath = localStorage.getItem(LEGACY_STORAGE_KEYS.avatarPath);
+      if (legacyName || legacyEmail || legacyRole) {
+        safeSetItem(
+          guestProfileKey,
+          JSON.stringify({
+            name: legacyName || DEFAULT_GUEST_PROFILE.name,
+            email: legacyEmail || DEFAULT_GUEST_PROFILE.email,
+            role: legacyRole || DEFAULT_GUEST_PROFILE.role,
+            avatar_url: legacyAvatarUrl || null,
+            avatar_path: legacyAvatarPath || null,
+          })
+        );
+      }
+    }
+
     for (const [type, key] of Object.entries(LEGACY_STORAGE_KEYS)) {
       const value = localStorage.getItem(key);
       if (value !== null) {
         legacyKeysFound.push(key);
         const qKey = QUARANTINE_STORAGE_KEYS[type as keyof typeof QUARANTINE_STORAGE_KEYS];
         // Preserve original legacy data in quarantine if not already quarantined
-        if (localStorage.getItem(qKey) === null) {
+        if (qKey && localStorage.getItem(qKey) === null) {
           safeSetItem(qKey, value);
         }
         // Remove legacy shared key
@@ -355,11 +404,85 @@ export function setUserSavedSearches(
 }
 
 /**
+ * Reads user profile metadata from partitioned storage.
+ * - Authenticated: devvault-cache-${userId}-profile
+ * - Guest: devvault-guest-profile (defaults to DEFAULT_GUEST_PROFILE)
+ */
+export function getUserProfile(userId?: string | null): UserProfileData | null {
+  if (typeof window === "undefined" || !window.localStorage) {
+    return userId ? null : { ...DEFAULT_GUEST_PROFILE };
+  }
+
+  quarantineLegacyDataIfNeeded();
+  const key = getPartitionKey("profile", userId);
+
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw !== null) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && typeof parsed.name === "string") {
+        return {
+          name: parsed.name,
+          email: parsed.email || (userId ? "" : DEFAULT_GUEST_PROFILE.email),
+          role: parsed.role || (userId ? "" : DEFAULT_GUEST_PROFILE.role),
+          avatar_url: parsed.avatar_url ?? null,
+          avatar_path: parsed.avatar_path ?? null,
+        };
+      }
+    }
+  } catch (err) {
+    console.warn(`[PartitionedStorage] Error parsing profile from key: ${key}`, err);
+  }
+
+  // If unauthenticated guest, initialize and return default guest profile
+  if (!userId) {
+    const defaultProfile = { ...DEFAULT_GUEST_PROFILE };
+    safeSetItem(key, JSON.stringify(defaultProfile));
+    return defaultProfile;
+  }
+
+  return null;
+}
+
+/**
+ * Writes user profile metadata to partitioned storage.
+ */
+export function setUserProfile(
+  userId: string | null | undefined,
+  profile: UserProfileData
+): void {
+  if (typeof window === "undefined" || !window.localStorage) return;
+  quarantineLegacyDataIfNeeded();
+  const key = getPartitionKey("profile", userId);
+  safeSetItem(key, JSON.stringify(profile));
+}
+
+/**
+ * Removes user profile metadata from partitioned storage.
+ */
+export function clearUserProfile(userId?: string | null): void {
+  if (typeof window === "undefined" || !window.localStorage) return;
+  const key = getPartitionKey("profile", userId);
+  localStorage.removeItem(key);
+}
+
+/**
+ * Safely clears user-scoped partitioned vault data (resources, collections, saved searches)
+ * without deleting user profile or authentication identity.
+ */
+export function clearUserData(userId?: string | null): void {
+  if (typeof window === "undefined" || !window.localStorage) return;
+  setUserResources(userId, []);
+  setUserCollections(userId, []);
+  setUserSavedSearches(userId, []);
+}
+
+/**
  * Clears cached partitioned data for a specific user (e.g. on manual reset or purge).
  */
 export function clearUserCache(userId?: string | null): void {
   if (typeof window === "undefined" || !window.localStorage) return;
-  const types: PartitionDataType[] = ["resources", "collections", "saved-searches"];
+  const types: PartitionDataType[] = ["resources", "collections", "saved-searches", "profile"];
   for (const t of types) {
     localStorage.removeItem(getPartitionKey(t, userId));
   }
@@ -467,9 +590,14 @@ export const partitionedStorage = {
   setUserCollections,
   getUserSavedSearches,
   setUserSavedSearches,
+  getUserProfile,
+  setUserProfile,
+  clearUserProfile,
+  clearUserData,
   clearUserCache,
   getMigratedGuestAccounts,
   isGuestDataMigratedTo,
   markGuestDataMigratedTo,
   detectGuestMigrationEligibility,
+  DEFAULT_GUEST_PROFILE,
 };
