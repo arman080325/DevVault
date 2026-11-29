@@ -26,25 +26,61 @@
 -- SECTION 1: SCHEMA-01 — ACTIVITY EVENT CONSTRAINT ALIGNMENT
 -- ----------------------------------------------------------------------------
 
--- Safely drop the confirmed existing check constraint on activity_events.event_type
--- (Narrowly scoped to activity_events_event_type_check to preserve all unrelated constraints)
-ALTER TABLE public.activity_events
-  DROP CONSTRAINT IF EXISTS activity_events_event_type_check;
+-- Guarded, idempotent check constraint alignment on activity_events.event_type.
+-- - Targets strictly the canonical constraint 'activity_events_event_type_check'.
+-- - Preserves all unrelated check constraints on activity_events.
+-- - Safe for repeat SQL execution: skips modification if the 9 event types are already enforced.
+-- - Drops and replaces only if missing or if constraint has an outdated/conflicting definition.
+DO $$
+DECLARE
+  v_con_def text;
+  v_expected_types text[] := ARRAY[
+    'CAPTURED', 'EXPLORED', 'COMPLETED', 'FAVORITED', 'PINNED',
+    'UNPINNED', 'UPDATED', 'COLLECTION_CREATED', 'COLLECTION_ADDED'
+  ];
+  v_type text;
+BEGIN
+  -- Inspect existing constraint definition on public.activity_events
+  SELECT pg_get_constraintdef(con.oid)
+  INTO v_con_def
+  FROM pg_constraint con
+  INNER JOIN pg_class rel ON rel.oid = con.conrelid
+  INNER JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+  WHERE nsp.nspname = 'public'
+    AND rel.relname = 'activity_events'
+    AND con.conname = 'activity_events_event_type_check'
+    AND con.contype = 'c';
 
--- Add updated check constraint permitting all valid application event types
-ALTER TABLE public.activity_events
-  ADD CONSTRAINT activity_events_event_type_check
-  CHECK (event_type IN (
-    'CAPTURED',
-    'EXPLORED',
-    'COMPLETED',
-    'FAVORITED',
-    'PINNED',
-    'UNPINNED',
-    'UPDATED',
-    'COLLECTION_CREATED',
-    'COLLECTION_ADDED'
-  ));
+  -- Verify whether all 9 canonical event types are already present
+  IF v_con_def IS NOT NULL THEN
+    FOREACH v_type IN ARRAY v_expected_types LOOP
+      IF v_con_def NOT LIKE '%' || quote_literal(v_type) || '%' THEN
+        v_con_def := NULL;
+        EXIT;
+      END IF;
+    END LOOP;
+  END IF;
+
+  -- If constraint does not exist or has an outdated/conflicting definition, replace it
+  IF v_con_def IS NULL THEN
+    ALTER TABLE public.activity_events
+      DROP CONSTRAINT IF EXISTS activity_events_event_type_check;
+
+    ALTER TABLE public.activity_events
+      ADD CONSTRAINT activity_events_event_type_check
+      CHECK (event_type IN (
+        'CAPTURED',
+        'EXPLORED',
+        'COMPLETED',
+        'FAVORITED',
+        'PINNED',
+        'UNPINNED',
+        'UPDATED',
+        'COLLECTION_CREATED',
+        'COLLECTION_ADDED'
+      ));
+  END IF;
+END $$;
 
 COMMENT ON CONSTRAINT activity_events_event_type_check ON public.activity_events IS
   'Permits legitimate DevVault application event types while rejecting unauthorized values.';
