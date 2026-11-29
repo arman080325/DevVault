@@ -1,9 +1,8 @@
 import { getBrowserSupabase } from "@/lib/supabase/client";
 import { offlineQueueDB, QueueRecord } from "@/lib/offline/offline-queue-db";
-import { normalizeUrl, mapRowToFigmaResource } from "./resource-service";
+import { normalizeUrl } from "./resource-service";
 import { resourceCache } from "@/lib/cache/resource-cache";
-import { FigmaResource } from "@/data/figmaResources";
-import { partitionedStorage } from "@/lib/storage/partitioned-storage";
+import { partitionedStorage, isValidUuid } from "@/lib/storage/partitioned-storage";
 
 export interface SyncProgressEvent {
   userId: string;
@@ -14,10 +13,54 @@ export interface SyncProgressEvent {
   lastError: string | null;
 }
 
-type SyncListener = (event: SyncProgressEvent) => void;
+export type SyncListener = (event: SyncProgressEvent) => void;
+
+/**
+ * Distinguishes authentication and session expiration errors
+ * from transient and permanent data errors.
+ */
+export function isAuthSyncError(err: any): boolean {
+  if (!err) return false;
+  const msg = (err.message || "").toLowerCase();
+  const code = String(err.code || "").toUpperCase();
+  return (
+    code === "28000" ||
+    code === "401" ||
+    msg.includes("auth.uid() is null") ||
+    msg.includes("authentication required") ||
+    msg.includes("jwt expired") ||
+    msg.includes("invalid claim")
+  );
+}
+
+/**
+ * Differentiates transient network/timeout errors from permanent schema/validation rejections.
+ */
+export function isTransientSyncError(err: any): boolean {
+  if (!err) return false;
+  if (isAuthSyncError(err)) return false;
+  const msg = (err.message || "").toLowerCase();
+  const code = String(err.code || "");
+  if (
+    msg.includes("network") ||
+    msg.includes("failed to fetch") ||
+    msg.includes("timeout") ||
+    msg.includes("503") ||
+    msg.includes("502") ||
+    msg.includes("504") ||
+    msg.includes("econnrefused") ||
+    code === "503" ||
+    code === "502" ||
+    code === "504"
+  ) {
+    return true;
+  }
+  return false;
+}
 
 class OfflineSyncService {
   private isSyncing = false;
+  private currentSyncUserId: string | null = null;
   private listeners: Set<SyncListener> = new Set();
   private maxAttempts = 5;
 
@@ -26,6 +69,7 @@ class OfflineSyncService {
    */
   cancel(): void {
     this.isSyncing = false;
+    this.currentSyncUserId = null;
   }
 
   /**
@@ -103,6 +147,7 @@ class OfflineSyncService {
     }
 
     this.isSyncing = true;
+    this.currentSyncUserId = userId;
     let syncedCount = 0;
     let failedCount = 0;
     let skippedCount = 0;
@@ -126,9 +171,9 @@ class OfflineSyncService {
       const now = Date.now();
 
       for (const record of records) {
-        // Halt immediately if sync was cancelled (e.g. on user sign-out)
-        if (!this.isSyncing) {
-          console.log("[OfflineSyncService] Synchronization cancelled mid-batch. Halting.");
+        // Halt immediately if sync was cancelled (e.g. on user sign-out) or auth switched
+        if (!this.isSyncing || this.currentSyncUserId !== userId) {
+          console.log("[OfflineSyncService] Synchronization cancelled or identity switched mid-batch. Halting.");
           break;
         }
 
@@ -148,6 +193,13 @@ class OfflineSyncService {
         if (record.attemptCount >= this.maxAttempts) {
           failedCount++;
           continue;
+        }
+
+        // Verify session user again before remote network call to prevent cross-account writes
+        const { data: freshSession } = await supabase.auth.getSession();
+        if (freshSession?.session?.user?.id !== userId || !this.isSyncing) {
+          console.warn("[OfflineSyncService] Session invalidated during sync loop. Aborting sync batch.");
+          break;
         }
 
         // Acquire lease and mark syncing
@@ -174,7 +226,20 @@ class OfflineSyncService {
         } catch (itemErr: any) {
           failedCount++;
           const errMsg = itemErr?.message || "Unknown synchronization error";
-          const isTransient = this.isTransientError(itemErr);
+          const isAuth = isAuthSyncError(itemErr);
+          const isTransient = !isAuth && isTransientSyncError(itemErr);
+
+          if (isAuth) {
+            // Authentication failure: keep pending, release lease, halt sync batch
+            await offlineQueueDB.updateRecord(record.queueId, {
+              status: "pending",
+              leaseExpiresAt: null,
+              lastError: "Authentication required or session expired during sync.",
+            });
+            console.warn(`[OfflineSyncService] Auth error syncing item ${record.queueId}:`, errMsg);
+            this.isSyncing = false;
+            break;
+          }
 
           // Exponential backoff with jitter
           const delay = isTransient
@@ -201,6 +266,7 @@ class OfflineSyncService {
       }
     } finally {
       this.isSyncing = false;
+      this.currentSyncUserId = null;
       const remainingPending = await this.getPendingCount(userId);
       this.emit({
         userId,
@@ -221,9 +287,11 @@ class OfflineSyncService {
   }
 
   /**
-   * Idempotent single-record persistence against Supabase PostgreSQL.
+   * Atomic single-record persistence using deployed PostgreSQL RPC function.
+   * Routes through create_resource_atomic to guarantee transactional boundary across
+   * resource insertion, tag junction, collection linking, and activity logging.
    */
-  private async persistSingleRecord(
+  public async persistSingleRecord(
     supabase: any,
     userId: string,
     record: QueueRecord
@@ -231,10 +299,173 @@ class OfflineSyncService {
     const payload = record.resourcePayload;
     const norm = normalizeUrl(payload.url);
 
-    // Stable ID: Use the client-generated UUID as remoteId
-    const stableId = payload.remoteId || record.idempotencyKey;
+    // Stable ID: Use the client-generated UUID
+    const rawId = payload.remoteId || record.idempotencyKey || payload.id;
+    const stableId = rawId && isValidUuid(rawId) ? rawId : undefined;
 
-    // 1. Idempotency Check: Check if record already exists by ID or by (user_id, normalized_url)
+    // Build parameters for create_resource_atomic RPC
+    const rpcArgs = {
+      p_title: payload.title || "Untitled resource",
+      p_id: stableId || null,
+      p_original_url: payload.url || null,
+      p_normalized_url: norm,
+      p_description: payload.description || null,
+      p_thumbnail_url: payload.imageUrl || null,
+      p_source_domain: payload.domain || null,
+      p_platform: payload.source || "WEBSITE",
+      p_category: payload.category || "General",
+      p_status: payload.status || "To explore",
+      p_personal_notes: payload.notes || null,
+      p_read_time: payload.length || "5 min read",
+      p_is_pinned: payload.pinned || false,
+      p_is_favorite: payload.favorite || false,
+      p_progress: payload.progress || 0,
+      p_tags: Array.isArray(payload.tags) ? payload.tags : [],
+      p_collection_id: null,
+      p_collection_name: payload.collection || null,
+      p_event_metadata: { offline_sync: true },
+    };
+
+    try {
+      const { data: rpcResult, error: rpcError } = await (supabase.rpc as any)(
+        "create_resource_atomic",
+        rpcArgs
+      );
+
+      if (rpcError) {
+        // If create_resource_atomic is not yet deployed on remote PostgreSQL (PGRST202),
+        // fallback strictly to the legacy multi-step sequence with explicit documentation
+        if (
+          rpcError.code === "PGRST202" ||
+          rpcError.message?.includes("create_resource_atomic")
+        ) {
+          console.warn(
+            "[OfflineSyncService] create_resource_atomic RPC not yet deployed remotely. Falling back to legacy multi-step insertion for compatibility."
+          );
+          return await this._persistSingleRecordLegacy(supabase, userId, record, stableId, norm);
+        }
+
+        // Check for 23505 unique constraint conflict
+        if (rpcError.code === "23505") {
+          return await this._handleUniqueConstraintRecovery(supabase, userId, stableId, norm);
+        }
+
+        throw rpcError;
+      }
+
+      if (rpcResult && rpcResult.resource) {
+        const serverResource = rpcResult.resource;
+        const resolvedId = serverResource.id;
+
+        // Synchronize partitioned local storage for this user
+        try {
+          const list = partitionedStorage.getUserResources(userId);
+          const updated = list.map((item: any) => {
+            const matchesId =
+              (stableId && (item.remoteId === stableId || item.id === stableId)) ||
+              (item.id === payload.id);
+            const matchesUrl = item.url && norm && normalizeUrl(item.url) === norm;
+
+            if (matchesId || matchesUrl) {
+              return {
+                ...item,
+                remoteId: resolvedId,
+                isPendingSync: false,
+                createdAt: serverResource.created_at || item.createdAt,
+                updatedAt: serverResource.updated_at || item.updatedAt,
+                tags: Array.isArray(rpcResult.tags) && rpcResult.tags.length > 0 ? rpcResult.tags : item.tags,
+                collection: rpcResult.collection_name || item.collection,
+              };
+            }
+            return item;
+          });
+          partitionedStorage.setUserResources(userId, updated);
+        } catch {}
+
+        return true;
+      }
+
+      throw new Error("RPC returned successfully but payload did not contain resource data.");
+    } catch (err: any) {
+      throw err;
+    }
+  }
+
+  /**
+   * Recovery handler for PostgreSQL 23505 unique constraint conflicts.
+   * Verifies whether the existing conflicting row belongs to the authenticated user.
+   */
+  private async _handleUniqueConstraintRecovery(
+    supabase: any,
+    userId: string,
+    stableId?: string,
+    norm?: string | null
+  ): Promise<boolean> {
+    let existingRow: any = null;
+    if (stableId) {
+      const { data } = await supabase
+        .from("resources")
+        .select("id, user_id, normalized_url, created_at, updated_at")
+        .eq("id", stableId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      existingRow = data;
+    }
+    if (!existingRow && norm) {
+      const { data } = await supabase
+        .from("resources")
+        .select("id, user_id, normalized_url, created_at, updated_at")
+        .eq("user_id", userId)
+        .eq("normalized_url", norm)
+        .maybeSingle();
+      existingRow = data;
+    }
+
+    if (existingRow && existingRow.user_id === userId) {
+      console.log(
+        "[OfflineSyncService] Verified 23505 conflict: row belongs to authenticated user with matching URL/ID. Treated as idempotent success."
+      );
+      try {
+        const list = partitionedStorage.getUserResources(userId);
+        const updated = list.map((item: any) => {
+          if (
+            (stableId && (item.remoteId === stableId || item.id === stableId)) ||
+            (item.url && norm && normalizeUrl(item.url) === norm)
+          ) {
+            return {
+              ...item,
+              remoteId: existingRow.id,
+              isPendingSync: false,
+              createdAt: existingRow.created_at || item.createdAt,
+              updatedAt: existingRow.updated_at || item.updatedAt,
+            };
+          }
+          return item;
+        });
+        partitionedStorage.setUserResources(userId, updated);
+      } catch {}
+      return true;
+    }
+
+    throw new Error(
+      `Unique constraint violation could not be verified for user ${userId} and URL ${norm}.`
+    );
+  }
+
+  /**
+   * Compatibility fallback strictly for un-migrated legacy databases
+   * where migration 20261128000000 has not been applied.
+   */
+  private async _persistSingleRecordLegacy(
+    supabase: any,
+    userId: string,
+    record: QueueRecord,
+    stableId?: string,
+    norm?: string | null
+  ): Promise<boolean> {
+    const payload = record.resourcePayload;
+
+    // 1. Idempotency Check
     if (stableId) {
       const { data: existingById } = await supabase
         .from("resources")
@@ -244,7 +475,7 @@ class OfflineSyncService {
         .maybeSingle();
 
       if (existingById) {
-        console.log(`[OfflineSyncService] Idempotency match: resource ${stableId} already persisted.`);
+        console.log(`[OfflineSyncService] Legacy fallback: resource ${stableId} already persisted.`);
         return true;
       }
     }
@@ -258,7 +489,7 @@ class OfflineSyncService {
         .maybeSingle();
 
       if (existingByUrl) {
-        console.log(`[OfflineSyncService] Idempotency match: URL ${norm} already exists in user vault.`);
+        console.log(`[OfflineSyncService] Legacy fallback: URL ${norm} already exists in user vault.`);
         return true;
       }
     }
@@ -290,37 +521,8 @@ class OfflineSyncService {
       .single();
 
     if (insertError) {
-      // Check for PostgreSQL unique violation (code 23505)
       if (insertError.code === "23505") {
-        // Confirm the conflicting row belongs to the same authenticated user and represents the same normalized URL
-        const { data: conflictRow } = await supabase
-          .from("resources")
-          .select("id, user_id, normalized_url")
-          .eq("user_id", userId)
-          .eq("normalized_url", norm)
-          .maybeSingle();
-
-        if (conflictRow && conflictRow.user_id === userId) {
-          console.log("[OfflineSyncService] Verified 23505 conflict: row belongs to authenticated user with matching normalized URL. Treated as idempotent success.");
-          // Update partitioned local cache to clear isPendingSync and set remoteId
-          try {
-            const list = partitionedStorage.getUserResources(userId);
-            const updated = list.map((item: any) => {
-              if (
-                (stableId && item.remoteId === stableId) ||
-                (item.url && norm && normalizeUrl(item.url) === norm)
-              ) {
-                return { ...item, remoteId: conflictRow.id, isPendingSync: false };
-              }
-              return item;
-            });
-            partitionedStorage.setUserResources(userId, updated);
-          } catch {}
-          return true;
-        } else {
-          console.warn("[OfflineSyncService] 23505 conflict detected but conflicting row does not belong to user or match URL. Failing operation.");
-          throw new Error(`Unique constraint violation could not be verified for user ${userId} and URL ${norm}.`);
-        }
+        return await this._handleUniqueConstraintRecovery(supabase, userId, stableId, norm);
       }
       throw new Error(`Database insert error: ${insertError.message}`);
     }
@@ -329,7 +531,7 @@ class OfflineSyncService {
       throw new Error("Supabase insert succeeded but returned no record.");
     }
 
-    // Update partitioned local cache to clear isPendingSync and set remoteId
+    // Update partitioned local cache
     try {
       const list = partitionedStorage.getUserResources(userId);
       const updated = list.map((item: any) => {
@@ -337,7 +539,13 @@ class OfflineSyncService {
           (stableId && item.remoteId === stableId) ||
           (item.url && norm && normalizeUrl(item.url) === norm)
         ) {
-          return { ...item, remoteId: inserted.id, isPendingSync: false };
+          return {
+            ...item,
+            remoteId: inserted.id,
+            isPendingSync: false,
+            createdAt: inserted.created_at || item.createdAt,
+            updatedAt: inserted.updated_at || item.updatedAt,
+          };
         }
         return item;
       });
@@ -396,24 +604,12 @@ class OfflineSyncService {
     return true;
   }
 
-  /**
-   * Differentiates transient network/timeout errors from permanent schema/validation rejections.
-   */
-  private isTransientError(err: any): boolean {
-    if (!err) return false;
-    const msg = (err.message || "").toLowerCase();
-    if (
-      msg.includes("network") ||
-      msg.includes("failed to fetch") ||
-      msg.includes("timeout") ||
-      msg.includes("503") ||
-      msg.includes("502") ||
-      msg.includes("504") ||
-      msg.includes("econnrefused")
-    ) {
-      return true;
-    }
-    return false;
+  public isAuthError(err: any): boolean {
+    return isAuthSyncError(err);
+  }
+
+  public isTransientError(err: any): boolean {
+    return isTransientSyncError(err);
   }
 }
 
