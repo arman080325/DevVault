@@ -145,7 +145,7 @@ test("Validates collection ownership and records 'CAPTURED' activity event", () 
   );
 });
 
-test("Restricts execution permissions to authenticated and service_role", () => {
+test("Enforces least-privilege execution permissions: authenticated only, service_role revoked", () => {
   assert.match(
     migrationSql,
     /REVOKE\s+ALL\s+ON\s+FUNCTION\s+public\.create_resource_atomic\s+FROM\s+PUBLIC/i,
@@ -158,13 +158,18 @@ test("Restricts execution permissions to authenticated and service_role", () => 
   );
   assert.match(
     migrationSql,
-    /GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\.create_resource_atomic\s+TO\s+authenticated/i,
-    "Must grant execute to authenticated"
+    /REVOKE\s+ALL\s+ON\s+FUNCTION\s+public\.create_resource_atomic\s+FROM\s+service_role/i,
+    "Must explicitly revoke from service_role (least-privilege)"
   );
   assert.match(
     migrationSql,
-    /GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\.create_resource_atomic\s+TO\s+service_role/i,
-    "Must grant execute to service_role"
+    /GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\.create_resource_atomic\s+TO\s+authenticated/i,
+    "Must grant execute to authenticated role"
+  );
+  assert.strictEqual(
+    /GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\.create_resource_atomic\s+TO\s+service_role/i.test(migrationSql),
+    false,
+    "Must NOT grant execute to service_role"
   );
 });
 

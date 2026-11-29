@@ -107,6 +107,31 @@ test("Preserves all historical baseline event types without breaking existing ro
   }
 });
 
+test("Unrelated check constraints on activity_events are preserved and not targeted", () => {
+  const tableConstraints = [
+    { name: "activity_events_pkey", type: "PRIMARY KEY", def: "PRIMARY KEY (id)" },
+    { name: "activity_events_event_type_check", type: "CHECK", def: "CHECK (event_type IN ('CAPTURED', ...))" },
+    { name: "activity_events_metadata_check", type: "CHECK", def: "CHECK (metadata IS NOT NULL)" },
+    { name: "activity_events_custom_event_type_meta_check", type: "CHECK", def: "CHECK (metadata ? 'event_type')" },
+  ];
+
+  // Old broad logic matched anything with 'event_type' in definition:
+  const oldDropped = tableConstraints.filter(
+    (c) => c.type === "CHECK" && c.def.includes("event_type")
+  );
+  assert.strictEqual(oldDropped.length, 2, "Old broad logic erroneously targeted 2 constraints");
+
+  // Narrowed logic targets strictly activity_events_event_type_check:
+  const TARGET_CONSTRAINT = "activity_events_event_type_check";
+  const newDropped = tableConstraints.filter((c) => c.name === TARGET_CONSTRAINT);
+  const preserved = tableConstraints.filter((c) => c.name !== TARGET_CONSTRAINT);
+
+  assert.strictEqual(newDropped.length, 1);
+  assert.strictEqual(newDropped[0].name, "activity_events_event_type_check");
+  assert.strictEqual(preserved.some((c) => c.name === "activity_events_metadata_check"), true);
+  assert.strictEqual(preserved.some((c) => c.name === "activity_events_custom_event_type_meta_check"), true);
+});
+
 // ----------------------------------------------------------------------------
 // 2. RLS-01: Resource Tags UPDATE Policy Simulation
 // ----------------------------------------------------------------------------
@@ -321,6 +346,18 @@ test("Migration file exists with correct filename convention", () => {
   assert.strictEqual(sqlContent.includes("COLLECTION_ADDED"), true);
   assert.strictEqual(sqlContent.includes("UNPINNED"), true);
   assert.strictEqual(sqlContent.includes("UPDATED"), true);
+
+  // Validate Workstream 6A Narrowing (Finding 1)
+  assert.strictEqual(
+    sqlContent.includes("DROP CONSTRAINT IF EXISTS activity_events_event_type_check"),
+    true,
+    "Must narrowly target confirmed constraint name activity_events_event_type_check"
+  );
+  assert.strictEqual(
+    sqlContent.includes("LIKE '%event_type%'"),
+    false,
+    "Must not use broad dynamic pattern match LIKE '%event_type%'"
+  );
 
   // Validate RLS-01 Resource Tags UPDATE Policy
   assert.strictEqual(sqlContent.includes('CREATE POLICY "Users can update tags on their own resources"'), true);

@@ -244,10 +244,18 @@ async function runAll() {
     "migrations",
     "001_create_profiles.sql"
   );
+  const hardeningMigrationPath = path.join(
+    __dirname,
+    "..",
+    "supabase",
+    "migrations",
+    "20261129000000_harden_profile_trigger_search_path.sql"
+  );
 
   const authServiceSrc = fs.readFileSync(authServicePath, "utf-8");
   const pageSrc = fs.readFileSync(pagePath, "utf-8");
   const triggerSql = fs.readFileSync(triggerMigrationPath, "utf-8");
+  const hardeningSql = fs.readFileSync(hardeningMigrationPath, "utf-8");
 
   test("authService.signUp omits client-side profiles.upsert (AUTH-02)", () => {
     assert.strictEqual(
@@ -280,6 +288,75 @@ async function runAll() {
       triggerSql,
       /NEW\.raw_user_meta_data->>'full_name'/i,
       "Trigger must read full_name from raw_user_meta_data"
+    );
+  });
+
+  test("Hardening migration 20261129000000 preserves SECURITY DEFINER with safe empty search_path", () => {
+    assert.match(
+      hardeningSql,
+      /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.handle_new_user\(\)/i,
+      "Hardened handle_new_user function must exist"
+    );
+    assert.match(
+      hardeningSql,
+      /SECURITY\s+DEFINER/i,
+      "Must remain SECURITY DEFINER for profile creation on signup"
+    );
+    assert.match(
+      hardeningSql,
+      /SET\s+search_path\s*=\s*''/i,
+      "Must explicitly set empty search_path to prevent hijacking"
+    );
+    assert.match(
+      hardeningSql,
+      /INSERT\s+INTO\s+public\.profiles/i,
+      "Must schema-qualify public.profiles"
+    );
+    assert.match(
+      hardeningSql,
+      /pg_catalog\.split_part/i,
+      "Must qualify pg_catalog.split_part"
+    );
+    assert.match(
+      hardeningSql,
+      /pg_catalog\.timezone/i,
+      "Must qualify pg_catalog.timezone"
+    );
+  });
+
+  test("Hardening migration retains all user metadata mappings and email fallback", () => {
+    assert.match(
+      hardeningSql,
+      /NEW\.raw_user_meta_data->>'full_name'/i,
+      "Must map full_name"
+    );
+    assert.match(
+      hardeningSql,
+      /NEW\.raw_user_meta_data->>'avatar_url'/i,
+      "Must map avatar_url"
+    );
+    assert.match(
+      hardeningSql,
+      /NEW\.raw_user_meta_data->>'role_title'/i,
+      "Must map role_title"
+    );
+    assert.match(
+      hardeningSql,
+      /pg_catalog\.split_part\(NEW\.email,\s*'@',\s*1\)/i,
+      "Must retain email-prefix fallback"
+    );
+  });
+
+  test("Hardening migration prevents duplicate trigger creation on auth.users", () => {
+    assert.match(
+      hardeningSql,
+      /DROP\s+TRIGGER\s+IF\s+EXISTS\s+on_auth_user_created\s+ON\s+auth\.users;/i,
+      "Must drop trigger if exists before recreating"
+    );
+    assert.match(
+      hardeningSql,
+      /CREATE\s+TRIGGER\s+on_auth_user_created\s+AFTER\s+INSERT\s+ON\s+auth\.users/i,
+      "Must recreate single trigger"
     );
   });
 
