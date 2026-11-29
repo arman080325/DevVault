@@ -16,7 +16,7 @@ import {
 } from "@/lib/search/search-matcher";
 import { resourceCache } from "@/lib/cache/resource-cache";
 import { offlineQueueDB } from "@/lib/offline/offline-queue-db";
-import { partitionedStorage } from "@/lib/storage/partitioned-storage";
+import { partitionedStorage, isValidUuid } from "@/lib/storage/partitioned-storage";
 
 export interface SearchResourceCriteria {
   query?: string;
@@ -68,11 +68,8 @@ export function mapRowToFigmaResource(
   else if (p === "MOTION") kind = "motion";
   else if (p === "DESIGN" || p === "TOOL") kind = "article";
 
-  // Deterministic numeric ID for frontend compatibility
-  const numId = parseInt(row.id.replace(/-/g, "").slice(0, 8), 16) || Date.now();
-
   return {
-    id: numId,
+    id: row.id,
     remoteId: row.id,
     kind,
     source: row.platform || "Web",
@@ -648,13 +645,14 @@ export const resourceService = {
     const norm = normalizeUrl(resource.url);
     const clientUuid =
       resource.remoteId ||
+      (resource.id && isValidUuid(resource.id) ? resource.id : undefined) ||
       (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
-        : undefined);
+        : `res_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`);
 
     // Default object
     const created: FigmaResource = {
-      id: resource.id || Date.now(),
+      id: clientUuid,
       remoteId: clientUuid,
       kind: resource.kind || "article",
       source: resource.source || "Web",
@@ -880,7 +878,7 @@ export const resourceService = {
   // Update resource status, notes, pinned, favorite, title, description, category
   async updateResource(
     userId: string | null,
-    id: number,
+    id: string,
     updates: Partial<FigmaResource>,
     remoteId?: string
   ): Promise<void> {
@@ -906,9 +904,10 @@ export const resourceService = {
           updatePayload.explored_at = new Date().toISOString();
         }
 
+        const targetId = remoteId || (isValidUuid(id) ? id : undefined);
         let query = supabase.from("resources").update(updatePayload).eq("user_id", userId);
-        if (remoteId) {
-          query = query.eq("id", remoteId);
+        if (targetId) {
+          query = query.eq("id", targetId);
         } else if (updates.url) {
           const norm = normalizeUrl(updates.url);
           if (norm) query = query.eq("normalized_url", norm);
@@ -924,23 +923,23 @@ export const resourceService = {
         if (updates.status === "Completed") {
           await (supabase.from("activity_events") as any).insert({
             user_id: userId,
-            resource_id: remoteId || null,
+            resource_id: targetId || null,
             event_type: "COMPLETED",
-            metadata: { title: updates.title, id },
+            metadata: { title: updates.title, id: targetId || id },
           });
         } else if (updates.pinned !== undefined) {
           await (supabase.from("activity_events") as any).insert({
             user_id: userId,
-            resource_id: remoteId || null,
+            resource_id: targetId || null,
             event_type: updates.pinned ? "PINNED" : "UNPINNED",
-            metadata: { title: updates.title, id },
+            metadata: { title: updates.title, id: targetId || id },
           });
         } else {
           await (supabase.from("activity_events") as any).insert({
             user_id: userId,
-            resource_id: remoteId || null,
+            resource_id: targetId || null,
             event_type: "UPDATED",
-            metadata: { title: updates.title, id },
+            metadata: { title: updates.title, id: targetId || id },
           });
         }
       } catch (err) {
@@ -952,7 +951,7 @@ export const resourceService = {
     try {
       const list = partitionedStorage.getUserResources(userId);
       const updated = list.map((item) =>
-        item.id === id || (remoteId && item.remoteId === remoteId)
+        item.id === id || (remoteId && (item.remoteId === remoteId || item.id === remoteId))
           ? { ...item, ...updates }
           : item
       );
@@ -966,16 +965,17 @@ export const resourceService = {
   // Delete resource
   async deleteResource(
     userId: string | null,
-    id: number,
+    id: string,
     url?: string,
     remoteId?: string
   ): Promise<void> {
     const supabase = getBrowserSupabase();
     if (supabase && userId) {
       try {
+        const targetId = remoteId || (isValidUuid(id) ? id : undefined);
         let query = supabase.from("resources").delete().eq("user_id", userId);
-        if (remoteId) {
-          query = query.eq("id", remoteId);
+        if (targetId) {
+          query = query.eq("id", targetId);
         } else if (url) {
           const norm = normalizeUrl(url);
           if (norm) query = query.eq("normalized_url", norm);
@@ -992,7 +992,7 @@ export const resourceService = {
     try {
       const list = partitionedStorage.getUserResources(userId);
       const filtered = list.filter((item) =>
-        remoteId ? item.remoteId !== remoteId : item.id !== id
+        remoteId ? (item.remoteId !== remoteId && item.id !== remoteId) : item.id !== id
       );
       partitionedStorage.setUserResources(userId, filtered);
     } catch {}

@@ -181,6 +181,55 @@ export function clearQuarantinedLegacyData(): void {
 }
 
 /**
+ * Strict RFC 4122 UUID validation.
+ */
+export function isValidUuid(val?: string | null): boolean {
+  if (!val || typeof val !== "string") return false;
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(val.trim());
+}
+
+/**
+ * Isolated compatibility adapter at the legacy data boundary.
+ * Normalizes legacy records without generating shortened or 32-bit numeric IDs.
+ * Preserves the canonical UUID wherever available.
+ */
+export function normalizeResource(raw: any): FigmaResource {
+  if (!raw || typeof raw !== "object") {
+    throw new Error("[PartitionedStorage] Cannot normalize non-object resource");
+  }
+
+  let canonicalId: string;
+  if (typeof raw.id === "string" && isValidUuid(raw.id)) {
+    canonicalId = raw.id.trim();
+  } else if (typeof raw.remoteId === "string" && isValidUuid(raw.remoteId)) {
+    canonicalId = raw.remoteId.trim();
+  } else if (typeof raw.id === "string" && raw.id.trim().length > 0) {
+    canonicalId = raw.id.trim();
+  } else if (typeof raw.id === "number") {
+    // Legacy fixture numeric ID adapter: convert to string representation
+    canonicalId = String(raw.id);
+  } else {
+    canonicalId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `res_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+  }
+
+  const remoteId =
+    typeof raw.remoteId === "string" && isValidUuid(raw.remoteId)
+      ? raw.remoteId.trim()
+      : isValidUuid(canonicalId)
+      ? canonicalId
+      : undefined;
+
+  return {
+    ...raw,
+    id: canonicalId,
+    remoteId,
+  };
+}
+
+/**
  * Reads resources from partitioned storage for the specified user (or guest).
  */
 export function getUserResources(userId?: string | null): FigmaResource[] {
@@ -193,7 +242,9 @@ export function getUserResources(userId?: string | null): FigmaResource[] {
     const raw = localStorage.getItem(key);
     if (raw !== null) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) {
+        return parsed.map(normalizeResource);
+      }
     }
   } catch (err) {
     console.warn(`[PartitionedStorage] Error parsing resources from key: ${key}`, err);
@@ -404,6 +455,8 @@ export function detectGuestMigrationEligibility(
 }
 
 export const partitionedStorage = {
+  isValidUuid,
+  normalizeResource,
   getPartitionKey,
   quarantineLegacyDataIfNeeded,
   getQuarantinedLegacyData,

@@ -490,7 +490,9 @@ function compareByTimestamp(
   }
 
   // Deterministic tie-breaker
-  const idDiff = direction === "desc" ? (b.id || 0) - (a.id || 0) : (a.id || 0) - (b.id || 0);
+  const idDiff = direction === "desc"
+    ? String(b.id || "").localeCompare(String(a.id || ""))
+    : String(a.id || "").localeCompare(String(b.id || ""));
   if (idDiff !== 0) return idDiff;
 
   const titleCmp = (a.title || "").localeCompare(b.title || "", undefined, {
@@ -526,7 +528,9 @@ function compareByTitle(
   }
 
   // Deterministic tie-breaker on identical titles
-  const idDiff = direction === "asc" ? (a.id || 0) - (b.id || 0) : (b.id || 0) - (a.id || 0);
+  const idDiff = direction === "asc"
+    ? String(a.id || "").localeCompare(String(b.id || ""))
+    : String(b.id || "").localeCompare(String(a.id || ""));
   if (idDiff !== 0) return idDiff;
 
   return direction === "asc"

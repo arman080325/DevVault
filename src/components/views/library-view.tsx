@@ -27,7 +27,7 @@ interface LibraryGridCardProps {
   resource: FigmaResource;
   isBookmarked: boolean;
   onOpenResource: (r: FigmaResource) => void;
-  onToggleBookmark?: (id: number) => void;
+  onToggleBookmark?: (id: string) => void;
 }
 
 const LibraryGridCard = React.memo(function LibraryGridCard({
@@ -102,7 +102,7 @@ interface LibraryListRowProps {
   isBookmarked: boolean;
   getSourceShort: (kind: FigmaResource["kind"]) => string;
   onOpenResource: (r: FigmaResource) => void;
-  onToggleBookmark?: (id: number) => void;
+  onToggleBookmark?: (id: string) => void;
 }
 
 const LibraryListRow = React.memo(function LibraryListRow({
@@ -161,7 +161,7 @@ interface LibraryViewProps {
   onQueryChange: (q: string) => void;
   onCapture: () => void;
   onOpenResource: (resource: FigmaResource) => void;
-  onToggleBookmark?: (id: number) => void;
+  onToggleBookmark?: (id: string) => void;
   onToast?: (message: string) => void;
   userId?: string | null;
 }

@@ -68,7 +68,7 @@ interface HomeViewProps {
   onCapture: () => void;
   onOpenResource: (resource: FigmaResource) => void;
   onNavigate: (page: NavPage) => void;
-  onToggleBookmark?: (id: number) => void;
+  onToggleBookmark?: (id: string) => void;
   userProfile?: UserProfile;
 }
 

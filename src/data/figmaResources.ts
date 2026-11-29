@@ -1,7 +1,7 @@
 import type { ResourceKind } from "@/components/resources/resource-art";
 
 export interface FigmaResource {
-  id: number;
+  id: string;
   remoteId?: string;
   kind: ResourceKind;
   source: string;
@@ -75,7 +75,8 @@ export interface SavedSearchItem {
 
 export const INITIAL_FIGMA_RESOURCES: FigmaResource[] = [
   {
-    id: 1,
+    id: "a0000001-0000-4000-8000-000000000001",
+    remoteId: "a0000001-0000-4000-8000-000000000001",
     kind: "motion",
     source: "Motion",
     domain: "motion.dev",
@@ -94,7 +95,8 @@ export const INITIAL_FIGMA_RESOURCES: FigmaResource[] = [
     favorite: true,
   },
   {
-    id: 2,
+    id: "a0000001-0000-4000-8000-000000000002",
+    remoteId: "a0000001-0000-4000-8000-000000000002",
     kind: "github",
     source: "GitHub",
     domain: "github.com/shadcn-ui",
@@ -112,7 +114,8 @@ export const INITIAL_FIGMA_RESOURCES: FigmaResource[] = [
     pinned: true,
   },
   {
-    id: 3,
+    id: "a0000001-0000-4000-8000-000000000003",
+    remoteId: "a0000001-0000-4000-8000-000000000003",
     kind: "video",
     source: "YouTube",
     domain: "youtube.com",
@@ -128,7 +131,8 @@ export const INITIAL_FIGMA_RESOURCES: FigmaResource[] = [
     tags: ["Web performance", "Browser", "DOM", "Rendering"],
   },
   {
-    id: 4,
+    id: "a0000001-0000-4000-8000-000000000004",
+    remoteId: "a0000001-0000-4000-8000-000000000004",
     kind: "article",
     source: "Article",
     domain: "joshwcomeau.com",
@@ -145,7 +149,8 @@ export const INITIAL_FIGMA_RESOURCES: FigmaResource[] = [
     favorite: true,
   },
   {
-    id: 5,
+    id: "a0000001-0000-4000-8000-000000000005",
+    remoteId: "a0000001-0000-4000-8000-000000000005",
     kind: "docs",
     source: "Documentation",
     domain: "react.dev",
@@ -160,7 +165,8 @@ export const INITIAL_FIGMA_RESOURCES: FigmaResource[] = [
     tags: ["React", "Architecture", "Docs"],
   },
   {
-    id: 6,
+    id: "a0000001-0000-4000-8000-000000000006",
+    remoteId: "a0000001-0000-4000-8000-000000000006",
     kind: "instagram",
     source: "Instagram",
     domain: "instagram.com",

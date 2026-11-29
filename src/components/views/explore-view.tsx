@@ -8,7 +8,7 @@ import { FigmaResource } from "@/data/figmaResources";
 interface ExploreViewProps {
   resources: FigmaResource[];
   onOpenResource: (resource: FigmaResource) => void;
-  onRemoveFromQueue?: (id: number) => void;
+  onRemoveFromQueue?: (id: string) => void;
 }
 
 export function ExploreView({
@@ -30,7 +30,7 @@ export function ExploreView({
     return true;
   });
 
-  const handleRemove = (id: number) => {
+  const handleRemove = (id: string) => {
     onRemoveFromQueue?.(id);
   };
 

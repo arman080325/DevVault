@@ -8,11 +8,11 @@ import { FigmaResource } from "@/data/figmaResources";
 interface ResourceDetailDrawerProps {
   resource: FigmaResource;
   onClose: () => void;
-  onToggleStatus?: (id: number) => void;
-  onToggleBookmark?: (id: number) => void;
-  onUpdateNotes?: (id: number, notes: string) => void;
-  onUpdateResource?: (id: number, updates: Partial<FigmaResource>, remoteId?: string) => void;
-  onDeleteResource?: (id: number, url?: string, remoteId?: string) => void;
+  onToggleStatus?: (id: string) => void;
+  onToggleBookmark?: (id: string) => void;
+  onUpdateNotes?: (id: string, notes: string) => void;
+  onUpdateResource?: (id: string, updates: Partial<FigmaResource>, remoteId?: string) => void;
+  onDeleteResource?: (id: string, url?: string, remoteId?: string) => void;
   onToast?: (message: string) => void;
 }
 
