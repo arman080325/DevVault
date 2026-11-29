@@ -22,7 +22,8 @@ import { collectionService } from "@/services/collection-service";
 import { migrationService } from "@/services/migration-service";
 import { offlineSyncService } from "@/services/offline-sync-service";
 import { offlineQueueDB } from "@/lib/offline/offline-queue-db";
-import { partitionedStorage } from "@/lib/storage/partitioned-storage";
+import { partitionedStorage, DEFAULT_GUEST_PROFILE } from "@/lib/storage/partitioned-storage";
+import { getBrowserSupabase } from "@/lib/supabase/client";
 import { MobileInstallBanner } from "@/components/pwa/mobile-install-banner";
 import { IOSInstallModal } from "@/components/pwa/ios-install-modal";
 import { executeThemeTransition } from "@/lib/theme-transition";
@@ -42,7 +43,7 @@ function resolveProfileDisplayName(
     avatar_url?: string | null;
     avatar_path?: string | null;
   } | null,
-  user: { email?: string; user_metadata?: Record<string, any> } | null
+  user: { id?: string; email?: string; user_metadata?: Record<string, any> } | null
 ): UserProfile {
   const meta = (user?.user_metadata || {}) as Record<string, any>;
   const metaName = (meta.full_name || meta.name || meta.display_name || meta.first_name) as string | undefined;
@@ -50,11 +51,12 @@ function resolveProfileDisplayName(
   const emailHandle = email.split("@")[0]?.toLowerCase();
 
   let nameCandidate = (remoteProfile?.full_name || metaName || "").trim();
-  // If remoteProfile.full_name was auto-filled with raw email handle, prefer metadata or saved local name if human
+  // If remoteProfile.full_name was auto-filled with raw email handle, prefer metadata or cached local name if human
   if (nameCandidate.toLowerCase() === emailHandle && metaName && metaName.toLowerCase() !== emailHandle) {
     nameCandidate = metaName.trim();
   }
-  const savedName = typeof window !== "undefined" ? localStorage.getItem("devvault-user-name") : null;
+  const cachedProfile = user?.id ? partitionedStorage.getUserProfile(user.id) : null;
+  const savedName = cachedProfile?.name || null;
   if (
     (!nameCandidate || nameCandidate.toLowerCase() === emailHandle) &&
     savedName &&
@@ -67,13 +69,13 @@ function resolveProfileDisplayName(
   const avatarPath =
     remoteProfile?.avatar_path ||
     meta.avatar_path ||
-    (typeof window !== "undefined" ? localStorage.getItem("devvault-user-avatar-path") : null) ||
+    cachedProfile?.avatar_path ||
     null;
 
   let avatarUrl =
     remoteProfile?.avatar_url ||
     meta.avatar_url ||
-    (typeof window !== "undefined" ? localStorage.getItem("devvault-user-avatar-url") : null) ||
+    cachedProfile?.avatar_url ||
     null;
 
   if (!avatarUrl && avatarPath) {
@@ -83,7 +85,7 @@ function resolveProfileDisplayName(
   return {
     name: nameCandidate || remoteProfile?.full_name || "Alex Lin",
     email,
-    role: remoteProfile?.role_title || "Personal vault",
+    role: remoteProfile?.role_title || cachedProfile?.role || "Personal vault",
     avatar_url: avatarUrl,
     avatar_path: avatarPath,
   };
@@ -166,23 +168,19 @@ function DashboardContent() {
         document.documentElement.classList.remove("compact-density");
       }
 
-      const savedName = localStorage.getItem("devvault-user-name");
-      const savedEmail = localStorage.getItem("devvault-user-email");
-      const savedRole = localStorage.getItem("devvault-user-role");
-      const savedAvatarUrl = localStorage.getItem("devvault-user-avatar-url");
-      const savedAvatarPath = localStorage.getItem("devvault-user-avatar-path");
-      if (savedName || savedEmail || savedRole || savedAvatarUrl) {
-        setUserProfile({
-          name: savedName || "Alex Lin",
-          email: savedEmail || "alex@devvault.app",
-          role: savedRole || "Personal vault",
-          avatar_url: savedAvatarUrl || null,
-          avatar_path: savedAvatarPath || null,
-        });
-      }
-
       // Initialize partitioned storage and quarantine any legacy shared keys
       partitionedStorage.quarantineLegacyDataIfNeeded();
+
+      const initialGuestProfile = partitionedStorage.getUserProfile(null);
+      if (initialGuestProfile) {
+        setUserProfile({
+          name: initialGuestProfile.name,
+          email: initialGuestProfile.email,
+          role: initialGuestProfile.role,
+          avatar_url: initialGuestProfile.avatar_url ?? null,
+          avatar_path: initialGuestProfile.avatar_path ?? null,
+        });
+      }
     } catch { }
 
     const loadGuestData = (epoch: number) => {
@@ -194,10 +192,13 @@ function DashboardContent() {
       const guestCols = partitionedStorage.getUserCollections(null);
       setCollections(guestCols.length > 0 ? guestCols : INITIAL_COLLECTIONS);
 
+      const guestProfile = partitionedStorage.getUserProfile(null);
       setUserProfile({
-        name: localStorage.getItem("devvault-user-name") || "Alex Lin",
-        email: localStorage.getItem("devvault-user-email") || "alex@devvault.app",
-        role: localStorage.getItem("devvault-user-role") || "Personal vault",
+        name: guestProfile?.name || DEFAULT_GUEST_PROFILE.name,
+        email: guestProfile?.email || DEFAULT_GUEST_PROFILE.email,
+        role: guestProfile?.role || DEFAULT_GUEST_PROFILE.role,
+        avatar_url: guestProfile?.avatar_url ?? null,
+        avatar_path: guestProfile?.avatar_path ?? null,
       });
     };
 
@@ -212,9 +213,13 @@ function DashboardContent() {
       // Fast mount: load partitioned offline cache for this user immediately without flashing guest data
       const cachedRes = partitionedStorage.getUserResources(userId);
       const cachedCols = partitionedStorage.getUserCollections(userId);
+      const cachedProfile = partitionedStorage.getUserProfile(userId);
       if (isMountedRef.current && authEpochRef.current === epoch) {
         setResources(cachedRes);
         setCollections(cachedCols.length > 0 ? cachedCols : INITIAL_COLLECTIONS);
+        if (cachedProfile) {
+          setUserProfile(cachedProfile);
+        }
       }
 
       // Fetch cloud profile, resources, and collections in parallel
@@ -230,7 +235,9 @@ function DashboardContent() {
           return;
         }
 
-        setUserProfile(resolveProfileDisplayName(remoteProfile, session.user));
+        const resolvedProfile = resolveProfileDisplayName(remoteProfile, session.user);
+        setUserProfile(resolvedProfile);
+        partitionedStorage.setUserProfile(userId, resolvedProfile);
         if (cloudResources.length > 0) {
           setResources(cloudResources);
         }
@@ -484,10 +491,13 @@ function DashboardContent() {
       const guestCols = partitionedStorage.getUserCollections(null);
       setCollections(guestCols.length > 0 ? guestCols : INITIAL_COLLECTIONS);
 
+      const guestProfile = partitionedStorage.getUserProfile(null);
       setUserProfile({
-        name: localStorage.getItem("devvault-user-name") || "Alex Lin",
-        email: localStorage.getItem("devvault-user-email") || "alex@devvault.app",
-        role: localStorage.getItem("devvault-user-role") || "Personal vault",
+        name: guestProfile?.name || DEFAULT_GUEST_PROFILE.name,
+        email: guestProfile?.email || DEFAULT_GUEST_PROFILE.email,
+        role: guestProfile?.role || DEFAULT_GUEST_PROFILE.role,
+        avatar_url: guestProfile?.avatar_url ?? null,
+        avatar_path: guestProfile?.avatar_path ?? null,
       });
 
       showToast("Signed out of vault");
@@ -587,19 +597,14 @@ function DashboardContent() {
   const handleUpdateProfile = React.useCallback(async (updated: UserProfile) => {
     setUserProfile(updated);
     try {
-      localStorage.setItem("devvault-user-name", updated.name);
-      localStorage.setItem("devvault-user-email", updated.email);
-      localStorage.setItem("devvault-user-role", updated.role);
-      if (updated.avatar_url) {
-        localStorage.setItem("devvault-user-avatar-url", updated.avatar_url);
-      } else {
-        localStorage.removeItem("devvault-user-avatar-url");
-      }
-      if (updated.avatar_path) {
-        localStorage.setItem("devvault-user-avatar-path", updated.avatar_path);
-      } else {
-        localStorage.removeItem("devvault-user-avatar-path");
-      }
+      const activeId = authUser?.id || null;
+      partitionedStorage.setUserProfile(activeId, {
+        name: updated.name,
+        email: updated.email,
+        role: updated.role,
+        avatar_url: updated.avatar_url ?? null,
+        avatar_path: updated.avatar_path ?? null,
+      });
     } catch { }
 
     // Persist to Supabase if authenticated
@@ -907,11 +912,44 @@ function DashboardContent() {
     );
   };
 
-  const handleRemoveFromQueue = (id: string) => {
-    setResources((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, status: "Completed" } : r))
+  const handleRemoveFromQueue = React.useCallback(async (id: string) => {
+    const target = resources.find((r) => r.id === id);
+    if (!target) return;
+
+    // Snapshot previous resources for optimistic rollback
+    const prevResources = resources;
+
+    // Optimistically update React state
+    const updatedResources = resources.map((r) =>
+      r.id === id ? { ...r, status: "Completed" as const, progress: 100 } : r
     );
-  };
+    setResources(updatedResources);
+
+    // Persist to partitioned storage immediately
+    const activeUserId = authUser?.id || null;
+    partitionedStorage.setUserResources(activeUserId, updatedResources);
+
+    try {
+      await resourceService.updateResource(
+        activeUserId,
+        id,
+        {
+          status: "Completed",
+          progress: 100,
+          url: target.url,
+          title: target.title,
+        },
+        target.remoteId
+      );
+      showToast("Marked as explored");
+    } catch (err) {
+      console.warn("[ExploreQueue] Failed to persist queue removal:", err);
+      // Rollback on failure
+      setResources(prevResources);
+      partitionedStorage.setUserResources(activeUserId, prevResources);
+      showToast("Failed to update resource");
+    }
+  }, [authUser, resources, showToast]);
 
   const handleExportData = () => {
     const dataStr =
@@ -925,33 +963,308 @@ function DashboardContent() {
     downloadAnchor.remove();
   };
 
-  const handleImportData = (file: File) => {
+  const handleImportData = React.useCallback((file: File) => {
+    if (!file) return;
+
+    // Check file type or extension
+    if (!file.name.endsWith(".json") && file.type && file.type !== "application/json") {
+      showToast("Please select a valid JSON backup file");
+      return;
+    }
+
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = async (e) => {
       try {
         const text = e.target?.result as string;
-        const parsed = JSON.parse(text);
-        if (Array.isArray(parsed.resources)) {
-          setResources(parsed.resources);
+        if (!text || typeof text !== "string") {
+          showToast("Backup file is empty");
+          return;
         }
-        if (Array.isArray(parsed.collections)) {
-          setCollections(parsed.collections);
+
+        let parsed: any;
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          showToast("Failed to parse backup JSON: invalid syntax");
+          return;
         }
-        if (parsed.userProfile && parsed.userProfile.name) {
-          handleUpdateProfile(parsed.userProfile);
+
+        if (!parsed || typeof parsed !== "object") {
+          showToast("Invalid backup format: expected JSON object");
+          return;
         }
-        showToast("Vault backup restored successfully");
-      } catch {
-        showToast("Failed to parse backup JSON");
+
+        const rawResources = Array.isArray(parsed.resources) ? parsed.resources : [];
+        const rawCollections = Array.isArray(parsed.collections) ? parsed.collections : [];
+
+        if (rawResources.length === 0 && rawCollections.length === 0) {
+          showToast("Backup file contains no resources or collections to import");
+          return;
+        }
+
+        const activeUserId = authUser?.id || null;
+
+        // 1. Sanitize & normalize incoming resources
+        const existingUrlSet = new Set(
+          resources
+            .map((r) => (r.url ? r.url.trim().toLowerCase().replace(/\/$/, "") : ""))
+            .filter(Boolean)
+        );
+        const existingIdSet = new Set(resources.map((r) => r.id));
+
+        const validImportedResources: FigmaResource[] = [];
+        let skippedDuplicateCount = 0;
+
+        const validKinds: Record<string, FigmaResource["kind"]> = {
+          motion: "motion",
+          github: "github",
+          video: "video",
+          youtube: "video",
+          article: "article",
+          docs: "docs",
+          documentation: "docs",
+          instagram: "instagram",
+        };
+
+        for (const item of rawResources) {
+          if (!item || typeof item !== "object") continue;
+          const title = typeof item.title === "string" ? item.title.trim() : "";
+          const url = typeof item.url === "string" ? item.url.trim() : "";
+          if (!title || !url) continue;
+
+          const normalizedUrl = url.toLowerCase().replace(/\/$/, "");
+          if (existingUrlSet.has(normalizedUrl)) {
+            skippedDuplicateCount++;
+            continue;
+          }
+
+          // Generate or validate canonical UUID
+          const candidateId =
+            typeof item.id === "string" && partitionedStorage.isValidUuid(item.id)
+              ? item.id.trim()
+              : typeof item.remoteId === "string" && partitionedStorage.isValidUuid(item.remoteId)
+              ? item.remoteId.trim()
+              : typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+              ? crypto.randomUUID()
+              : `res_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+
+          if (existingIdSet.has(candidateId)) {
+            skippedDuplicateCount++;
+            continue;
+          }
+
+          let domain = typeof item.domain === "string" ? item.domain : "";
+          if (!domain && url) {
+            try {
+              domain = new URL(url).hostname.replace(/^www\./, "");
+            } catch {
+              domain = "web";
+            }
+          }
+
+          const rawKind = typeof item.kind === "string" ? item.kind.toLowerCase() : "";
+          const kind: FigmaResource["kind"] = validKinds[rawKind] || "article";
+          const source = typeof item.source === "string" && item.source ? item.source : domain || "Web";
+
+          const status: "To explore" | "Exploring" | "Completed" =
+            item.status === "Completed"
+              ? "Completed"
+              : item.status === "Exploring" || item.status === "In progress"
+              ? "Exploring"
+              : "To explore";
+
+          const progress =
+            typeof item.progress === "number"
+              ? Math.min(100, Math.max(0, item.progress))
+              : status === "Completed"
+              ? 100
+              : 0;
+
+          const collection =
+            typeof item.collection === "string"
+              ? item.collection
+              : Array.isArray(item.collections) && typeof item.collections[0] === "string"
+              ? item.collections[0]
+              : undefined;
+
+          const resource: FigmaResource = {
+            id: candidateId,
+            remoteId: partitionedStorage.isValidUuid(candidateId) ? candidateId : undefined,
+            title,
+            url,
+            kind,
+            source,
+            domain,
+            description: typeof item.description === "string" ? item.description : "",
+            length: typeof item.length === "string" ? item.length : "5 min read",
+            category: typeof item.category === "string" ? item.category : "Design",
+            status,
+            progress,
+            tags: Array.isArray(item.tags) ? item.tags.filter((t: any) => typeof t === "string") : [],
+            collection,
+            notes: typeof item.notes === "string" ? item.notes : "",
+            saved: typeof item.saved === "string" ? item.saved : "Just now",
+            pinned: Boolean(item.pinned),
+            favorite: Boolean(item.favorite),
+            createdAt: typeof item.createdAt === "string" ? item.createdAt : new Date().toISOString(),
+            updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : new Date().toISOString(),
+          };
+
+          existingUrlSet.add(normalizedUrl);
+          existingIdSet.add(candidateId);
+          validImportedResources.push(resource);
+        }
+
+        // 2. Sanitize & normalize incoming collections
+        const existingColNames = new Set(collections.map((c) => c.name.trim().toLowerCase()));
+        const validImportedCollections: CollectionItem[] = [];
+        const validTones: CollectionItem["tone"][] = ["rust", "ink", "sage", "sand", "paper"];
+
+        for (const col of rawCollections) {
+          if (!col || typeof col !== "object") continue;
+          const name = typeof col.name === "string" ? col.name.trim() : "";
+          if (!name) continue;
+
+          if (existingColNames.has(name.toLowerCase())) {
+            continue; // Collection shelf already exists
+          }
+
+          const colId =
+            typeof col.id === "string" && partitionedStorage.isValidUuid(col.id)
+              ? col.id.trim()
+              : typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+              ? crypto.randomUUID()
+              : `col_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+
+          const tone: CollectionItem["tone"] = validTones.includes(col.tone) ? col.tone : "paper";
+          const note =
+            typeof col.note === "string"
+              ? col.note
+              : typeof col.description === "string"
+              ? col.description
+              : "";
+
+          validImportedCollections.push({
+            id: colId,
+            name,
+            count: typeof col.count === "number" ? col.count : 0,
+            note,
+            tone,
+          });
+          existingColNames.add(name.toLowerCase());
+        }
+
+        // 3. Merge and update state
+        const mergedResources = [...resources, ...validImportedResources];
+        const mergedCollections = [...collections, ...validImportedCollections];
+
+        setResources(mergedResources);
+        setCollections(mergedCollections);
+
+        // 4. Persist to partitioned storage
+        partitionedStorage.setUserResources(activeUserId, mergedResources);
+        partitionedStorage.setUserCollections(activeUserId, mergedCollections);
+
+        // 5. If authenticated, persist imported resources to Supabase
+        if (authUser && validImportedResources.length > 0) {
+          (async () => {
+            for (const res of validImportedResources) {
+              try {
+                await resourceService.createResource(authUser.id, {
+                  title: res.title,
+                  url: res.url,
+                  category: res.category,
+                  kind: res.kind,
+                  source: res.source,
+                  domain: res.domain,
+                  description: res.description,
+                  status: res.status,
+                  progress: res.progress,
+                  notes: res.notes,
+                  tags: res.tags,
+                  collection: res.collection,
+                  saved: res.saved,
+                  pinned: res.pinned,
+                  favorite: res.favorite,
+                });
+              } catch (cloudErr) {
+                console.warn("[ImportData] Cloud persist error for resource:", res.title, cloudErr);
+              }
+            }
+          })();
+        }
+
+        // 6. Optional profile restore
+        if (parsed.userProfile && typeof parsed.userProfile === "object" && parsed.userProfile.name) {
+          handleUpdateProfile({
+            name: String(parsed.userProfile.name),
+            email: String(parsed.userProfile.email || userProfile.email),
+            role: String(parsed.userProfile.role || userProfile.role),
+            avatar_url: parsed.userProfile.avatar_url || null,
+            avatar_path: parsed.userProfile.avatar_path || null,
+          });
+        }
+
+        // 7. Toast feedback
+        if (validImportedResources.length === 0 && validImportedCollections.length === 0) {
+          if (skippedDuplicateCount > 0) {
+            showToast(`All ${skippedDuplicateCount} resources already exist in your vault`);
+          } else {
+            showToast("No valid records found in backup");
+          }
+        } else {
+          const resSummary = `${validImportedResources.length} resource${validImportedResources.length === 1 ? "" : "s"}`;
+          const skipSummary = skippedDuplicateCount > 0 ? ` (${skippedDuplicateCount} duplicates skipped)` : "";
+          showToast(`Imported ${resSummary}${skipSummary}`);
+        }
+      } catch (err) {
+        console.error("[ImportData] Unexpected import error:", err);
+        showToast("Failed to process backup file");
       }
     };
-    reader.readAsText(file);
-  };
 
-  const handleClearData = () => {
+    reader.onerror = () => {
+      showToast("Error reading backup file");
+    };
+
+    reader.readAsText(file);
+  }, [authUser, resources, collections, userProfile, handleUpdateProfile, showToast]);
+
+  const handleClearData = React.useCallback(async () => {
+    const activeUserId = authUser?.id || null;
+
+    // 1. Reset in-memory React state
     setResources([]);
     setCollections([]);
-  };
+
+    // 2. Clear user-scoped partitioned storage (resources, collections, saved searches)
+    partitionedStorage.clearUserData(activeUserId);
+
+    // 3. Clear pending offline queue mutations for this user/guest
+    try {
+      await offlineQueueDB.clearAllForUser(activeUserId);
+    } catch (err) {
+      console.warn("[ClearData] Error clearing offline queue:", err);
+    }
+
+    // 4. Invalidate in-memory query cache
+    resourceService.invalidateCache(activeUserId || undefined);
+
+    // 5. If authenticated, delete cloud resources and collections from Supabase
+    if (authUser) {
+      try {
+        const supabase = getBrowserSupabase();
+        if (supabase) {
+          await Promise.allSettled([
+            (supabase.from("resources") as any).delete().eq("user_id", authUser.id),
+            (supabase.from("collections") as any).delete().eq("user_id", authUser.id),
+          ]);
+        }
+      } catch (err) {
+        console.warn("[ClearData] Error purging remote Supabase records:", err);
+      }
+    }
+  }, [authUser]);
 
   const exploreCount = resources.filter((r) => r.status !== "Completed").length;
   const exploredCount = resources.filter((r) => r.status === "Completed").length;
