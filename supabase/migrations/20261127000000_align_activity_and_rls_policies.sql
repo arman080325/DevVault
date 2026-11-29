@@ -26,24 +26,10 @@
 -- SECTION 1: SCHEMA-01 — ACTIVITY EVENT CONSTRAINT ALIGNMENT
 -- ----------------------------------------------------------------------------
 
--- Safely identify and drop any existing check constraint on activity_events.event_type
-DO $$
-DECLARE
-  v_con_name text;
-BEGIN
-  FOR v_con_name IN (
-    SELECT con.conname
-    FROM pg_constraint con
-    INNER JOIN pg_class rel ON rel.oid = con.conrelid
-    INNER JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
-    WHERE nsp.nspname = 'public'
-      AND rel.relname = 'activity_events'
-      AND con.contype = 'c'
-      AND pg_get_constraintdef(con.oid) LIKE '%event_type%'
-  ) LOOP
-    EXECUTE format('ALTER TABLE public.activity_events DROP CONSTRAINT IF EXISTS %I;', v_con_name);
-  END LOOP;
-END $$;
+-- Safely drop the confirmed existing check constraint on activity_events.event_type
+-- (Narrowly scoped to activity_events_event_type_check to preserve all unrelated constraints)
+ALTER TABLE public.activity_events
+  DROP CONSTRAINT IF EXISTS activity_events_event_type_check;
 
 -- Add updated check constraint permitting all valid application event types
 ALTER TABLE public.activity_events
