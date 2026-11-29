@@ -53,6 +53,27 @@ export function normalizeUrl(rawUrl?: string): string | null {
   }
 }
 
+export function formatDisplayDate(dateInput?: string | Date | null): string {
+  if (!dateInput) return "Recently";
+  const date = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+  if (isNaN(date.getTime())) return typeof dateInput === "string" ? dateInput : "Recently";
+
+  const now = new Date();
+  const isCurrentYear = date.getFullYear() === now.getFullYear();
+
+  if (isCurrentYear) {
+    return date.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+    });
+  }
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
 export function mapRowToFigmaResource(
   row: ResourceRow,
   tags: string[] = [],
@@ -68,6 +89,9 @@ export function mapRowToFigmaResource(
   else if (p === "MOTION") kind = "motion";
   else if (p === "DESIGN" || p === "TOOL") kind = "article";
 
+  const createdAt = row.created_at;
+  const updatedAt = row.updated_at || row.created_at;
+
   return {
     id: row.id,
     remoteId: row.id,
@@ -78,10 +102,7 @@ export function mapRowToFigmaResource(
     description: row.description || "",
     category: row.category || "General",
     length: row.read_time || "5 min read",
-    saved: new Date(row.created_at).toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-    }),
+    saved: formatDisplayDate(createdAt),
     status: row.status,
     progress: row.progress || 0,
     collection: collectionName,
@@ -91,8 +112,8 @@ export function mapRowToFigmaResource(
     pinned: row.is_pinned,
     favorite: row.is_favorite,
     imageUrl: row.thumbnail_url || undefined,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    createdAt: createdAt || undefined,
+    updatedAt: updatedAt || undefined,
   };
 }
 
@@ -650,6 +671,10 @@ export const resourceService = {
         ? crypto.randomUUID()
         : `res_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`);
 
+    const nowIso = new Date().toISOString();
+    const clientCreatedAt = resource.createdAt || nowIso;
+    const clientUpdatedAt = resource.updatedAt || nowIso;
+
     // Default object
     const created: FigmaResource = {
       id: clientUuid,
@@ -661,7 +686,7 @@ export const resourceService = {
       description: resource.description || "A captured resource.",
       category: resource.category || "General",
       length: resource.length || "5 min read",
-      saved: "Today",
+      saved: resource.saved || formatDisplayDate(clientCreatedAt),
       status: resource.status || "To explore",
       progress: resource.progress || 0,
       collection: resource.collection,
@@ -672,6 +697,8 @@ export const resourceService = {
       favorite: resource.favorite || false,
       imageUrl: resource.imageUrl,
       isPendingSync: Boolean(userId),
+      createdAt: clientCreatedAt,
+      updatedAt: clientUpdatedAt,
     };
 
     const isOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
@@ -722,6 +749,14 @@ export const resourceService = {
           created.remoteId = rpcResult.resource.id;
           created.isPendingSync = false;
           remoteSaved = true;
+
+          if (rpcResult.resource.created_at) {
+            created.createdAt = rpcResult.resource.created_at;
+            created.saved = formatDisplayDate(rpcResult.resource.created_at);
+          }
+          if (rpcResult.resource.updated_at) {
+            created.updatedAt = rpcResult.resource.updated_at;
+          }
 
           if (Array.isArray(rpcResult.tags) && rpcResult.tags.length > 0) {
             created.tags = rpcResult.tags;
@@ -822,6 +857,13 @@ export const resourceService = {
       } else if (inserted) {
         created.remoteId = inserted.id;
         created.isPendingSync = false;
+        if (inserted.created_at) {
+          created.createdAt = inserted.created_at;
+          created.saved = formatDisplayDate(inserted.created_at);
+        }
+        if (inserted.updated_at) {
+          created.updatedAt = inserted.updated_at;
+        }
 
         // Log Activity Event: CAPTURED
         try {
@@ -886,7 +928,9 @@ export const resourceService = {
 
     if (supabase && userId) {
       try {
-        const updatePayload: any = {};
+        const updatePayload: any = {
+          updated_at: new Date().toISOString(),
+        };
         if (updates.title !== undefined) updatePayload.title = updates.title;
         if (updates.description !== undefined) updatePayload.description = updates.description;
         if (updates.category !== undefined) updatePayload.category = updates.category;
@@ -949,10 +993,11 @@ export const resourceService = {
 
     // Sync to partitioned local cache
     try {
+      const nowIso = new Date().toISOString();
       const list = partitionedStorage.getUserResources(userId);
       const updated = list.map((item) =>
         item.id === id || (remoteId && (item.remoteId === remoteId || item.id === remoteId))
-          ? { ...item, ...updates }
+          ? { ...item, ...updates, updatedAt: updates.updatedAt || nowIso }
           : item
       );
       partitionedStorage.setUserResources(userId, updated);

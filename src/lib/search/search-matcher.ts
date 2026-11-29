@@ -205,13 +205,14 @@ export function evaluateResourceOptions(
 
   if (effectiveFrom || effectiveTo) {
     const resTimestamp = getResourceTimestamp(resource);
-    if (resTimestamp !== null) {
-      if (effectiveFrom && resTimestamp < effectiveFrom.getTime()) {
-        return false;
-      }
-      if (effectiveTo && resTimestamp > effectiveTo.getTime()) {
-        return false;
-      }
+    if (resTimestamp === null) {
+      return false;
+    }
+    if (effectiveFrom && resTimestamp < effectiveFrom.getTime()) {
+      return false;
+    }
+    if (effectiveTo && resTimestamp > effectiveTo.getTime()) {
+      return false;
     }
   }
 
