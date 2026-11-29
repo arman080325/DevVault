@@ -387,4 +387,65 @@ export const offlineQueueDB = {
       return deletedCount;
     }
   },
+
+  /**
+   * Clears all queued records for a specific user (or "guest").
+   */
+  async clearAllForUser(userId?: string | null): Promise<number> {
+    const targetUserId = userId || "guest";
+    let deletedCount = 0;
+    for (const [id, r] of memoryStore.entries()) {
+      if (r.ownerUserId === targetUserId) {
+        memoryStore.delete(id);
+        deletedCount++;
+      }
+    }
+
+    if (!isIndexedDBAvailable()) return deletedCount;
+
+    try {
+      const db = await openDB();
+      return await new Promise<number>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        const store = tx.objectStore(STORE_NAME);
+        const index = store.index("ownerUserId");
+        const req = index.getAll(IDBKeyRange.only(targetUserId));
+
+        req.onsuccess = () => {
+          const records = req.result as QueueRecord[];
+          for (const rec of records) {
+            store.delete(rec.queueId);
+            deletedCount++;
+          }
+          resolve(deletedCount);
+        };
+        req.onerror = () => reject(req.error || new Error("Failed to clear queue for user"));
+        tx.oncomplete = () => db.close();
+      });
+    } catch {
+      return deletedCount;
+    }
+  },
+
+  /**
+   * Clears the entire offline mutation store.
+   */
+  async clear(): Promise<void> {
+    memoryStore.clear();
+    if (!isIndexedDBAvailable()) return;
+
+    try {
+      const db = await openDB();
+      return await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        const store = tx.objectStore(STORE_NAME);
+        const req = store.clear();
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error || new Error("Failed to clear store"));
+        tx.oncomplete = () => db.close();
+      });
+    } catch {
+      // Ignored in offline degradation
+    }
+  },
 };
