@@ -159,6 +159,9 @@ interface LibraryViewProps {
   collections?: CollectionItem[];
   query: string;
   onQueryChange: (q: string) => void;
+  selectedCollection?: string;
+  onSelectCollection?: (col: string) => void;
+  searchRefreshTrigger?: number;
   onCapture: () => void;
   onOpenResource: (resource: FigmaResource) => void;
   onToggleBookmark?: (id: string) => void;
@@ -171,6 +174,9 @@ export function LibraryView({
   collections = [],
   query,
   onQueryChange,
+  selectedCollection: propSelectedCollection,
+  onSelectCollection,
+  searchRefreshTrigger,
   onCapture,
   onOpenResource,
   onToggleBookmark,
@@ -190,10 +196,26 @@ export function LibraryView({
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [selectedStatus, setSelectedStatus] = useState("All");
-  const [selectedCollection, setSelectedCollection] = useState("All");
+  const [selectedCollection, setSelectedCollection] = useState(
+    propSelectedCollection || "All"
+  );
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [selectedBookmarked, setSelectedBookmarked] = useState<boolean | null>(null);
   const [selectedDatePreset, setSelectedDatePreset] = useState<DatePreset>("all");
+
+  // Keep internal selectedCollection in sync when parent prop changes
+  useEffect(() => {
+    if (propSelectedCollection !== undefined) {
+      setSelectedCollection(propSelectedCollection);
+    }
+  }, [propSelectedCollection]);
+
+  const handleCollectionChange = (newCol: string) => {
+    setSelectedCollection(newCol);
+    onSelectCollection?.(newCol);
+    setActiveViewId(null);
+    setCurrentPage(1);
+  };
 
   // Search & Pagination state management
   const [currentPage, setCurrentPage] = useState(1);
@@ -201,6 +223,8 @@ export function LibraryView({
   const [isSearching, setIsSearching] = useState(false);
   const [isOfflineOrError, setIsOfflineOrError] = useState(false);
   const [remotePaginatedResult, setRemotePaginatedResult] = useState<PaginatedResult<FigmaResource> | null>(null);
+  const remotePaginatedResultRef = useRef(remotePaginatedResult);
+  remotePaginatedResultRef.current = remotePaginatedResult;
   const searchSeqRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
   const filterContainerRef = useRef<HTMLDivElement>(null);
@@ -305,6 +329,7 @@ export function LibraryView({
     setSelectedCategory("All");
     setSelectedStatus("All");
     setSelectedCollection("All");
+    onSelectCollection?.("All");
     setSelectedTags([]);
     setSelectedBookmarked(null);
     setSelectedDatePreset("all");
@@ -327,7 +352,9 @@ export function LibraryView({
     setFilter(c.platform || "All");
     setSelectedCategory(c.category || "All");
     setSelectedStatus(c.status || "All");
-    setSelectedCollection(c.collection || "All");
+    const nextCol = c.collection || "All";
+    setSelectedCollection(nextCol);
+    onSelectCollection?.(nextCol);
     setSelectedTags(c.tags && c.tags.length > 0 ? [...c.tags] : []);
     setSelectedBookmarked(c.bookmarked !== undefined ? c.bookmarked : null);
     setSelectedDatePreset(c.datePreset || "all");
@@ -484,6 +511,95 @@ export function LibraryView({
     currentPage,
     pageSize,
     userId,
+    searchRefreshTrigger,
+  ]);
+
+  // Tier 1: Immediately reconcile active remote search results when local resources mutate
+  useEffect(() => {
+    const currentRemote = remotePaginatedResultRef.current;
+    if (!currentRemote) return;
+
+    const resourceMap = new Map<string, FigmaResource>();
+    for (const r of resources) {
+      resourceMap.set(r.id, r);
+      if (r.remoteId) resourceMap.set(r.remoteId, r);
+    }
+
+    const cleanQ = query.trim();
+    const filterOptions = {
+      platform: filter !== "All" ? filter : undefined,
+      category: selectedCategory !== "All" ? selectedCategory : undefined,
+      status: selectedStatus !== "All" ? selectedStatus : undefined,
+      collection: selectedCollection !== "All" ? selectedCollection : undefined,
+      tags: selectedTags.length > 0 ? selectedTags : undefined,
+      bookmarked: selectedBookmarked === true ? true : undefined,
+      datePreset: selectedDatePreset,
+    };
+
+    let hasDifferences = false;
+    const reconciledItems: FigmaResource[] = [];
+
+    for (const item of currentRemote.items) {
+      const fresh = resourceMap.get(item.id) || (item.remoteId ? resourceMap.get(item.remoteId) : undefined);
+      if (!fresh) {
+        // Item was deleted
+        hasDifferences = true;
+        continue;
+      }
+
+      // Check if fresh item still matches the active search & filters
+      const matches = cleanQ
+        ? matchResource(fresh, cleanQ, filterOptions)
+        : evaluateResourceOptions(fresh, filterOptions);
+
+      if (!matches) {
+        // Mutated properties no longer match active criteria (e.g. status or collection changed)
+        hasDifferences = true;
+        continue;
+      }
+
+      // Check if properties have changed
+      if (
+        fresh.title !== item.title ||
+        fresh.status !== item.status ||
+        fresh.progress !== item.progress ||
+        fresh.collection !== item.collection ||
+        fresh.notes !== item.notes ||
+        fresh.pinned !== item.pinned ||
+        fresh.favorite !== item.favorite ||
+        JSON.stringify(fresh.tags) !== JSON.stringify(item.tags)
+      ) {
+        hasDifferences = true;
+        reconciledItems.push(fresh);
+      } else {
+        reconciledItems.push(item);
+      }
+    }
+
+    if (hasDifferences || reconciledItems.length !== currentRemote.items.length) {
+      const deletedCount = currentRemote.items.length - reconciledItems.length;
+      setRemotePaginatedResult((prev) => {
+        if (!prev) return null;
+        const newTotal = Math.max(0, prev.totalCount - deletedCount);
+        return {
+          ...prev,
+          items: reconciledItems,
+          totalCount: newTotal,
+          totalPages: Math.max(1, Math.ceil(newTotal / pageSize)),
+        };
+      });
+    }
+  }, [
+    resources,
+    query,
+    filter,
+    selectedCategory,
+    selectedStatus,
+    selectedCollection,
+    selectedTags,
+    selectedBookmarked,
+    selectedDatePreset,
+    pageSize,
   ]);
 
   const { visible, totalCount, totalPages } = useMemo(() => {
@@ -825,7 +941,7 @@ export function LibraryView({
                     <select
                       className="filter-select"
                       value={selectedCollection}
-                      onChange={(e) => setSelectedCollection(e.target.value)}
+                      onChange={(e) => handleCollectionChange(e.target.value)}
                       aria-label="Filter by collection"
                     >
                       {availableCollections.map((col) => (
@@ -1088,10 +1204,7 @@ export function LibraryView({
               <span className="active-filter-chip">
                 Collection: {selectedCollection}
                 <button
-                  onClick={() => {
-                    setSelectedCollection("All");
-                    setActiveViewId(null);
-                  }}
+                  onClick={() => handleCollectionChange("All")}
                   aria-label={`Remove ${selectedCollection} collection filter`}
                   type="button"
                 >
@@ -1211,11 +1324,15 @@ export function LibraryView({
           <h2>
             {query
               ? `Nothing found for “${query}”`
+              : selectedCollection !== "All"
+              ? `No discoveries in “${selectedCollection}”`
               : "Nothing found matching active criteria"}
           </h2>
           <p>
             {activeFilterCount > 0
-              ? "Try adjusting or clearing some of your active filters to broaden your search."
+              ? selectedCollection !== "All" && !query
+                ? `The “${selectedCollection}” shelf currently has no resources. Add or assign discoveries to this collection.`
+                : "Try adjusting or clearing some of your active filters to broaden your search."
               : isOfflineOrError
               ? "Searched local vault. Check your cloud connection or try another phrase."
               : "Try another phrase, search by personal notes or tags, or clear the active filters."}

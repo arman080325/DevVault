@@ -104,6 +104,12 @@ function DashboardContent() {
   const [selectedResource, setSelectedResource] = React.useState<FigmaResource | null>(null);
   const [isCaptureOpen, setIsCaptureOpen] = React.useState(isModalParam);
   const [searchQuery, setSearchQuery] = React.useState("");
+  const [selectedCollection, setSelectedCollection] = React.useState<string>("All");
+  const [searchRefreshTrigger, setSearchRefreshTrigger] = React.useState<number>(0);
+
+  const triggerSearchRefresh = React.useCallback(() => {
+    setSearchRefreshTrigger((prev) => prev + 1);
+  }, []);
   const [toast, setToast] = React.useState(false);
   const [toastMessage, setToastMessage] = React.useState<string | null>(null);
 
@@ -649,7 +655,8 @@ function DashboardContent() {
   }, []);
 
   const handleSelectCollection = React.useCallback((name: string) => {
-    setSearchQuery(name);
+    setSelectedCollection(name);
+    setSearchQuery("");
     setPage("library");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
@@ -664,7 +671,11 @@ function DashboardContent() {
     }
 
     const created = await resourceService.createResource(authUser?.id || null, newRes);
-    setResources((prev) => [created, ...prev]);
+    const updatedResources = [created, ...resources];
+    setResources(updatedResources);
+    const activeUserId = authUser?.id || null;
+    partitionedStorage.setUserResources(activeUserId, updatedResources);
+    triggerSearchRefresh();
 
     if (!isOnline || created.isPendingSync) {
       if (!offlineQueueDB.isDurable()) {
@@ -682,21 +693,27 @@ function DashboardContent() {
     // Refresh collection counts if assigned to a shelf
     if (authUser && created.collection && isOnline) {
       const refreshedCols = await collectionService.fetchCollections(authUser.id);
-      if (refreshedCols.length > 0) setCollections(refreshedCols);
+      if (refreshedCols.length > 0) {
+        setCollections(refreshedCols);
+        partitionedStorage.setUserCollections(authUser.id, refreshedCols);
+      }
     }
   };
 
   const handleUpdateResource = React.useCallback(
     async (id: string, updates: Partial<FigmaResource>, remoteId?: string) => {
       const previous = resources;
+      const activeUserId = authUser?.id || null;
       // Optimistic update
-      setResources((prev) =>
-        prev.map((r) =>
-          r.id === id || (remoteId && r.remoteId === remoteId)
-            ? { ...r, ...updates }
-            : r
-        )
+      const updatedResources = resources.map((r) =>
+        r.id === id || (remoteId && r.remoteId === remoteId)
+          ? { ...r, ...updates }
+          : r
       );
+      setResources(updatedResources);
+      partitionedStorage.setUserResources(activeUserId, updatedResources);
+      triggerSearchRefresh();
+
       if (
         selectedResource &&
         (selectedResource.id === id || (remoteId && selectedResource.remoteId === remoteId))
@@ -706,7 +723,7 @@ function DashboardContent() {
 
       try {
         await resourceService.updateResource(
-          authUser?.id || null,
+          activeUserId,
           id,
           updates,
           remoteId
@@ -714,19 +731,26 @@ function DashboardContent() {
       } catch (err) {
         console.warn("Failed to persist update, rolling back:", err);
         setResources(previous);
+        partitionedStorage.setUserResources(activeUserId, previous);
+        triggerSearchRefresh();
         showToast("Update failed. Reverting changes.");
       }
     },
-    [authUser, resources, selectedResource, showToast]
+    [authUser, resources, selectedResource, showToast, triggerSearchRefresh]
   );
 
   const handleDeleteResource = React.useCallback(
     async (id: string, url?: string, remoteId?: string) => {
       const previous = resources;
+      const activeUserId = authUser?.id || null;
       // Optimistic delete
-      setResources((prev) =>
-        prev.filter((r) => (remoteId ? r.remoteId !== remoteId : r.id !== id))
+      const updatedResources = resources.filter((r) =>
+        remoteId ? r.remoteId !== remoteId : r.id !== id
       );
+      setResources(updatedResources);
+      partitionedStorage.setUserResources(activeUserId, updatedResources);
+      triggerSearchRefresh();
+
       if (
         selectedResource &&
         (selectedResource.id === id || (remoteId && selectedResource.remoteId === remoteId))
@@ -736,7 +760,7 @@ function DashboardContent() {
 
       try {
         await resourceService.deleteResource(
-          authUser?.id || null,
+          activeUserId,
           id,
           url,
           remoteId
@@ -744,104 +768,142 @@ function DashboardContent() {
         // Refresh collection count
         if (authUser) {
           const refreshedCols = await collectionService.fetchCollections(authUser.id);
-          if (refreshedCols.length > 0) setCollections(refreshedCols);
+          if (refreshedCols.length > 0) {
+            setCollections(refreshedCols);
+            partitionedStorage.setUserCollections(authUser.id, refreshedCols);
+          }
         }
       } catch (err) {
         console.warn("Failed to delete resource, rolling back:", err);
         setResources(previous);
+        partitionedStorage.setUserResources(activeUserId, previous);
+        triggerSearchRefresh();
         showToast("Delete failed. Reverting.");
       }
     },
-    [authUser, resources, selectedResource, showToast]
+    [authUser, resources, selectedResource, showToast, triggerSearchRefresh]
   );
 
   const handleCreateCollection = React.useCallback(
     async (newCol: CollectionItem) => {
+      const activeUserId = authUser?.id || null;
       try {
-        const created = await collectionService.createCollection(authUser?.id || null, newCol);
-        setCollections((prev) => [...prev.filter((c) => c.name !== created.name), created]);
+        const created = await collectionService.createCollection(activeUserId, newCol);
+        const updatedCollections = [...collections.filter((c) => c.name !== created.name), created];
+        setCollections(updatedCollections);
+        partitionedStorage.setUserCollections(activeUserId, updatedCollections);
+        triggerSearchRefresh();
         showToast(`Shelf "${created.name}" created`);
       } catch (err) {
         console.warn("Failed to create collection:", err);
         showToast("Failed to create shelf.");
       }
     },
-    [authUser, showToast]
+    [authUser, collections, showToast, triggerSearchRefresh]
   );
 
   const handleUpdateCollection = React.useCallback(
     async (oldName: string, updates: Partial<CollectionItem>) => {
+      const activeUserId = authUser?.id || null;
       try {
         if (updates.name && updates.name !== oldName) {
-          await collectionService.renameCollection(authUser?.id || null, oldName, updates.name);
+          await collectionService.renameCollection(activeUserId, oldName, updates.name);
         }
         if (updates.note !== undefined || updates.tone !== undefined) {
-          await collectionService.updateCollection(authUser?.id || null, updates.name || oldName, {
+          await collectionService.updateCollection(activeUserId, updates.name || oldName, {
             note: updates.note,
             tone: updates.tone,
           });
         }
-        setCollections((prev) =>
-          prev.map((c) => (c.name === oldName ? { ...c, ...updates } : c))
+        const updatedCollections = collections.map((c) =>
+          c.name === oldName ? { ...c, ...updates } : c
         );
-        // Rename collection reference in resources
+        setCollections(updatedCollections);
+        partitionedStorage.setUserCollections(activeUserId, updatedCollections);
+
+        // Rename collection reference in resources and partitioned storage
         if (updates.name && updates.name !== oldName) {
-          setResources((prev) =>
-            prev.map((r) => (r.collection === oldName ? { ...r, collection: updates.name } : r))
+          const newName = updates.name;
+          const updatedResources = resources.map((r) =>
+            r.collection === oldName ? { ...r, collection: newName } : r
           );
+          setResources(updatedResources);
+          partitionedStorage.setUserResources(activeUserId, updatedResources);
+
+          if (selectedCollection === oldName) {
+            setSelectedCollection(newName);
+          }
         }
-        resourceService.invalidateCache(authUser?.id);
+        resourceService.invalidateCache(activeUserId || undefined);
+        triggerSearchRefresh();
         showToast("Shelf updated");
       } catch (err) {
         console.warn("Failed to update collection:", err);
         showToast("Failed to update shelf.");
       }
     },
-    [authUser, showToast]
+    [authUser, collections, resources, selectedCollection, showToast, triggerSearchRefresh]
   );
 
   const handleDeleteCollection = React.useCallback(
     async (name: string, id?: string) => {
+      const activeUserId = authUser?.id || null;
       try {
-        await collectionService.deleteCollection(authUser?.id || null, name, id);
-        setCollections((prev) => prev.filter((c) => (id ? c.id !== id : c.name !== name)));
-        setResources((prev) =>
-          prev.map((r) => (r.collection === name ? { ...r, collection: undefined } : r))
+        await collectionService.deleteCollection(activeUserId, name, id);
+        const updatedCollections = collections.filter((c) =>
+          id ? c.id !== id : c.name !== name
         );
-        resourceService.invalidateCache(authUser?.id);
+        setCollections(updatedCollections);
+        partitionedStorage.setUserCollections(activeUserId, updatedCollections);
+
+        const updatedResources = resources.map((r) =>
+          r.collection === name ? { ...r, collection: undefined } : r
+        );
+        setResources(updatedResources);
+        partitionedStorage.setUserResources(activeUserId, updatedResources);
+
+        if (selectedCollection === name) {
+          setSelectedCollection("All");
+        }
+
+        resourceService.invalidateCache(activeUserId || undefined);
+        triggerSearchRefresh();
         showToast(`Shelf "${name}" deleted`);
       } catch (err) {
         console.warn("Failed to delete collection:", err);
         showToast("Failed to delete shelf.");
       }
     },
-    [authUser, showToast]
+    [authUser, collections, resources, selectedCollection, showToast, triggerSearchRefresh]
   );
 
   const handleToggleStatus = async (id: string) => {
     const target = resources.find((r) => r.id === id);
     const nextStatus = target?.status === "Completed" ? "Exploring" : "Completed";
     const nextProgress = target?.status === "Completed" ? 30 : 100;
+    const activeUserId = authUser?.id || null;
 
-    setResources((prev) =>
-      prev.map((r) => {
-        if (r.id === id) {
-          const updated = {
-            ...r,
-            status: nextStatus as FigmaResource["status"],
-            progress: nextProgress,
-          };
-          if (selectedResource?.id === id) {
-            setSelectedResource(updated);
-          }
-          return updated;
+    const updatedResources = resources.map((r) => {
+      if (r.id === id) {
+        const updated = {
+          ...r,
+          status: nextStatus as FigmaResource["status"],
+          progress: nextProgress,
+        };
+        if (selectedResource?.id === id) {
+          setSelectedResource(updated);
         }
-        return r;
-      })
-    );
+        return updated;
+      }
+      return r;
+    });
+
+    setResources(updatedResources);
+    partitionedStorage.setUserResources(activeUserId, updatedResources);
+    triggerSearchRefresh();
 
     await resourceService.updateResource(
-      authUser?.id || null,
+      activeUserId,
       id,
       {
         status: nextStatus as FigmaResource["status"],
@@ -857,22 +919,25 @@ function DashboardContent() {
     const target = resources.find((r) => r.id === id);
     const isCurrentlyBookmarked = Boolean(target?.pinned || target?.favorite);
     const next = !isCurrentlyBookmarked;
+    const activeUserId = authUser?.id || null;
 
-    setResources((prev) =>
-      prev.map((r) => {
-        if (r.id === id) {
-          const updated = { ...r, pinned: next, favorite: next };
-          if (selectedResource?.id === id) {
-            setSelectedResource(updated);
-          }
-          return updated;
+    const updatedResources = resources.map((r) => {
+      if (r.id === id) {
+        const updated = { ...r, pinned: next, favorite: next };
+        if (selectedResource?.id === id) {
+          setSelectedResource(updated);
         }
-        return r;
-      })
-    );
+        return updated;
+      }
+      return r;
+    });
+
+    setResources(updatedResources);
+    partitionedStorage.setUserResources(activeUserId, updatedResources);
+    triggerSearchRefresh();
 
     await resourceService.updateResource(
-      authUser?.id || null,
+      activeUserId,
       id,
       {
         pinned: next,
@@ -886,22 +951,25 @@ function DashboardContent() {
 
   const handleUpdateNotes = async (id: string, notes: string) => {
     const target = resources.find((r) => r.id === id);
+    const activeUserId = authUser?.id || null;
 
-    setResources((prev) =>
-      prev.map((r) => {
-        if (r.id === id) {
-          const updated = { ...r, notes };
-          if (selectedResource?.id === id) {
-            setSelectedResource(updated);
-          }
-          return updated;
+    const updatedResources = resources.map((r) => {
+      if (r.id === id) {
+        const updated = { ...r, notes };
+        if (selectedResource?.id === id) {
+          setSelectedResource(updated);
         }
-        return r;
-      })
-    );
+        return updated;
+      }
+      return r;
+    });
+
+    setResources(updatedResources);
+    partitionedStorage.setUserResources(activeUserId, updatedResources);
+    triggerSearchRefresh();
 
     await resourceService.updateResource(
-      authUser?.id || null,
+      activeUserId,
       id,
       {
         notes,
@@ -928,6 +996,7 @@ function DashboardContent() {
     // Persist to partitioned storage immediately
     const activeUserId = authUser?.id || null;
     partitionedStorage.setUserResources(activeUserId, updatedResources);
+    triggerSearchRefresh();
 
     try {
       await resourceService.updateResource(
@@ -947,9 +1016,10 @@ function DashboardContent() {
       // Rollback on failure
       setResources(prevResources);
       partitionedStorage.setUserResources(activeUserId, prevResources);
+      triggerSearchRefresh();
       showToast("Failed to update resource");
     }
-  }, [authUser, resources, showToast]);
+  }, [authUser, resources, showToast, triggerSearchRefresh]);
 
   const handleExportData = () => {
     const dataStr =
@@ -1164,6 +1234,7 @@ function DashboardContent() {
         // 4. Persist to partitioned storage
         partitionedStorage.setUserResources(activeUserId, mergedResources);
         partitionedStorage.setUserCollections(activeUserId, mergedCollections);
+        triggerSearchRefresh();
 
         // 5. If authenticated, persist imported resources to Supabase
         if (authUser && validImportedResources.length > 0) {
@@ -1228,7 +1299,7 @@ function DashboardContent() {
     };
 
     reader.readAsText(file);
-  }, [authUser, resources, collections, userProfile, handleUpdateProfile, showToast]);
+  }, [authUser, resources, collections, userProfile, handleUpdateProfile, showToast, triggerSearchRefresh]);
 
   const handleClearData = React.useCallback(async () => {
     const activeUserId = authUser?.id || null;
@@ -1304,6 +1375,9 @@ function DashboardContent() {
           collections={collections}
           query={searchQuery}
           onQueryChange={setSearchQuery}
+          selectedCollection={selectedCollection}
+          onSelectCollection={setSelectedCollection}
+          searchRefreshTrigger={searchRefreshTrigger}
           onCapture={() => setIsCaptureOpen(true)}
           onOpenResource={setSelectedResource}
           onToggleBookmark={handleToggleBookmark}
