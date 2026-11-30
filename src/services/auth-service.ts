@@ -119,17 +119,101 @@ export const authService = {
     if (error) throw error;
   },
 
-  async resetPassword(email: string) {
+  async resetPassword(email: string, redirectTo?: string) {
     const supabase = getBrowserSupabase();
     if (!supabase) {
       throw new Error("Supabase is not configured. Please add credentials to .env.local");
     }
 
+    const defaultRedirect = typeof window !== "undefined"
+      ? `${window.location.origin}/`
+      : (process.env.NEXT_PUBLIC_SITE_URL ? `${process.env.NEXT_PUBLIC_SITE_URL}/` : undefined);
+
+    const targetRedirect = redirectTo || defaultRedirect;
+
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: typeof window !== "undefined" ? `${window.location.origin}?tab=settings` : undefined,
+      redirectTo: targetRedirect,
     });
 
     if (error) throw error;
+  },
+
+  async updatePassword(password: string): Promise<User> {
+    const supabase = getBrowserSupabase();
+    if (!supabase) {
+      throw new Error("Supabase is not configured. Please add credentials to .env.local");
+    }
+
+    const { data, error } = await supabase.auth.updateUser({
+      password,
+    });
+
+    if (error) throw error;
+    if (!data.user) {
+      throw new Error("Failed to update password: No user session returned");
+    }
+    return data.user;
+  },
+
+  parseRecoveryUrlParams(): {
+    isRecovery: boolean;
+    error: string | null;
+    errorCode: string | null;
+    errorDescription: string | null;
+  } {
+    if (typeof window === "undefined") {
+      return { isRecovery: false, error: null, errorCode: null, errorDescription: null };
+    }
+
+    // Inspect both hash fragment and query search params
+    const hash = window.location.hash.startsWith("#") ? window.location.hash.slice(1) : window.location.hash;
+    const search = window.location.search.startsWith("?") ? window.location.search.slice(1) : window.location.search;
+
+    const hashParams = new URLSearchParams(hash);
+    const searchParams = new URLSearchParams(search);
+
+    const type = hashParams.get("type") || searchParams.get("type");
+    const error = hashParams.get("error") || searchParams.get("error");
+    const errorCode = hashParams.get("error_code") || searchParams.get("error_code");
+    const errorDescription = hashParams.get("error_description") || searchParams.get("error_description");
+
+    const isRecovery = type === "recovery";
+
+    return {
+      isRecovery,
+      error,
+      errorCode,
+      errorDescription: errorDescription ? decodeURIComponent(errorDescription.replace(/\+/g, " ")) : null,
+    };
+  },
+
+  clearRecoveryUrlParams() {
+    if (typeof window === "undefined") return;
+    try {
+      const url = new URL(window.location.href);
+      let modified = false;
+
+      if (url.hash && (url.hash.includes("access_token") || url.hash.includes("type=recovery") || url.hash.includes("error="))) {
+        url.hash = "";
+        modified = true;
+      }
+
+      if (url.searchParams.has("error") || url.searchParams.has("error_code") || url.searchParams.has("error_description") || url.searchParams.get("type") === "recovery") {
+        url.searchParams.delete("error");
+        url.searchParams.delete("error_code");
+        url.searchParams.delete("error_description");
+        if (url.searchParams.get("type") === "recovery") {
+          url.searchParams.delete("type");
+        }
+        modified = true;
+      }
+
+      if (modified) {
+        window.history.replaceState({}, document.title, url.toString());
+      }
+    } catch {
+      // Ignore URL manipulation failures in restricted environments
+    }
   },
 
   async updateProfile(userId: string, updates: Partial<ProfileRow>): Promise<ProfileRow | null> {

@@ -5,11 +5,13 @@ import { Brand } from "@/components/layout/brand";
 import { Icon } from "@/components/shared/icon";
 import { authService } from "@/services/auth-service";
 
+export type AuthModalMode = "sign-in" | "sign-up" | "reset" | "update-password";
+
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess?: () => void;
-  initialMode?: "sign-in" | "sign-up";
+  initialMode?: AuthModalMode;
 }
 
 export function AuthModal({
@@ -18,7 +20,7 @@ export function AuthModal({
   onSuccess,
   initialMode = "sign-in",
 }: AuthModalProps) {
-  const [mode, setMode] = useState<"sign-in" | "sign-up" | "reset">(initialMode);
+  const [mode, setMode] = useState<AuthModalMode>(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -73,6 +75,21 @@ export function AuthModal({
 
   const validateForm = (): boolean => {
     const errors: { [key: string]: string } = {};
+
+    if (mode === "update-password") {
+      if (!password) {
+        errors.password = "New password is required.";
+      } else if (password.length < 6) {
+        errors.password = "Password must be at least 6 characters.";
+      }
+      if (!confirmPassword) {
+        errors.confirmPassword = "Confirm password is required.";
+      } else if (password !== confirmPassword) {
+        errors.confirmPassword = "Passwords do not match.";
+      }
+      setFieldErrors(errors);
+      return Object.keys(errors).length === 0;
+    }
 
     if (!email.trim()) {
       errors.email = "Email address is required.";
@@ -147,7 +164,16 @@ export function AuthModal({
         }
       } else if (mode === "reset") {
         await authService.resetPassword(email.trim());
-        setSuccessMsg(`Recovery link sent to ${email.trim()}. Please check your inbox.`);
+        setSuccessMsg(
+          "If an account exists for this email address, you will receive a password recovery link shortly. Please check your inbox and spam folder."
+        );
+      } else if (mode === "update-password") {
+        await authService.updatePassword(password);
+        setSuccessMsg("Password updated successfully! Synchronizing your personal vault...");
+        setTimeout(() => {
+          onSuccess?.();
+          onClose();
+        }, 1000);
       }
     } catch (err: unknown) {
       const raw = err instanceof Error ? err.message : String(err);
@@ -161,6 +187,10 @@ export function AuthModal({
         friendly = "Please confirm your email address before signing in. Check your inbox for the activation link.";
       } else if (raw.toLowerCase().includes("rate limit")) {
         friendly = "Too many attempts. Please wait a few moments before trying again.";
+      } else if (raw.toLowerCase().includes("different from the old password") || raw.toLowerCase().includes("same as")) {
+        friendly = "New password should be different from your old password.";
+      } else if (raw.toLowerCase().includes("session") || raw.toLowerCase().includes("expired") || raw.toLowerCase().includes("missing")) {
+        friendly = "Your recovery session has expired or is invalid. Please request a new recovery link.";
       }
 
       setErrorMsg(friendly);
@@ -203,11 +233,13 @@ export function AuthModal({
             {mode === "sign-in" && "Sign in to your vault"}
             {mode === "sign-up" && "Create your personal vault"}
             {mode === "reset" && "Reset your password"}
+            {mode === "update-password" && "Set new password"}
           </h2>
           <p className="text-xs sm:text-[13.5px] text-[var(--muted,#7c7468)] dark:text-[#a39a8c] mt-1.5 max-w-xs leading-relaxed">
             {mode === "sign-in" && "Synchronize resources, collections and reading progress across all your devices."}
             {mode === "sign-up" && "A tactile, focused knowledge repository engineered for developer discoveries."}
-            {mode === "reset" && "Enter your email address and we'll send a password recovery link."}
+            {mode === "reset" && "Enter your registered email address and we'll send a password recovery link."}
+            {mode === "update-password" && "Enter your new password below to secure and update your personal vault."}
           </p>
         </div>
 
@@ -301,39 +333,41 @@ export function AuthModal({
             )}
 
             {/* EMAIL */}
-            <div>
-              <label
-                htmlFor="auth-email"
-                className="block text-[11.5px] font-semibold text-[var(--muted,#7c7468)] uppercase tracking-wider mb-1.5"
-              >
-                Email Address
-              </label>
-              <div className="relative">
-                <input
-                  ref={mode === "sign-in" || mode === "reset" ? firstInputRef : undefined}
-                  id="auth-email"
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    if (fieldErrors.email) {
-                      setFieldErrors((prev) => ({ ...prev, email: "" }));
-                    }
-                  }}
-                  placeholder="alex@devvault.app"
-                  className={`w-full px-3.5 py-2.5 rounded-xl border ${
-                    fieldErrors.email
-                      ? "border-red-400 focus:ring-red-400/30"
-                      : "border-[var(--border,#e4dfd5)] dark:border-[var(--border,#2b2722)] focus:ring-[var(--accent,#b85d39)]/30 focus:border-[var(--accent,#b85d39)]"
-                  } bg-[var(--surface,#fcfbf8)] dark:bg-[var(--surface,#1a1815)] text-[var(--foreground,#211d18)] dark:text-[#eee8df] text-[15px] focus:outline-none focus:ring-2 transition-all`}
-                />
+            {mode !== "update-password" && (
+              <div>
+                <label
+                  htmlFor="auth-email"
+                  className="block text-[11.5px] font-semibold text-[var(--muted,#7c7468)] uppercase tracking-wider mb-1.5"
+                >
+                  Email Address
+                </label>
+                <div className="relative">
+                  <input
+                    ref={mode === "sign-in" || mode === "reset" ? firstInputRef : undefined}
+                    id="auth-email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (fieldErrors.email) {
+                        setFieldErrors((prev) => ({ ...prev, email: "" }));
+                      }
+                    }}
+                    placeholder="alex@devvault.app"
+                    className={`w-full px-3.5 py-2.5 rounded-xl border ${
+                      fieldErrors.email
+                        ? "border-red-400 focus:ring-red-400/30"
+                        : "border-[var(--border,#e4dfd5)] dark:border-[var(--border,#2b2722)] focus:ring-[var(--accent,#b85d39)]/30 focus:border-[var(--accent,#b85d39)]"
+                    } bg-[var(--surface,#fcfbf8)] dark:bg-[var(--surface,#1a1815)] text-[var(--foreground,#211d18)] dark:text-[#eee8df] text-[15px] focus:outline-none focus:ring-2 transition-all`}
+                  />
+                </div>
+                {fieldErrors.email && (
+                  <p className="text-[11.5px] text-red-500 mt-1">{fieldErrors.email}</p>
+                )}
               </div>
-              {fieldErrors.email && (
-                <p className="text-[11.5px] text-red-500 mt-1">{fieldErrors.email}</p>
-              )}
-            </div>
+            )}
 
             {/* PASSWORD */}
             {mode !== "reset" && (
@@ -343,7 +377,7 @@ export function AuthModal({
                     htmlFor="auth-password"
                     className="text-[11.5px] font-semibold text-[var(--muted,#7c7468)] uppercase tracking-wider"
                   >
-                    Password
+                    {mode === "update-password" ? "New Password" : "Password"}
                   </label>
                   {mode === "sign-in" && (
                     <button
@@ -362,6 +396,7 @@ export function AuthModal({
                 </div>
                 <div className="relative">
                   <input
+                    ref={mode === "update-password" ? firstInputRef : undefined}
                     id="auth-password"
                     type={showPassword ? "text" : "password"}
                     required
@@ -374,7 +409,7 @@ export function AuthModal({
                         setFieldErrors((prev) => ({ ...prev, password: "" }));
                       }
                     }}
-                    placeholder={mode === "sign-up" ? "Minimum 6 characters" : "••••••••"}
+                    placeholder={mode === "sign-up" || mode === "update-password" ? "Minimum 6 characters" : "••••••••"}
                     className={`w-full pl-3.5 pr-10 py-2.5 rounded-xl border ${
                       fieldErrors.password
                         ? "border-red-400 focus:ring-red-400/30"
@@ -396,14 +431,14 @@ export function AuthModal({
               </div>
             )}
 
-            {/* CONFIRM PASSWORD (Sign-Up only) */}
-            {mode === "sign-up" && (
+            {/* CONFIRM PASSWORD (Sign-Up and Update-Password) */}
+            {(mode === "sign-up" || mode === "update-password") && (
               <div>
                 <label
                   htmlFor="auth-confirm-password"
                   className="block text-[11.5px] font-semibold text-[var(--muted,#7c7468)] uppercase tracking-wider mb-1.5"
                 >
-                  Confirm Password
+                  {mode === "update-password" ? "Confirm New Password" : "Confirm Password"}
                 </label>
                 <div className="relative">
                   <input
@@ -418,7 +453,7 @@ export function AuthModal({
                         setFieldErrors((prev) => ({ ...prev, confirmPassword: "" }));
                       }
                     }}
-                    placeholder="Repeat your password"
+                    placeholder={mode === "update-password" ? "Repeat new password" : "Repeat your password"}
                     className={`w-full pl-3.5 pr-10 py-2.5 rounded-xl border ${
                       fieldErrors.confirmPassword
                         ? "border-red-400 focus:ring-red-400/30"
@@ -473,6 +508,8 @@ export function AuthModal({
                       ? "Verifying..."
                       : mode === "sign-up"
                       ? "Creating Vault..."
+                      : mode === "update-password"
+                      ? "Updating password..."
                       : "Sending link..."}
                   </span>
                 </>
@@ -485,6 +522,11 @@ export function AuthModal({
                 <>
                   <Icon name="lock" size={16} />
                   <span>Create My Vault</span>
+                </>
+              ) : mode === "update-password" ? (
+                <>
+                  <Icon name="lock" size={16} />
+                  <span>Update Password</span>
                 </>
               ) : (
                 <>
@@ -535,6 +577,24 @@ export function AuthModal({
           )}
 
           {mode === "reset" && (
+            <p>
+              Remember your password?{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("sign-in");
+                  setErrorMsg(null);
+                  setFieldErrors({});
+                  setSuccessMsg(null);
+                }}
+                className="font-semibold text-[var(--foreground,#211d18)] dark:text-[#eee8df] hover:text-[var(--accent,#b85d39)] transition-colors underline ml-1"
+              >
+                Back to Sign in
+              </button>
+            </p>
+          )}
+
+          {mode === "update-password" && (
             <p>
               Remember your password?{" "}
               <button
