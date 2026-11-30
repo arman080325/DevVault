@@ -155,7 +155,7 @@ export function HomeView({
 
           <article className="continue-card">
             <button
-              className="continue-art"
+              className="continue-art focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent,#b85d39)] rounded"
               onClick={() => onOpenResource(continueResource)}
               aria-label={`Open ${continueResource.title}`}
             >
@@ -176,7 +176,7 @@ export function HomeView({
               </div>
               <button
                 onClick={() => onOpenResource(continueResource)}
-                className="text-left focus:outline-none"
+                className="text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent,#b85d39)] rounded"
               >
                 <h3>{continueResource.title}</h3>
               </button>
@@ -186,7 +186,10 @@ export function HomeView({
               </div>
               <div className="continue-foot">
                 <span>{continueResource.progress || 35}% explored</span>
-                <button onClick={() => onOpenResource(continueResource)}>
+                <button
+                  onClick={() => onOpenResource(continueResource)}
+                  className="focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent,#b85d39)] rounded"
+                >
                   Continue reading <Icon name="arrow" size={15} />
                 </button>
               </div>
@@ -279,7 +282,7 @@ export function HomeView({
         </div>
 
         <button
-          className="at-glance focus:outline-none"
+          className="at-glance focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent,#b85d39)] focus-visible:ring-offset-2 rounded"
           onClick={() => onNavigate("activity")}
           aria-label="View activity at a glance"
         >

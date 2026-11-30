@@ -143,7 +143,7 @@ export function Sidebar({
             >
               <button
                 onClick={() => handleNavClick("home")}
-                className={`focus:outline-none flex items-center transition-all duration-200 ${
+                className={`focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent,#b85d39)] rounded flex items-center transition-all duration-200 ${
                   open ? "justify-start w-auto" : "justify-center w-full"
                 }`}
                 aria-label="DevVault Home"
@@ -403,7 +403,7 @@ export function Sidebar({
             <div className="mb-6">
               <button
                 onClick={() => handleNavClick("home")}
-                className="text-left focus:outline-none"
+                className="text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent,#b85d39)] rounded"
                 aria-label="DevVault Home"
               >
                 <Brand compact={false} />
