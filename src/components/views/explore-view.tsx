@@ -105,8 +105,13 @@ export function ExploreView({
                 >
                   Start exploring <Icon name="arrow" size={15} />
                 </button>
-                <button onClick={() => handleRemove(resource.id)} type="button">
-                  Remove
+                <button
+                  onClick={() => handleRemove(resource.id)}
+                  type="button"
+                  title="Mark as explored and remove from queue"
+                  aria-label={`Mark ${resource.title} as explored`}
+                >
+                  Mark explored
                 </button>
               </div>
             </article>
