@@ -447,19 +447,13 @@ export function SettingsView({
 
                   {/* Left section — Profile Avatar */}
                   <div className="profile-unified-avatar-col">
-                    <div
+                    <button
+                      type="button"
                       className="profile-unified-avatar-wrapper"
                       onClick={() => !isUploadingAvatar && !isRemovingAvatar && avatarFileInputRef.current?.click()}
                       title={userProfile?.avatar_url ? "Click to change photo" : "Click to upload photo"}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          avatarFileInputRef.current?.click();
-                        }
-                      }}
-                      aria-label="Upload or change profile photo"
+                      aria-label={userProfile?.avatar_url ? "Change profile photo" : "Upload profile photo"}
+                      disabled={isUploadingAvatar || isRemovingAvatar}
                     >
                       {userProfile?.avatar_url ? (
                         <img
@@ -471,25 +465,18 @@ export function SettingsView({
                         <span className="profile-unified-avatar-initials">{initials}</span>
                       )}
 
-                      {/* Terracotta Camera / Edit Overlay Button */}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          avatarFileInputRef.current?.click();
-                        }}
-                        disabled={isUploadingAvatar || isRemovingAvatar}
+                      {/* Terracotta Camera / Edit Overlay Badge */}
+                      <span
                         className="profile-avatar-camera-btn"
-                        title={userProfile?.avatar_url ? "Change photo" : "Upload photo"}
-                        aria-label="Upload or change profile photo"
+                        aria-hidden="true"
                       >
                         {isUploadingAvatar ? (
                           <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                         ) : (
                           <IconCamera size={14} stroke={2.2} />
                         )}
-                      </button>
-                    </div>
+                      </span>
+                    </button>
 
                     <button
                       type="button"

@@ -102,17 +102,9 @@ export function CollectionsView({
 
       <div className="collection-grid">
         {collections.map((collection, index) => (
-          <div
-            className={`collection-large ${collection.tone} relative group cursor-pointer focus:outline-none`}
+          <article
+            className={`collection-large ${collection.tone} relative group`}
             key={collection.name + index}
-            onClick={() => onOpenCollection?.(collection)}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                onOpenCollection?.(collection);
-              }
-            }}
           >
             <div className="flex items-center justify-between w-full">
               <div className="flex items-center gap-2">
@@ -123,8 +115,11 @@ export function CollectionsView({
               {/* Edit / Shelf Options Button */}
               <button
                 type="button"
-                className="opacity-70 group-hover:opacity-100 hover:scale-105 p-1 rounded transition-all"
-                onClick={(e) => handleOpenEdit(e, collection)}
+                className="opacity-70 group-hover:opacity-100 hover:scale-105 p-1 rounded transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleOpenEdit(e, collection);
+                }}
                 aria-label={`Edit collection ${collection.name}`}
                 title="Edit shelf details"
               >
@@ -132,13 +127,20 @@ export function CollectionsView({
               </button>
             </div>
 
-            <h2>{collection.name}</h2>
-            <p>{collection.note}</p>
+            <button
+              type="button"
+              className="collection-card-body text-left flex flex-col flex-1 w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80 rounded-lg p-1 -m-1"
+              onClick={() => onOpenCollection?.(collection)}
+              aria-label={`Open collection ${collection.name}`}
+            >
+              <h2>{collection.name}</h2>
+              <p>{collection.note}</p>
 
-            <span className="collection-open">
-              Open collection <Icon name="arrow" />
-            </span>
-          </div>
+              <span className="collection-open w-full">
+                Open collection <Icon name="arrow" />
+              </span>
+            </button>
+          </article>
         ))}
       </div>
 

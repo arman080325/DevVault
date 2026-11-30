@@ -433,20 +433,13 @@ export function SavedViewsDropdown({
                           </div>
                         </div>
                       ) : (
-                        <div
-                          className="saved-view-row"
-                          onClick={() => handleSelect(view)}
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              handleSelect(view);
-                            }
-                          }}
-                          aria-label={`Restore view ${view.name}`}
-                        >
-                          <div className="saved-view-info">
+                        <div className="saved-view-row">
+                          <button
+                            type="button"
+                            className="saved-view-info text-left"
+                            onClick={() => handleSelect(view)}
+                            aria-label={`Restore view ${view.name}`}
+                          >
                             <div className="saved-view-title-row">
                               <span className="saved-view-name">{view.name}</span>
                               {isActive && (
@@ -503,12 +496,9 @@ export function SavedViewsDropdown({
                                 </span>
                               )}
                             </div>
-                          </div>
+                          </button>
 
-                          <div
-                            className="saved-view-actions"
-                            onClick={(e) => e.stopPropagation()}
-                          >
+                          <div className="saved-view-actions">
                             <button
                               type="button"
                               className="saved-view-action-btn"
