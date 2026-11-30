@@ -39,7 +39,7 @@ const LibraryGridCard = React.memo(function LibraryGridCard({
   return (
     <article className="library-card" key={resource.id}>
       <button
-        className="card-art-button"
+        className="card-art-button focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent,#b85d39)] rounded"
         onClick={() => onOpenResource(resource)}
         aria-label={`View ${resource.title}`}
         type="button"
@@ -59,7 +59,7 @@ const LibraryGridCard = React.memo(function LibraryGridCard({
           <span>{resource.length}</span>
         </div>
         <button
-          className="card-title text-left focus:outline-none"
+          className="card-title text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent,#b85d39)] rounded"
           onClick={() => onOpenResource(resource)}
           type="button"
         >
@@ -77,7 +77,7 @@ const LibraryGridCard = React.memo(function LibraryGridCard({
               {resource.status}
             </small>
             <button
-              className={isBookmarked ? "active" : ""}
+              className={`${isBookmarked ? "active" : ""} focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent,#b85d39)] rounded`}
               onClick={(e) => {
                 e.stopPropagation();
                 onToggleBookmark?.(resource.id);
@@ -115,7 +115,7 @@ const LibraryListRow = React.memo(function LibraryListRow({
   return (
     <article className="recent-row" key={resource.id}>
       <button
-        className={`source-tile ${resource.kind}`}
+        className={`source-tile ${resource.kind} focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent,#b85d39)] rounded`}
         onClick={() => onOpenResource(resource)}
         aria-label={resource.source}
         type="button"
@@ -124,7 +124,7 @@ const LibraryListRow = React.memo(function LibraryListRow({
       </button>
 
       <button
-        className="recent-title text-left"
+        className="recent-title text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent,#b85d39)] rounded"
         onClick={() => onOpenResource(resource)}
         aria-label={resource.title}
         type="button"
@@ -137,7 +137,7 @@ const LibraryListRow = React.memo(function LibraryListRow({
       <time>{resource.saved}</time>
 
       <button
-        className={`row-action ${isBookmarked ? "active" : ""}`}
+        className={`row-action ${isBookmarked ? "active" : ""} focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent,#b85d39)] rounded`}
         aria-label={
           isBookmarked ? "Remove bookmark" : "Bookmark resource"
         }
@@ -234,6 +234,7 @@ export function LibraryView({
 
   const baseFilterOptions = ["All", "GitHub", "YouTube", "Article", "Documentation"];
   const moreFilterOptions = ["Instagram", "Motion"];
+  const responsiveMoreFilterOptions = ["Article", "Documentation", "Instagram", "Motion"];
 
   const sortLabels: Record<AdvancedSortOption, string> = {
     recent: "Recently added",
@@ -790,35 +791,56 @@ export function LibraryView({
 
           {/* More Filters Dropdown */}
           <div className="more-container" ref={moreContainerRef}>
-            <button
-              className={`more-filter ${moreFilterOptions.includes(filter) ? "active" : ""}`}
-              onClick={() => setIsMoreOpen((prev) => !prev)}
-              type="button"
-              aria-expanded={isMoreOpen}
-              aria-label="More source filters"
-            >
-              <Icon name="filter" size={15} />
-              {moreFilterOptions.includes(filter) ? filter : "More"}
-              <Icon name="chevron" size={12} />
-            </button>
+            {(() => {
+              const isCompactMoreActive = filter === "Article" || filter === "Documentation";
+              return (
+                <button
+                  className={`more-filter ${
+                    moreFilterOptions.includes(filter)
+                      ? "active"
+                      : isCompactMoreActive
+                      ? "active-compact"
+                      : ""
+                  }`}
+                  onClick={() => setIsMoreOpen((prev) => !prev)}
+                  type="button"
+                  aria-expanded={isMoreOpen}
+                  aria-label="More source filters"
+                >
+                  <Icon name="filter" size={15} />
+                  <span className="more-label-desktop">
+                    {moreFilterOptions.includes(filter) ? filter : "More"}
+                  </span>
+                  <span className="more-label-compact">
+                    {responsiveMoreFilterOptions.includes(filter) ? filter : "More"}
+                  </span>
+                  <Icon name="chevron" size={12} />
+                </button>
+              );
+            })()}
 
             {isMoreOpen && (
               <div className="dropdown-popover left" role="menu">
-                {moreFilterOptions.map((opt) => (
-                  <button
-                    key={opt}
-                    className={filter === opt ? "active" : ""}
-                    onClick={() => {
-                      setFilter(opt);
-                      setIsMoreOpen(false);
-                    }}
-                    type="button"
-                    role="menuitem"
-                  >
-                    <span>{opt}</span>
-                    {filter === opt && <Icon name="check" size={12} />}
-                  </button>
-                ))}
+                {responsiveMoreFilterOptions.map((opt) => {
+                  const isCompactOnly = opt === "Article" || opt === "Documentation";
+                  return (
+                    <button
+                      key={opt}
+                      className={`${filter === opt ? "active" : ""} ${
+                        isCompactOnly ? "more-opt-compact-only" : ""
+                      }`}
+                      onClick={() => {
+                        setFilter(opt);
+                        setIsMoreOpen(false);
+                      }}
+                      type="button"
+                      role="menuitem"
+                    >
+                      <span>{opt}</span>
+                      {filter === opt && <Icon name="check" size={12} />}
+                    </button>
+                  );
+                })}
                 {filter !== "All" && (
                   <button
                     onClick={() => {
