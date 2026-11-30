@@ -13,7 +13,7 @@ import { ActivityView } from "@/components/views/activity-view";
 import { SettingsView } from "@/components/views/settings-view";
 import { ResourceDetailDrawer } from "@/components/modals/resource-detail-drawer";
 import { QuickCaptureModal } from "@/components/modals/quick-capture-modal";
-import { AuthModal } from "@/components/auth/auth-modal";
+import { AuthModal, type AuthModalMode } from "@/components/auth/auth-modal";
 import { Icon } from "@/components/shared/icon";
 import { authService } from "@/services/auth-service";
 import { avatarService } from "@/services/avatar-service";
@@ -120,7 +120,7 @@ function DashboardContent() {
     authService.isConfigured() ? "initializing" : "guest"
   );
   const [isAuthModalOpen, setIsAuthModalOpen] = React.useState(false);
-  const [authModalMode, setAuthModalMode] = React.useState<"sign-in" | "sign-up">("sign-in");
+  const [authModalMode, setAuthModalMode] = React.useState<AuthModalMode>("sign-in");
 
   // Migration & Sync State (Phase 02 & Polish)
   const [migrationAvailable, setMigrationAvailable] = React.useState(false);
@@ -138,6 +138,7 @@ function DashboardContent() {
   const activeUserIdRef = React.useRef<string | null | undefined>(undefined);
   const initialResolutionDoneRef = React.useRef(false);
   const isMountedRef = React.useRef(true);
+  const isPasswordRecoveryActiveRef = React.useRef(false);
 
   // User Profile State
   const [userProfile, setUserProfile] = React.useState<UserProfile>({
@@ -281,7 +282,15 @@ function DashboardContent() {
 
         if (user && session) {
           setAuthStatus("authenticated");
-          await loadAccountData(user.id, session, epoch);
+          const recoveryParams = authService.parseRecoveryUrlParams();
+          if (recoveryParams.isRecovery) {
+            isPasswordRecoveryActiveRef.current = true;
+            authService.clearRecoveryUrlParams();
+            setAuthModalMode("update-password");
+            setIsAuthModalOpen(true);
+          } else {
+            await loadAccountData(user.id, session, epoch);
+          }
         } else {
           setAuthStatus("guest");
           loadGuestData(epoch);
@@ -305,11 +314,36 @@ function DashboardContent() {
         setAuthUser(user);
         if (user) {
           setUserProfile((prev) => resolveProfileDisplayName(null, user));
+          if (isPasswordRecoveryActiveRef.current && session) {
+            isPasswordRecoveryActiveRef.current = false;
+            authEpochRef.current += 1;
+            const epoch = authEpochRef.current;
+            await loadAccountData(user.id, session, epoch);
+          }
         }
         return;
       }
 
-      // 4. Signed In (modal sign-in, signup, or cross-tab login)
+      // 4. Password Recovery Flow (AUTH-RECOVERY-01)
+      if (event === "PASSWORD_RECOVERY") {
+        initialResolutionDoneRef.current = true;
+        activeUserIdRef.current = currentUserId;
+        authEpochRef.current += 1;
+        isPasswordRecoveryActiveRef.current = true;
+
+        setAuthSession(session);
+        setAuthUser(user);
+
+        if (user && session) {
+          setAuthStatus("authenticated");
+          authService.clearRecoveryUrlParams();
+          setAuthModalMode("update-password");
+          setIsAuthModalOpen(true);
+        }
+        return;
+      }
+
+      // 5. Signed In (modal sign-in, signup, or cross-tab login)
       if (event === "SIGNED_IN") {
         if (currentUserId && currentUserId === previousUserId && initialResolutionDoneRef.current) {
           // Redundant event for already active user
@@ -328,12 +362,20 @@ function DashboardContent() {
 
         if (user && session) {
           setAuthStatus("authenticated");
-          await loadAccountData(user.id, session, epoch);
+          const recoveryParams = authService.parseRecoveryUrlParams();
+          if (recoveryParams.isRecovery) {
+            isPasswordRecoveryActiveRef.current = true;
+            authService.clearRecoveryUrlParams();
+            setAuthModalMode("update-password");
+            setIsAuthModalOpen(true);
+          } else {
+            await loadAccountData(user.id, session, epoch);
+          }
         }
         return;
       }
 
-      // 5. Signed Out (explicit sign-out or cross-tab sign-out)
+      // 6. Signed Out (explicit sign-out or cross-tab sign-out)
       if (event === "SIGNED_OUT" || !user) {
         if (previousUserId === null && initialResolutionDoneRef.current) {
           // Already in guest state, ignore redundant event
@@ -368,6 +410,17 @@ function DashboardContent() {
       return () => {
         isMountedRef.current = false;
       };
+    }
+
+    // Check for recovery link errors (e.g. expired or invalid recovery token)
+    const recoveryParams = authService.parseRecoveryUrlParams();
+    if (recoveryParams.error || recoveryParams.errorDescription) {
+      const errorMsg = recoveryParams.errorDescription || "Password recovery link has expired or is invalid. Please request a new one.";
+      setToastMessage(errorMsg);
+      setToast(true);
+      authService.clearRecoveryUrlParams();
+      setAuthModalMode("reset");
+      setIsAuthModalOpen(true);
     }
 
     // Subscribe to auth state updates
@@ -469,7 +522,7 @@ function DashboardContent() {
     return "local";
   }, [isOnline, isMigrating, isSyncEngineActive, syncError, pendingSyncCount, authUser, migrationAvailable]);
 
-  const handleOpenAuth = React.useCallback((mode: "sign-in" | "sign-up" = "sign-in") => {
+  const handleOpenAuth = React.useCallback((mode: AuthModalMode = "sign-in") => {
     setAuthModalMode(mode);
     setIsAuthModalOpen(true);
   }, []);
@@ -1445,7 +1498,11 @@ function DashboardContent() {
           onClose={() => setIsAuthModalOpen(false)}
           initialMode={authModalMode}
           onSuccess={() => {
-            showToast("Vault synchronized");
+            if (authModalMode === "update-password") {
+              showToast("Password updated successfully. Vault synchronized!");
+            } else {
+              showToast("Vault synchronized");
+            }
           }}
         />
       )}
