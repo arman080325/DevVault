@@ -37,8 +37,8 @@ test("Dev-only verification page exists", () => {
   assert.strictEqual(fs.existsSync(pagePath), true);
 });
 
-const harnessContent = fs.readFileSync(harnessPath, "utf8");
-const pageContent = fs.readFileSync(pagePath, "utf8");
+const harnessContent = fs.readFileSync(harnessPath, "utf8").replace(/\r\n/g, "\n");
+const pageContent = fs.readFileSync(pagePath, "utf8").replace(/\r\n/g, "\n");
 
 test("Page is strictly gated against production builds", () => {
   assert.strictEqual(
