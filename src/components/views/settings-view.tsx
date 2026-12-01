@@ -22,7 +22,7 @@ interface SettingsViewProps {
   onTheme: (event?: React.MouseEvent<HTMLElement>) => void;
   onExportData?: () => void;
   onImportData?: (file: File) => void;
-  onClearData?: () => void;
+  onClearData?: () => void | Promise<void>;
   onToast?: (message: string) => void;
   userProfile?: UserProfile;
   onUpdateProfile?: (profile: UserProfile) => void;
@@ -1341,10 +1341,15 @@ export function SettingsView({
                     <button
                       type="button"
                       className="btn-danger-confirm"
-                      onClick={() => {
+                      onClick={async () => {
                         setConfirmingDelete(false);
-                        onClearData?.();
-                        onToast?.("Vault permanently cleared");
+                        try {
+                          await onClearData?.();
+                          onToast?.("Vault permanently cleared");
+                        } catch (err) {
+                          const msg = err instanceof Error ? err.message : "Failed to clear cloud vault data";
+                          onToast?.(msg);
+                        }
                       }}
                     >
                       <Icon name="trash" size={14} />

@@ -2,6 +2,7 @@ import { getBrowserSupabase } from "@/lib/supabase/client";
 import { CollectionItem, FigmaResource } from "@/data/figmaResources";
 import { mapRowToFigmaResource } from "./resource-service";
 import { partitionedStorage } from "@/lib/storage/partitioned-storage";
+import { toRemotePersistenceError } from "@/lib/supabase/db-errors";
 
 export const collectionService = {
   // Fetch all collections with accurate counts derived from collection_resources
@@ -52,35 +53,35 @@ export const collectionService = {
     let createdItem: CollectionItem = { ...item };
 
     if (supabase && userId) {
-      try {
-        const { data, error } = await (supabase.from("collections") as any)
-          .upsert(
-            {
-              user_id: userId,
-              name: item.name,
-              description: item.note,
-              cover_tone: item.tone,
-            },
-            { onConflict: "user_id,name" }
-          )
-          .select("id, name, description, cover_tone")
-          .single();
+      const { data, error } = await (supabase.from("collections") as any)
+        .upsert(
+          {
+            user_id: userId,
+            name: item.name,
+            description: item.note,
+            cover_tone: item.tone,
+          },
+          { onConflict: "user_id,name" }
+        )
+        .select("id, name, description, cover_tone")
+        .single();
 
-        if (error) throw error;
-        if (data) {
-          createdItem.id = data.id;
+      if (error) {
+        throw toRemotePersistenceError(error, "createCollection");
+      }
+      if (data) {
+        createdItem.id = data.id;
 
-          // Log Activity: COLLECTION_CREATED
-          try {
-            await (supabase.from("activity_events") as any).insert({
-              user_id: userId,
-              event_type: "COLLECTION_CREATED",
-              metadata: { name: item.name },
-            });
-          } catch {}
+        // Log Activity: COLLECTION_CREATED (non-fatal telemetry)
+        try {
+          await (supabase.from("activity_events") as any).insert({
+            user_id: userId,
+            event_type: "COLLECTION_CREATED",
+            metadata: { name: item.name },
+          });
+        } catch (telemetryErr) {
+          console.warn("createCollection activity telemetry warning:", telemetryErr);
         }
-      } catch (err) {
-        console.warn("createCollection remote error:", err);
       }
     }
 
@@ -102,14 +103,12 @@ export const collectionService = {
     const supabase = getBrowserSupabase();
 
     if (supabase && userId) {
-      try {
-        const { error } = await (supabase.from("collections") as any)
-          .update({ name: newName })
-          .eq("user_id", userId)
-          .eq("name", oldName);
-        if (error) throw error;
-      } catch (err) {
-        console.warn("renameCollection remote error:", err);
+      const { error } = await (supabase.from("collections") as any)
+        .update({ name: newName })
+        .eq("user_id", userId)
+        .eq("name", oldName);
+      if (error) {
+        throw toRemotePersistenceError(error, "renameCollection");
       }
     }
 
@@ -138,18 +137,16 @@ export const collectionService = {
     const supabase = getBrowserSupabase();
 
     if (supabase && userId) {
-      try {
-        const payload: any = {};
-        if (updates.note !== undefined) payload.description = updates.note;
-        if (updates.tone !== undefined) payload.cover_tone = updates.tone;
+      const payload: any = {};
+      if (updates.note !== undefined) payload.description = updates.note;
+      if (updates.tone !== undefined) payload.cover_tone = updates.tone;
 
-        const { error } = await (supabase.from("collections") as any)
-          .update(payload)
-          .eq("user_id", userId)
-          .eq("name", name);
-        if (error) throw error;
-      } catch (err) {
-        console.warn("updateCollection remote error:", err);
+      const { error } = await (supabase.from("collections") as any)
+        .update(payload)
+        .eq("user_id", userId)
+        .eq("name", name);
+      if (error) {
+        throw toRemotePersistenceError(error, "updateCollection");
       }
     }
 
@@ -171,17 +168,15 @@ export const collectionService = {
     const supabase = getBrowserSupabase();
 
     if (supabase && userId) {
-      try {
-        let query = (supabase.from("collections") as any).delete().eq("user_id", userId);
-        if (collectionId) {
-          query = query.eq("id", collectionId);
-        } else {
-          query = query.eq("name", name);
-        }
-        const { error } = await query;
-        if (error) throw error;
-      } catch (err) {
-        console.warn("deleteCollection remote error:", err);
+      let query = (supabase.from("collections") as any).delete().eq("user_id", userId);
+      if (collectionId) {
+        query = query.eq("id", collectionId);
+      } else {
+        query = query.eq("name", name);
+      }
+      const { error } = await query;
+      if (error) {
+        throw toRemotePersistenceError(error, "deleteCollection");
       }
     }
 
@@ -212,30 +207,36 @@ export const collectionService = {
     const supabase = getBrowserSupabase();
     if (!supabase || !userId) return;
 
+    // Find collection id
+    const { data: col, error: findErr } = await (supabase.from("collections") as any)
+      .select("id")
+      .eq("user_id", userId)
+      .eq("name", collectionName)
+      .single();
+
+    if (findErr) {
+      throw toRemotePersistenceError(findErr, "addResourceToCollection:find");
+    }
+    if (!col) return;
+
+    const { error: linkErr } = await (supabase.from("collection_resources") as any).insert({
+      collection_id: col.id,
+      resource_id: resourceRemoteId,
+    });
+    if (linkErr && linkErr.code !== "23505") {
+      throw toRemotePersistenceError(linkErr, "addResourceToCollection:insert");
+    }
+
+    // Log activity (non-fatal telemetry)
     try {
-      // Find collection id
-      const { data: col } = await (supabase.from("collections") as any)
-        .select("id")
-        .eq("user_id", userId)
-        .eq("name", collectionName)
-        .single();
-
-      if (!col) return;
-
-      await (supabase.from("collection_resources") as any).insert({
-        collection_id: col.id,
-        resource_id: resourceRemoteId,
-      });
-
-      // Log activity
       await (supabase.from("activity_events") as any).insert({
         user_id: userId,
         resource_id: resourceRemoteId,
         event_type: "COLLECTION_ADDED",
         metadata: { collection: collectionName },
       });
-    } catch (err) {
-      console.warn("addResourceToCollection error:", err);
+    } catch (telemetryErr) {
+      console.warn("addResourceToCollection activity telemetry warning:", telemetryErr);
     }
   },
 
@@ -248,21 +249,23 @@ export const collectionService = {
     const supabase = getBrowserSupabase();
     if (!supabase || !userId) return;
 
-    try {
-      const { data: col } = await (supabase.from("collections") as any)
-        .select("id")
-        .eq("user_id", userId)
-        .eq("name", collectionName)
-        .single();
+    const { data: col, error: findErr } = await (supabase.from("collections") as any)
+      .select("id")
+      .eq("user_id", userId)
+      .eq("name", collectionName)
+      .single();
 
-      if (!col) return;
+    if (findErr) {
+      throw toRemotePersistenceError(findErr, "removeResourceFromCollection:find");
+    }
+    if (!col) return;
 
-      await (supabase.from("collection_resources") as any)
-        .delete()
-        .eq("collection_id", col.id)
-        .eq("resource_id", resourceRemoteId);
-    } catch (err) {
-      console.warn("removeResourceFromCollection error:", err);
+    const { error: delErr } = await (supabase.from("collection_resources") as any)
+      .delete()
+      .eq("collection_id", col.id)
+      .eq("resource_id", resourceRemoteId);
+    if (delErr) {
+      throw toRemotePersistenceError(delErr, "removeResourceFromCollection:delete");
     }
   },
 

@@ -1,6 +1,7 @@
 import { getBrowserSupabase } from "@/lib/supabase/client";
 import { FigmaResource } from "@/data/figmaResources";
 import { mapRowToFigmaResource } from "./resource-service";
+import { toRemotePersistenceError } from "@/lib/supabase/db-errors";
 
 export const tagService = {
   // Get all unique tags for user
@@ -23,24 +24,35 @@ export const tagService = {
     }
   },
 
-  // Create or reuse tag
+  // Create or reuse tag (case-insensitive canonical reuse to reduce DB-05 race/duplicates)
   async createTag(userId: string, name: string): Promise<string | null> {
     const supabase = getBrowserSupabase();
     if (!supabase || !userId || !name.trim()) return null;
 
-    try {
-      const cleanName = name.trim();
-      const { data, error } = await (supabase.from("tags") as any)
-        .upsert({ user_id: userId, name: cleanName }, { onConflict: "user_id,name" })
-        .select("id")
-        .single();
+    const cleanName = name.trim();
+    const { data: existingList, error: lookupError } = await (supabase.from("tags") as any)
+      .select("id")
+      .eq("user_id", userId)
+      .ilike("name", cleanName)
+      .order("created_at", { ascending: true })
+      .limit(1);
 
-      if (error) throw error;
-      return data ? data.id : null;
-    } catch (err) {
-      console.warn("createTag error:", err);
-      return null;
+    if (lookupError) {
+      throw toRemotePersistenceError(lookupError, "createTag:lookup");
     }
+    if (Array.isArray(existingList) && existingList[0]?.id) {
+      return existingList[0].id;
+    }
+
+    const { data, error } = await (supabase.from("tags") as any)
+      .upsert({ user_id: userId, name: cleanName }, { onConflict: "user_id,name" })
+      .select("id")
+      .single();
+
+    if (error) {
+      throw toRemotePersistenceError(error, "createTag:upsert");
+    }
+    return data ? data.id : null;
   },
 
   // Assign tags to a resource
@@ -53,28 +65,21 @@ export const tagService = {
     if (!supabase || !userId || !resourceRemoteId || tagNames.length === 0) return;
 
     for (const name of tagNames) {
-      try {
-        const cleanName = name.trim();
-        if (!cleanName) continue;
+      const cleanName = name.trim();
+      if (!cleanName) continue;
 
-        // Upsert tag
-        const { data: tagRow } = await (supabase.from("tags") as any)
-          .upsert({ user_id: userId, name: cleanName }, { onConflict: "user_id,name" })
-          .select("id")
-          .single();
-
-        if (tagRow) {
-          // Link in resource_tags
-          await (supabase.from("resource_tags") as any).upsert(
-            {
-              resource_id: resourceRemoteId,
-              tag_id: tagRow.id,
-            },
-            { onConflict: "resource_id,tag_id" }
-          );
+      const tagId = await this.createTag(userId, cleanName);
+      if (tagId) {
+        const { error: linkError } = await (supabase.from("resource_tags") as any).upsert(
+          {
+            resource_id: resourceRemoteId,
+            tag_id: tagId,
+          },
+          { onConflict: "resource_id,tag_id" }
+        );
+        if (linkError) {
+          throw toRemotePersistenceError(linkError, "assignTagsToResource");
         }
-      } catch (err) {
-        console.warn(`assignTagsToResource error for "${name}":`, err);
       }
     }
   },
@@ -88,21 +93,24 @@ export const tagService = {
     const supabase = getBrowserSupabase();
     if (!supabase || !userId || !resourceRemoteId) return;
 
-    try {
-      const { data: tagRow } = await (supabase.from("tags") as any)
-        .select("id")
-        .eq("user_id", userId)
-        .eq("name", tagName)
-        .maybeSingle();
+    const { data: tagRow, error: lookupErr } = await (supabase.from("tags") as any)
+      .select("id")
+      .eq("user_id", userId)
+      .ilike("name", tagName.trim())
+      .maybeSingle();
 
-      if (tagRow) {
-        await (supabase.from("resource_tags") as any)
-          .delete()
-          .eq("resource_id", resourceRemoteId)
-          .eq("tag_id", tagRow.id);
+    if (lookupErr) {
+      throw toRemotePersistenceError(lookupErr, "removeTagFromResource:lookup");
+    }
+
+    if (tagRow) {
+      const { error: delErr } = await (supabase.from("resource_tags") as any)
+        .delete()
+        .eq("resource_id", resourceRemoteId)
+        .eq("tag_id", tagRow.id);
+      if (delErr) {
+        throw toRemotePersistenceError(delErr, "removeTagFromResource:delete");
       }
-    } catch (err) {
-      console.warn("removeTagFromResource error:", err);
     }
   },
 

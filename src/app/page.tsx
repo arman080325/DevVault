@@ -715,6 +715,8 @@ function DashboardContent() {
   }, []);
 
   const handleSaveResource = async (newRes: Partial<FigmaResource>) => {
+    const activeUserId = authUser?.id || null;
+
     // Duplicate URL detection
     if (newRes.url && authUser && isOnline) {
       const isDupe = await resourceService.checkDuplicateUrl(authUser.id, newRes.url);
@@ -723,10 +725,18 @@ function DashboardContent() {
       }
     }
 
-    const created = await resourceService.createResource(authUser?.id || null, newRes);
+    let created: FigmaResource;
+    try {
+      created = await resourceService.createResource(activeUserId, newRes);
+    } catch (err) {
+      console.warn("Failed to capture resource:", err);
+      const message = err instanceof Error ? err.message : "Failed to capture resource";
+      showToast(message);
+      throw err;
+    }
+
     const updatedResources = [created, ...resources];
     setResources(updatedResources);
-    const activeUserId = authUser?.id || null;
     partitionedStorage.setUserResources(activeUserId, updatedResources);
     triggerSearchRefresh();
 
@@ -745,11 +755,13 @@ function DashboardContent() {
 
     // Refresh collection counts if assigned to a shelf
     if (authUser && created.collection && isOnline) {
-      const refreshedCols = await collectionService.fetchCollections(authUser.id);
-      if (refreshedCols.length > 0) {
-        setCollections(refreshedCols);
-        partitionedStorage.setUserCollections(authUser.id, refreshedCols);
-      }
+      try {
+        const refreshedCols = await collectionService.fetchCollections(authUser.id);
+        if (refreshedCols.length > 0) {
+          setCollections(refreshedCols);
+          partitionedStorage.setUserCollections(authUser.id, refreshedCols);
+        }
+      } catch {}
     }
   };
 
@@ -932,6 +944,8 @@ function DashboardContent() {
 
   const handleToggleStatus = async (id: string) => {
     const target = resources.find((r) => r.id === id);
+    const previous = resources;
+    const prevSelected = selectedResource;
     const nextStatus = target?.status === "Completed" ? "Exploring" : "Completed";
     const nextProgress = target?.status === "Completed" ? 30 : 100;
     const activeUserId = authUser?.id || null;
@@ -955,21 +969,32 @@ function DashboardContent() {
     partitionedStorage.setUserResources(activeUserId, updatedResources);
     triggerSearchRefresh();
 
-    await resourceService.updateResource(
-      activeUserId,
-      id,
-      {
-        status: nextStatus as FigmaResource["status"],
-        progress: nextProgress,
-        url: target?.url,
-        title: target?.title,
-      },
-      target?.remoteId
-    );
+    try {
+      await resourceService.updateResource(
+        activeUserId,
+        id,
+        {
+          status: nextStatus as FigmaResource["status"],
+          progress: nextProgress,
+          url: target?.url,
+          title: target?.title,
+        },
+        target?.remoteId
+      );
+    } catch (err) {
+      console.warn("Failed to persist status toggle, rolling back:", err);
+      setResources(previous);
+      setSelectedResource(prevSelected);
+      partitionedStorage.setUserResources(activeUserId, previous);
+      triggerSearchRefresh();
+      showToast("Status update failed. Reverting changes.");
+    }
   };
 
   const handleToggleBookmark = async (id: string) => {
     const target = resources.find((r) => r.id === id);
+    const previous = resources;
+    const prevSelected = selectedResource;
     const isCurrentlyBookmarked = Boolean(target?.pinned || target?.favorite);
     const next = !isCurrentlyBookmarked;
     const activeUserId = authUser?.id || null;
@@ -989,21 +1014,32 @@ function DashboardContent() {
     partitionedStorage.setUserResources(activeUserId, updatedResources);
     triggerSearchRefresh();
 
-    await resourceService.updateResource(
-      activeUserId,
-      id,
-      {
-        pinned: next,
-        favorite: next,
-        url: target?.url,
-        title: target?.title,
-      },
-      target?.remoteId
-    );
+    try {
+      await resourceService.updateResource(
+        activeUserId,
+        id,
+        {
+          pinned: next,
+          favorite: next,
+          url: target?.url,
+          title: target?.title,
+        },
+        target?.remoteId
+      );
+    } catch (err) {
+      console.warn("Failed to persist bookmark toggle, rolling back:", err);
+      setResources(previous);
+      setSelectedResource(prevSelected);
+      partitionedStorage.setUserResources(activeUserId, previous);
+      triggerSearchRefresh();
+      showToast("Bookmark update failed. Reverting changes.");
+    }
   };
 
   const handleUpdateNotes = async (id: string, notes: string) => {
     const target = resources.find((r) => r.id === id);
+    const previous = resources;
+    const prevSelected = selectedResource;
     const activeUserId = authUser?.id || null;
 
     const updatedResources = resources.map((r) => {
@@ -1021,16 +1057,25 @@ function DashboardContent() {
     partitionedStorage.setUserResources(activeUserId, updatedResources);
     triggerSearchRefresh();
 
-    await resourceService.updateResource(
-      activeUserId,
-      id,
-      {
-        notes,
-        url: target?.url,
-        title: target?.title,
-      },
-      target?.remoteId
-    );
+    try {
+      await resourceService.updateResource(
+        activeUserId,
+        id,
+        {
+          notes,
+          url: target?.url,
+          title: target?.title,
+        },
+        target?.remoteId
+      );
+    } catch (err) {
+      console.warn("Failed to persist notes update, rolling back:", err);
+      setResources(previous);
+      setSelectedResource(prevSelected);
+      partitionedStorage.setUserResources(activeUserId, previous);
+      triggerSearchRefresh();
+      showToast("Notes update failed. Reverting changes.");
+    }
   };
 
   const handleRemoveFromQueue = React.useCallback(async (id: string) => {
@@ -1357,38 +1402,36 @@ function DashboardContent() {
   const handleClearData = React.useCallback(async () => {
     const activeUserId = authUser?.id || null;
 
-    // 1. Reset in-memory React state
+    // 1. Delete cloud records FIRST and inspect PostgREST { error } responses (DB-03)
+    if (authUser) {
+      const supabase = getBrowserSupabase();
+      if (supabase) {
+        const results = await Promise.all([
+          (supabase.from("resources") as any).delete().eq("user_id", authUser.id),
+          (supabase.from("collections") as any).delete().eq("user_id", authUser.id),
+          (supabase.from("saved_searches") as any).delete().eq("user_id", authUser.id),
+        ]);
+        const failedRes = results.find((r: any) => r?.error);
+        if (failedRes?.error) {
+          throw failedRes.error;
+        }
+      }
+    }
+
+    // 2. Reset local state, partitioned storage, offline queue, and query cache
     setResources([]);
     setCollections([]);
-
-    // 2. Clear user-scoped partitioned storage (resources, collections, saved searches)
     partitionedStorage.clearUserData(activeUserId);
 
-    // 3. Clear pending offline queue mutations for this user/guest
     try {
       await offlineQueueDB.clearAllForUser(activeUserId);
     } catch (err) {
       console.warn("[ClearData] Error clearing offline queue:", err);
     }
 
-    // 4. Invalidate in-memory query cache
     resourceService.invalidateCache(activeUserId || undefined);
-
-    // 5. If authenticated, delete cloud resources and collections from Supabase
-    if (authUser) {
-      try {
-        const supabase = getBrowserSupabase();
-        if (supabase) {
-          await Promise.allSettled([
-            (supabase.from("resources") as any).delete().eq("user_id", authUser.id),
-            (supabase.from("collections") as any).delete().eq("user_id", authUser.id),
-          ]);
-        }
-      } catch (err) {
-        console.warn("[ClearData] Error purging remote Supabase records:", err);
-      }
-    }
-  }, [authUser]);
+    triggerSearchRefresh();
+  }, [authUser, triggerSearchRefresh]);
 
   const exploreCount = resources.filter((r) => r.status !== "Completed").length;
   const exploredCount = resources.filter((r) => r.status === "Completed").length;

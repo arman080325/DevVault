@@ -17,6 +17,12 @@ import {
 import { resourceCache } from "@/lib/cache/resource-cache";
 import { offlineQueueDB } from "@/lib/offline/offline-queue-db";
 import { partitionedStorage, isValidUuid } from "@/lib/storage/partitioned-storage";
+import {
+  classifyDbError,
+  RemotePersistenceError,
+  toRemotePersistenceError,
+  unwrapAtomicRpcResource,
+} from "@/lib/supabase/db-errors";
 
 export interface SearchResourceCriteria {
   query?: string;
@@ -537,6 +543,128 @@ export const resourceService = {
       }
 
       // 2. Fallback PostgREST query with range pagination and RLS enforcement
+      // DB-04: Honor relational collection and tag filters in fallback path
+      let scopedIds: string[] | null = null;
+
+      if (criteria?.collection && criteria.collection !== "All" && criteria.collection.trim()) {
+        const colFilter = criteria.collection.trim();
+        let colQuery = supabase
+          .from("collections")
+          .select("id")
+          .eq("user_id", userId);
+        colQuery = isValidUuid(colFilter)
+          ? colQuery.or(`id.eq.${colFilter},name.ilike.${colFilter}`)
+          : colQuery.ilike("name", colFilter);
+
+        const { data: matchedCols } = await colQuery;
+        const colIds = (matchedCols || []).map((c: any) => c.id);
+        if (colIds.length === 0) {
+          return {
+            items: [],
+            totalCount: 0,
+            page,
+            pageSize,
+            totalPages: 1,
+            hasMore: false,
+          };
+        }
+
+        const { data: colLinks } = await supabase
+          .from("collection_resources")
+          .select("resource_id")
+          .in("collection_id", colIds);
+        const colResIds = Array.from(new Set((colLinks || []).map((l: any) => l.resource_id)));
+        if (colResIds.length === 0) {
+          return {
+            items: [],
+            totalCount: 0,
+            page,
+            pageSize,
+            totalPages: 1,
+            hasMore: false,
+          };
+        }
+        scopedIds = colResIds;
+      }
+
+      if (combinedTags.length > 0) {
+        const cleanReqTags = Array.from(
+          new Set(combinedTags.map((t) => t.trim().toLowerCase()).filter(Boolean))
+        );
+        if (cleanReqTags.length > 0) {
+          const { data: userTags } = await supabase
+            .from("tags")
+            .select("id, name")
+            .eq("user_id", userId);
+
+          const tagIdMap = new Map<string, string[]>();
+          for (const t of (userTags || []) as any[]) {
+            const key = String(t.name || "").trim().toLowerCase();
+            if (!tagIdMap.has(key)) tagIdMap.set(key, []);
+            tagIdMap.get(key)!.push(t.id);
+          }
+
+          let intersectingResourceIds: Set<string> | null = null;
+          for (const reqTag of cleanReqTags) {
+            const matchingTagIds = tagIdMap.get(reqTag) || [];
+            if (matchingTagIds.length === 0) {
+              return {
+                items: [],
+                totalCount: 0,
+                page,
+                pageSize,
+                totalPages: 1,
+                hasMore: false,
+              };
+            }
+            const { data: tagLinks } = await supabase
+              .from("resource_tags")
+              .select("resource_id")
+              .in("tag_id", matchingTagIds);
+
+            const resIdsForTag = new Set<string>(
+              (tagLinks || []).map((l: any) => String(l.resource_id))
+            );
+            if (intersectingResourceIds === null) {
+              intersectingResourceIds = resIdsForTag;
+            } else {
+              const prevSet: Set<string> = intersectingResourceIds;
+              intersectingResourceIds = new Set(
+                Array.from(prevSet).filter((id) => resIdsForTag.has(id))
+              );
+            }
+            if (intersectingResourceIds.size === 0) {
+              return {
+                items: [],
+                totalCount: 0,
+                page,
+                pageSize,
+                totalPages: 1,
+                hasMore: false,
+              };
+            }
+          }
+
+          if (intersectingResourceIds !== null) {
+            const tagResIds = Array.from(intersectingResourceIds);
+            scopedIds =
+              scopedIds === null
+                ? tagResIds
+                : scopedIds.filter((id) => intersectingResourceIds!.has(id));
+            if (scopedIds.length === 0) {
+              return {
+                items: [],
+                totalCount: 0,
+                page,
+                pageSize,
+                totalPages: 1,
+                hasMore: false,
+              };
+            }
+          }
+        }
+      }
+
       let queryBuilder = supabase
         .from("resources")
         .select(`
@@ -549,6 +677,10 @@ export const resourceService = {
           )
         `, { count: "exact" })
         .eq("user_id", userId);
+
+      if (scopedIds !== null) {
+        queryBuilder = queryBuilder.in("id", scopedIds);
+      }
 
       if (criteria?.signal && typeof (queryBuilder as any).abortSignal === "function") {
         queryBuilder = (queryBuilder as any).abortSignal(criteria.signal);
@@ -730,47 +862,102 @@ export const resourceService = {
           }
         );
 
+        const hydrateCanonicalFields = (
+          row: Record<string, any>,
+          hydrateAll: boolean
+        ) => {
+          created.id = row.id;
+          created.remoteId = row.id;
+          created.isPendingSync = false;
+          remoteSaved = true;
+
+          if (hydrateAll) {
+            if (typeof row.title === "string") created.title = row.title;
+            if (typeof row.original_url === "string") created.url = row.original_url;
+            if (typeof row.description === "string") created.description = row.description;
+            if (typeof row.status === "string") created.status = row.status as FigmaResource["status"];
+            if (typeof row.personal_notes === "string") created.notes = row.personal_notes;
+            if (typeof row.thumbnail_url === "string") created.imageUrl = row.thumbnail_url;
+            if (typeof row.source_domain === "string") created.domain = row.source_domain;
+            if (typeof row.platform === "string") created.source = row.platform;
+            if (typeof row.category === "string") created.category = row.category;
+            if (typeof row.read_time === "string") created.length = row.read_time;
+            if (typeof row.is_pinned === "boolean") created.pinned = row.is_pinned;
+            if (typeof row.is_favorite === "boolean") created.favorite = row.is_favorite;
+            if (typeof row.progress === "number") created.progress = row.progress;
+          }
+
+          if (row.created_at) {
+            created.createdAt = row.created_at;
+            created.saved = formatDisplayDate(row.created_at);
+          }
+          if (row.updated_at) {
+            created.updatedAt = row.updated_at;
+          }
+        };
+
         if (rpcError) {
-          // If RPC is not yet deployed on remote database, fall back to legacy sequence gracefully
-          if (
-            rpcError.code === "PGRST202" ||
-            rpcError.message?.includes("create_resource_atomic")
-          ) {
+          const classified = classifyDbError(rpcError);
+          if (classified.category === "rpc_missing") {
             console.warn(
               "[ResourceService] create_resource_atomic RPC not yet deployed remotely. Falling back to multi-step creation."
             );
             await this._createResourceLegacy(supabase, userId, created, clientUuid, norm);
             remoteSaved = !created.isPendingSync;
+          } else if (classified.category === "duplicate") {
+            const conflictRow = await this._findOwnedDuplicateResource(
+              supabase,
+              userId,
+              clientUuid,
+              norm
+            );
+            if (conflictRow) {
+              hydrateCanonicalFields(conflictRow, true);
+            } else {
+              throw toRemotePersistenceError(rpcError, "createResource");
+            }
           } else {
-            console.warn("[ResourceService] Error executing create_resource_atomic:", rpcError);
-            throw rpcError;
+            throw toRemotePersistenceError(rpcError, "createResource");
           }
-        } else if (rpcResult && rpcResult.resource) {
-          created.remoteId = rpcResult.resource.id;
-          created.isPendingSync = false;
-          remoteSaved = true;
+        } else {
+          const serverResource = unwrapAtomicRpcResource<Record<string, any>>(rpcResult?.resource);
+          if (!serverResource || !serverResource.id) {
+            throw new RemotePersistenceError(
+              "Atomic resource RPC returned without a valid resource ID",
+              {
+                category: "unknown",
+                retryable: false,
+                code: "INVALID_RPC_RESPONSE",
+                operation: "createResource",
+              }
+            );
+          }
 
-          if (rpcResult.resource.created_at) {
-            created.createdAt = rpcResult.resource.created_at;
-            created.saved = formatDisplayDate(rpcResult.resource.created_at);
-          }
-          if (rpcResult.resource.updated_at) {
-            created.updatedAt = rpcResult.resource.updated_at;
-          }
+          const isDup = Boolean(rpcResult?.is_duplicate);
+          hydrateCanonicalFields(serverResource, isDup);
 
-          if (Array.isArray(rpcResult.tags) && rpcResult.tags.length > 0) {
-            created.tags = rpcResult.tags;
-          }
-          if (rpcResult.collection_name) {
-            created.collection = rpcResult.collection_name;
+          if (isDup) {
+            created.tags = Array.isArray(rpcResult.tags) ? rpcResult.tags : [];
+            created.collection = rpcResult.collection_name || undefined;
+          } else {
+            if (Array.isArray(rpcResult?.tags) && rpcResult.tags.length > 0) {
+              created.tags = rpcResult.tags;
+            }
+            if (rpcResult?.collection_name) {
+              created.collection = rpcResult.collection_name;
+            }
           }
         }
       } catch (err) {
-        console.warn("createResource remote error:", err);
+        const classified = classifyDbError(err);
+        if (!classified.retryable && classified.category !== "auth") {
+          throw toRemotePersistenceError(err, "createResource");
+        }
+        console.warn("createResource transient/auth error, queueing locally:", err);
       }
     }
 
-    // If authenticated and not confirmed remotely (offline or error), enqueue in durable IndexedDB queue
+    // If authenticated and not confirmed remotely (offline or retryable/auth failure), enqueue in durable IndexedDB queue
     if (userId && !remoteSaved) {
       try {
         created.isPendingSync = true;
@@ -799,6 +986,37 @@ export const resourceService = {
     return created;
   },
 
+  async _findOwnedDuplicateResource(
+    supabase: any,
+    userId: string,
+    clientUuid?: string,
+    norm?: string | null
+  ): Promise<any | null> {
+    if (clientUuid && isValidUuid(clientUuid)) {
+      const { data: byId } = await (supabase.from("resources") as any)
+        .select("id, user_id, normalized_url, created_at, updated_at")
+        .eq("user_id", userId)
+        .eq("id", clientUuid)
+        .maybeSingle();
+      if (byId && byId.user_id === userId) {
+        return byId;
+      }
+    }
+
+    if (norm) {
+      const { data: byUrl } = await (supabase.from("resources") as any)
+        .select("id, user_id, normalized_url, created_at, updated_at")
+        .eq("user_id", userId)
+        .eq("normalized_url", norm)
+        .maybeSingle();
+      if (byUrl && byUrl.user_id === userId) {
+        return byUrl;
+      }
+    }
+
+    return null;
+  },
+
   // Fallback for when atomic RPC is not yet deployed on remote PostgreSQL
   async _createResourceLegacy(
     supabase: any,
@@ -807,113 +1025,147 @@ export const resourceService = {
     clientUuid?: string,
     norm?: string | null
   ): Promise<void> {
+    const { data: inserted, error } = await (supabase.from("resources") as any)
+      .insert({
+        id: clientUuid,
+        user_id: userId,
+        title: created.title,
+        original_url: created.url || null,
+        normalized_url: norm,
+        description: created.description || null,
+        thumbnail_url: created.imageUrl || null,
+        source_domain: created.domain || null,
+        platform: created.source || "WEBSITE",
+        category: created.category || "General",
+        status: created.status,
+        personal_notes: created.notes || null,
+        read_time: created.length || null,
+        is_pinned: created.pinned || false,
+        is_favorite: created.favorite || false,
+        progress: created.progress || 0,
+      })
+      .select()
+      .single();
+
+    if (error) {
+      if (error.code === "23505") {
+        // Confirm ownership and matching ID/normalized URL before treating as idempotent success
+        const conflictRow = await this._findOwnedDuplicateResource(
+          supabase,
+          userId,
+          clientUuid,
+          norm
+        );
+
+        if (conflictRow && conflictRow.user_id === userId) {
+          created.remoteId = conflictRow.id;
+          created.isPendingSync = false;
+          if (conflictRow.created_at) {
+            created.createdAt = conflictRow.created_at;
+            created.saved = formatDisplayDate(conflictRow.created_at);
+          }
+          if (conflictRow.updated_at) {
+            created.updatedAt = conflictRow.updated_at;
+          }
+          return;
+        }
+        throw toRemotePersistenceError(error, "createResourceLegacy:duplicate");
+      }
+      throw toRemotePersistenceError(error, "createResourceLegacy");
+    }
+
+    if (!inserted || !inserted.id) {
+      throw new RemotePersistenceError(
+        "Legacy resource insert returned no record",
+        {
+          category: "unknown",
+          retryable: false,
+          code: "EMPTY_INSERT_RESULT",
+          operation: "createResourceLegacy",
+        }
+      );
+    }
+
+    created.remoteId = inserted.id;
+    created.isPendingSync = false;
+    if (inserted.created_at) {
+      created.createdAt = inserted.created_at;
+      created.saved = formatDisplayDate(inserted.created_at);
+    }
+    if (inserted.updated_at) {
+      created.updatedAt = inserted.updated_at;
+    }
+
+    // Log Activity Event: CAPTURED (non-fatal telemetry)
     try {
-      const { data: inserted, error } = await (supabase.from("resources") as any)
-        .insert({
-          id: clientUuid,
-          user_id: userId,
-          title: created.title,
-          original_url: created.url || null,
-          normalized_url: norm,
-          description: created.description || null,
-          thumbnail_url: created.imageUrl || null,
-          source_domain: created.domain || null,
-          platform: created.source || "WEBSITE",
-          category: created.category || "General",
-          status: created.status,
-          personal_notes: created.notes || null,
-          read_time: created.length || null,
-          is_pinned: created.pinned || false,
-          is_favorite: created.favorite || false,
-          progress: created.progress || 0,
-        })
-        .select()
-        .single();
+      await (supabase.from("activity_events") as any).insert({
+        user_id: userId,
+        resource_id: inserted.id,
+        event_type: "CAPTURED",
+        metadata: { title: created.title, platform: created.source },
+      });
+    } catch (telemetryErr) {
+      console.warn("[ResourceService] Activity telemetry warning:", telemetryErr);
+    }
 
-      if (error) {
-        if (error.code === "23505") {
-          // Confirm ownership and matching normalized URL before treating as idempotent success
-          try {
-            const { data: conflictRow } = await (supabase.from("resources") as any)
-              .select("id, user_id, normalized_url")
-              .eq("user_id", userId)
-              .eq("normalized_url", norm)
-              .maybeSingle();
-
-            if (conflictRow && conflictRow.user_id === userId) {
-              created.remoteId = conflictRow.id;
-              created.isPendingSync = false;
-            } else {
-              console.warn("23505 conflict detected but could not verify ownership/URL match:", error);
-              throw error;
-            }
-          } catch (vErr) {
-            throw vErr;
-          }
-        } else {
-          console.warn("Error inserting resource into Supabase via legacy fallback:", error);
-          throw error;
-        }
-      } else if (inserted) {
-        created.remoteId = inserted.id;
-        created.isPendingSync = false;
-        if (inserted.created_at) {
-          created.createdAt = inserted.created_at;
-          created.saved = formatDisplayDate(inserted.created_at);
-        }
-        if (inserted.updated_at) {
-          created.updatedAt = inserted.updated_at;
-        }
-
-        // Log Activity Event: CAPTURED
+    // Insert tags (DB-05: case-insensitive lookup first)
+    if (created.tags && created.tags.length > 0) {
+      for (const rawTag of created.tags) {
+        const tagName = (rawTag || "").trim();
+        if (!tagName) continue;
         try {
-          await (supabase.from("activity_events") as any).insert({
-            user_id: userId,
-            resource_id: inserted.id,
-            event_type: "CAPTURED",
-            metadata: { title: created.title, platform: created.source },
-          });
-        } catch {}
+          const { data: existingTags } = await (supabase.from("tags") as any)
+            .select("id")
+            .eq("user_id", userId)
+            .ilike("name", tagName)
+            .order("created_at", { ascending: true })
+            .limit(1);
 
-        // Insert tags
-        if (created.tags && created.tags.length > 0) {
-          for (const tagName of created.tags) {
-            try {
-              const { data: tagRow } = await (supabase.from("tags") as any)
-                .upsert({ user_id: userId, name: tagName }, { onConflict: "user_id,name" })
-                .select("id")
-                .single();
-
-              if (tagRow) {
-                await (supabase.from("resource_tags") as any).insert({
-                  resource_id: inserted.id,
-                  tag_id: tagRow.id,
-                });
-              }
-            } catch {}
-          }
-        }
-
-        // Link collection if specified
-        if (created.collection) {
-          try {
-            const { data: colRow } = await (supabase.from("collections") as any)
+          let tagId: string | undefined = existingTags?.[0]?.id;
+          if (!tagId) {
+            const { data: tagRow } = await (supabase.from("tags") as any)
+              .upsert({ user_id: userId, name: tagName }, { onConflict: "user_id,name" })
               .select("id")
-              .eq("user_id", userId)
-              .eq("name", created.collection)
-              .maybeSingle();
+              .single();
+            tagId = tagRow?.id;
+          }
 
-            if (colRow) {
-              await (supabase.from("collection_resources") as any).insert({
-                collection_id: colRow.id,
+          if (tagId) {
+            await (supabase.from("resource_tags") as any).upsert(
+              {
                 resource_id: inserted.id,
-              });
-            }
-          } catch {}
+                tag_id: tagId,
+              },
+              { onConflict: "resource_id,tag_id" }
+            );
+          }
+        } catch (tagErr) {
+          console.warn(`[ResourceService] Legacy tag warning for "${tagName}":`, tagErr);
         }
       }
-    } catch (err) {
-      console.warn("Legacy resource creation failed:", err);
+    }
+
+    // Link collection if specified
+    if (created.collection) {
+      try {
+        const { data: colRow } = await (supabase.from("collections") as any)
+          .select("id")
+          .eq("user_id", userId)
+          .ilike("name", created.collection.trim())
+          .maybeSingle();
+
+        if (colRow) {
+          await (supabase.from("collection_resources") as any).upsert(
+            {
+              collection_id: colRow.id,
+              resource_id: inserted.id,
+            },
+            { onConflict: "collection_id,resource_id" }
+          );
+        }
+      } catch (colErr) {
+        console.warn("[ResourceService] Legacy collection warning:", colErr);
+      }
     }
   },
 
@@ -927,71 +1179,81 @@ export const resourceService = {
     const supabase = getBrowserSupabase();
 
     if (supabase && userId) {
+      const updatePayload: any = {
+        updated_at: new Date().toISOString(),
+      };
+      if (updates.title !== undefined) updatePayload.title = updates.title;
+      if (updates.description !== undefined) updatePayload.description = updates.description;
+      if (updates.category !== undefined) updatePayload.category = updates.category;
+      if (updates.status !== undefined) updatePayload.status = updates.status;
+      if (updates.progress !== undefined) updatePayload.progress = updates.progress;
+      if (updates.notes !== undefined) updatePayload.personal_notes = updates.notes;
+      if (updates.pinned !== undefined) updatePayload.is_pinned = updates.pinned;
+      if (updates.favorite !== undefined) updatePayload.is_favorite = updates.favorite;
+      if (updates.length !== undefined) updatePayload.read_time = updates.length;
+      if (updates.url !== undefined) {
+        updatePayload.original_url = updates.url;
+        updatePayload.normalized_url = normalizeUrl(updates.url);
+      }
+      if (updates.status === "Completed") {
+        updatePayload.explored_at = new Date().toISOString();
+      }
+
+      const targetId = remoteId || (isValidUuid(id) ? id : undefined);
+      const norm = updates.url ? normalizeUrl(updates.url) : null;
+      if (!targetId && !norm) {
+        throw new RemotePersistenceError(
+          "Cannot update remote resource without a valid UUID or URL",
+          {
+            category: "validation",
+            retryable: false,
+            code: "MISSING_RESOURCE_IDENTIFIER",
+            operation: "updateResource",
+          }
+        );
+      }
+
+      let query = supabase.from("resources").update(updatePayload).eq("user_id", userId);
+      if (targetId) {
+        query = query.eq("id", targetId);
+      } else if (norm) {
+        query = query.eq("normalized_url", norm);
+      }
+
       try {
-        const updatePayload: any = {
-          updated_at: new Date().toISOString(),
-        };
-        if (updates.title !== undefined) updatePayload.title = updates.title;
-        if (updates.description !== undefined) updatePayload.description = updates.description;
-        if (updates.category !== undefined) updatePayload.category = updates.category;
-        if (updates.status !== undefined) updatePayload.status = updates.status;
-        if (updates.progress !== undefined) updatePayload.progress = updates.progress;
-        if (updates.notes !== undefined) updatePayload.personal_notes = updates.notes;
-        if (updates.pinned !== undefined) updatePayload.is_pinned = updates.pinned;
-        if (updates.favorite !== undefined) updatePayload.is_favorite = updates.favorite;
-        if (updates.length !== undefined) updatePayload.read_time = updates.length;
-        if (updates.url !== undefined) {
-          updatePayload.original_url = updates.url;
-          updatePayload.normalized_url = normalizeUrl(updates.url);
-        }
-        if (updates.status === "Completed") {
-          updatePayload.explored_at = new Date().toISOString();
-        }
-
-        const targetId = remoteId || (isValidUuid(id) ? id : undefined);
-        let query = supabase.from("resources").update(updatePayload).eq("user_id", userId);
-        if (targetId) {
-          query = query.eq("id", targetId);
-        } else if (updates.url) {
-          const norm = normalizeUrl(updates.url);
-          if (norm) query = query.eq("normalized_url", norm);
-        }
-
         const { error } = await query;
         if (error) {
-          console.warn("updateResource query error:", error);
-          throw error;
-        }
-
-        // Log Activity Event for specific mutations
-        if (updates.status === "Completed") {
-          await (supabase.from("activity_events") as any).insert({
-            user_id: userId,
-            resource_id: targetId || null,
-            event_type: "COMPLETED",
-            metadata: { title: updates.title, id: targetId || id },
-          });
-        } else if (updates.pinned !== undefined) {
-          await (supabase.from("activity_events") as any).insert({
-            user_id: userId,
-            resource_id: targetId || null,
-            event_type: updates.pinned ? "PINNED" : "UNPINNED",
-            metadata: { title: updates.title, id: targetId || id },
-          });
-        } else {
-          await (supabase.from("activity_events") as any).insert({
-            user_id: userId,
-            resource_id: targetId || null,
-            event_type: "UPDATED",
-            metadata: { title: updates.title, id: targetId || id },
-          });
+          throw toRemotePersistenceError(error, "updateResource");
         }
       } catch (err) {
-        console.warn("updateResource remote error:", err);
+        throw toRemotePersistenceError(err, "updateResource");
+      }
+
+      // Log Activity Event (non-fatal after resource row update succeeds)
+      try {
+        const eventType =
+          updates.status === "Completed"
+            ? "COMPLETED"
+            : updates.pinned !== undefined
+            ? updates.pinned
+              ? "PINNED"
+              : "UNPINNED"
+            : updates.favorite === true
+            ? "FAVORITED"
+            : "UPDATED";
+
+        await (supabase.from("activity_events") as any).insert({
+          user_id: userId,
+          resource_id: targetId || null,
+          event_type: eventType,
+          metadata: { title: updates.title, id: targetId || id },
+        });
+      } catch (telemetryErr) {
+        console.warn("[ResourceService] updateResource activity telemetry warning:", telemetryErr);
       }
     }
 
-    // Sync to partitioned local cache
+    // Sync to partitioned local cache ONLY after remote succeeds (or in guest/offline mode)
     try {
       const nowIso = new Date().toISOString();
       const list = partitionedStorage.getUserResources(userId);
@@ -1016,24 +1278,38 @@ export const resourceService = {
   ): Promise<void> {
     const supabase = getBrowserSupabase();
     if (supabase && userId) {
-      try {
-        const targetId = remoteId || (isValidUuid(id) ? id : undefined);
-        let query = supabase.from("resources").delete().eq("user_id", userId);
-        if (targetId) {
-          query = query.eq("id", targetId);
-        } else if (url) {
-          const norm = normalizeUrl(url);
-          if (norm) query = query.eq("normalized_url", norm);
-        }
+      const targetId = remoteId || (isValidUuid(id) ? id : undefined);
+      const norm = url ? normalizeUrl(url) : null;
+      if (!targetId && !norm) {
+        throw new RemotePersistenceError(
+          "Cannot delete remote resource without a valid UUID or URL",
+          {
+            category: "validation",
+            retryable: false,
+            code: "MISSING_RESOURCE_IDENTIFIER",
+            operation: "deleteResource",
+          }
+        );
+      }
 
+      let query = supabase.from("resources").delete().eq("user_id", userId);
+      if (targetId) {
+        query = query.eq("id", targetId);
+      } else if (norm) {
+        query = query.eq("normalized_url", norm);
+      }
+
+      try {
         const { error } = await query;
-        if (error) throw error;
+        if (error) {
+          throw toRemotePersistenceError(error, "deleteResource");
+        }
       } catch (err) {
-        console.warn("deleteResource remote error:", err);
+        throw toRemotePersistenceError(err, "deleteResource");
       }
     }
 
-    // Remove from partitioned local cache
+    // Remove from partitioned local cache ONLY after remote succeeds
     try {
       const list = partitionedStorage.getUserResources(userId);
       const filtered = list.filter((item) =>

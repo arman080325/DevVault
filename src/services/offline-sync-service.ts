@@ -3,6 +3,11 @@ import { offlineQueueDB, QueueRecord } from "@/lib/offline/offline-queue-db";
 import { normalizeUrl } from "./resource-service";
 import { resourceCache } from "@/lib/cache/resource-cache";
 import { partitionedStorage, isValidUuid } from "@/lib/storage/partitioned-storage";
+import {
+  classifyDbError,
+  toRemotePersistenceError,
+  unwrapAtomicRpcResource,
+} from "@/lib/supabase/db-errors";
 
 export interface SyncProgressEvent {
   userId: string;
@@ -20,42 +25,15 @@ export type SyncListener = (event: SyncProgressEvent) => void;
  * from transient and permanent data errors.
  */
 export function isAuthSyncError(err: any): boolean {
-  if (!err) return false;
-  const msg = (err.message || "").toLowerCase();
-  const code = String(err.code || "").toUpperCase();
-  return (
-    code === "28000" ||
-    code === "401" ||
-    msg.includes("auth.uid() is null") ||
-    msg.includes("authentication required") ||
-    msg.includes("jwt expired") ||
-    msg.includes("invalid claim")
-  );
+  return classifyDbError(err).category === "auth";
 }
 
 /**
- * Differentiates transient network/timeout errors from permanent schema/validation rejections.
+ * Differentiates transient network/timeout/retryable server errors
+ * from permanent schema/validation/authorization rejections.
  */
 export function isTransientSyncError(err: any): boolean {
-  if (!err) return false;
-  if (isAuthSyncError(err)) return false;
-  const msg = (err.message || "").toLowerCase();
-  const code = String(err.code || "");
-  if (
-    msg.includes("network") ||
-    msg.includes("failed to fetch") ||
-    msg.includes("timeout") ||
-    msg.includes("503") ||
-    msg.includes("502") ||
-    msg.includes("504") ||
-    msg.includes("econnrefused") ||
-    code === "503" ||
-    code === "502" ||
-    code === "504"
-  ) {
-    return true;
-  }
-  return false;
+  return classifyDbError(err).retryable;
 }
 
 class OfflineSyncService {
@@ -333,12 +311,11 @@ class OfflineSyncService {
       );
 
       if (rpcError) {
+        const classified = classifyDbError(rpcError);
+
         // If create_resource_atomic is not yet deployed on remote PostgreSQL (PGRST202),
         // fallback strictly to the legacy multi-step sequence with explicit documentation
-        if (
-          rpcError.code === "PGRST202" ||
-          rpcError.message?.includes("create_resource_atomic")
-        ) {
+        if (classified.category === "rpc_missing") {
           console.warn(
             "[OfflineSyncService] create_resource_atomic RPC not yet deployed remotely. Falling back to legacy multi-step insertion for compatibility."
           );
@@ -346,15 +323,15 @@ class OfflineSyncService {
         }
 
         // Check for 23505 unique constraint conflict
-        if (rpcError.code === "23505") {
+        if (classified.category === "duplicate") {
           return await this._handleUniqueConstraintRecovery(supabase, userId, stableId, norm);
         }
 
-        throw rpcError;
+        throw toRemotePersistenceError(rpcError, "offlineSync:create_resource_atomic");
       }
 
-      if (rpcResult && rpcResult.resource) {
-        const serverResource = rpcResult.resource;
+      const serverResource = unwrapAtomicRpcResource<Record<string, any>>(rpcResult?.resource);
+      if (serverResource && serverResource.id) {
         const resolvedId = serverResource.id;
 
         // Synchronize partitioned local storage for this user
@@ -373,8 +350,8 @@ class OfflineSyncService {
                 isPendingSync: false,
                 createdAt: serverResource.created_at || item.createdAt,
                 updatedAt: serverResource.updated_at || item.updatedAt,
-                tags: Array.isArray(rpcResult.tags) && rpcResult.tags.length > 0 ? rpcResult.tags : item.tags,
-                collection: rpcResult.collection_name || item.collection,
+                tags: Array.isArray(rpcResult?.tags) && rpcResult.tags.length > 0 ? rpcResult.tags : item.tags,
+                collection: rpcResult?.collection_name || item.collection,
               };
             }
             return item;

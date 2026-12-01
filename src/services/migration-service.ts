@@ -2,6 +2,7 @@ import { getBrowserSupabase } from "@/lib/supabase/client";
 import { normalizeUrl } from "./resource-service";
 import { FigmaResource, CollectionItem } from "@/data/figmaResources";
 import { partitionedStorage, isValidUuid } from "@/lib/storage/partitioned-storage";
+import { unwrapAtomicRpcResource } from "@/lib/supabase/db-errors";
 
 export type MigrationRecordStatus = "migrated" | "already_exists" | "failed" | "invalid";
 
@@ -203,7 +204,7 @@ export const migrationService = {
       if (!col.name || !col.name.trim()) continue;
 
       try {
-        await (supabase.from("collections") as any).upsert(
+        const { error: colErr } = await (supabase.from("collections") as any).upsert(
           {
             user_id: userId,
             name: col.name.trim(),
@@ -212,6 +213,9 @@ export const migrationService = {
           },
           { onConflict: "user_id,name" }
         );
+        if (colErr) {
+          result.errors.push(`Collection ${col.name}: ${colErr.message}`);
+        }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         result.errors.push(`Collection ${col.name}: ${msg}`);
@@ -350,11 +354,12 @@ export const migrationService = {
             throw rpcError;
           }
         } else {
+          const unwrappedResource = unwrapAtomicRpcResource<Record<string, any>>(rpcResult?.resource);
           if (rpcResult?.is_duplicate) {
             duplicateOnInsert = true;
-            insertedId = rpcResult.resource?.id;
+            insertedId = unwrappedResource?.id;
           } else {
-            insertedId = rpcResult?.resource?.id || candidateId;
+            insertedId = unwrappedResource?.id || candidateId;
           }
         }
 
