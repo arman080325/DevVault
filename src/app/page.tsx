@@ -19,6 +19,7 @@ import { authService } from "@/services/auth-service";
 import { avatarService } from "@/services/avatar-service";
 import { resourceService } from "@/services/resource-service";
 import { collectionService } from "@/services/collection-service";
+import { executeClearVault } from "@/lib/supabase/vault-purge";
 import { migrationService } from "@/services/migration-service";
 import { offlineSyncService } from "@/services/offline-sync-service";
 import { offlineQueueDB } from "@/lib/offline/offline-queue-db";
@@ -1401,36 +1402,27 @@ function DashboardContent() {
 
   const handleClearData = React.useCallback(async () => {
     const activeUserId = authUser?.id || null;
+    const isOnline = typeof navigator !== "undefined" ? navigator.onLine !== false : true;
 
-    // 1. Delete cloud records FIRST and inspect PostgREST { error } responses (DB-03)
-    if (authUser) {
-      const supabase = getBrowserSupabase();
-      if (supabase) {
-        const results = await Promise.all([
-          (supabase.from("resources") as any).delete().eq("user_id", authUser.id),
-          (supabase.from("collections") as any).delete().eq("user_id", authUser.id),
-          (supabase.from("saved_searches") as any).delete().eq("user_id", authUser.id),
-        ]);
-        const failedRes = results.find((r: any) => r?.error);
-        if (failedRes?.error) {
-          throw failedRes.error;
+    await executeClearVault({
+      userId: activeUserId,
+      supabase: activeUserId ? getBrowserSupabase() : null,
+      isOnline,
+      onClearLocal: async () => {
+        setResources([]);
+        setCollections([]);
+        partitionedStorage.clearUserData(activeUserId);
+
+        try {
+          await offlineQueueDB.clearAllForUser(activeUserId);
+        } catch (err) {
+          console.warn("[ClearData] Error clearing offline queue:", err);
         }
-      }
-    }
 
-    // 2. Reset local state, partitioned storage, offline queue, and query cache
-    setResources([]);
-    setCollections([]);
-    partitionedStorage.clearUserData(activeUserId);
-
-    try {
-      await offlineQueueDB.clearAllForUser(activeUserId);
-    } catch (err) {
-      console.warn("[ClearData] Error clearing offline queue:", err);
-    }
-
-    resourceService.invalidateCache(activeUserId || undefined);
-    triggerSearchRefresh();
+        resourceService.invalidateCache(activeUserId || undefined);
+        triggerSearchRefresh();
+      },
+    });
   }, [authUser, triggerSearchRefresh]);
 
   const exploreCount = resources.filter((r) => r.status !== "Completed").length;

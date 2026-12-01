@@ -1,7 +1,10 @@
 import { getBrowserSupabase } from "@/lib/supabase/client";
 import { FigmaResource } from "@/data/figmaResources";
 import { mapRowToFigmaResource } from "./resource-service";
-import { toRemotePersistenceError } from "@/lib/supabase/db-errors";
+import {
+  resolveOrCreateCanonicalTagId,
+  toRemotePersistenceError,
+} from "@/lib/supabase/db-errors";
 
 export const tagService = {
   // Get all unique tags for user
@@ -24,35 +27,12 @@ export const tagService = {
     }
   },
 
-  // Create or reuse tag (case-insensitive canonical reuse to reduce DB-05 race/duplicates)
+  // Create or reuse tag (case-insensitive canonical reuse + 23505 race recovery for DB-05)
   async createTag(userId: string, name: string): Promise<string | null> {
     const supabase = getBrowserSupabase();
     if (!supabase || !userId || !name.trim()) return null;
 
-    const cleanName = name.trim();
-    const { data: existingList, error: lookupError } = await (supabase.from("tags") as any)
-      .select("id")
-      .eq("user_id", userId)
-      .ilike("name", cleanName)
-      .order("created_at", { ascending: true })
-      .limit(1);
-
-    if (lookupError) {
-      throw toRemotePersistenceError(lookupError, "createTag:lookup");
-    }
-    if (Array.isArray(existingList) && existingList[0]?.id) {
-      return existingList[0].id;
-    }
-
-    const { data, error } = await (supabase.from("tags") as any)
-      .upsert({ user_id: userId, name: cleanName }, { onConflict: "user_id,name" })
-      .select("id")
-      .single();
-
-    if (error) {
-      throw toRemotePersistenceError(error, "createTag:upsert");
-    }
-    return data ? data.id : null;
+    return resolveOrCreateCanonicalTagId(supabase, userId, name);
   },
 
   // Assign tags to a resource

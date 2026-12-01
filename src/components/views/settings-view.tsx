@@ -122,6 +122,8 @@ export function SettingsView({
 
   // Data / Confirmation State
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [isClearingVault, setIsClearingVault] = useState(false);
+  const [clearVaultError, setClearVaultError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Avatar Handlers
@@ -1327,13 +1329,27 @@ export function SettingsView({
               <div className="danger-row">
                 <div>
                   <b>Delete all vault data</b>
-                  <small>Permanently purge every resource, notes record, and custom collection from browser storage.</small>
+                  <small>Permanently purge every resource, collection, saved search, activity event, and local cache record.</small>
+                  {clearVaultError && (
+                    <div
+                      role="alert"
+                      style={{
+                        marginTop: 8,
+                        fontSize: 12,
+                        color: "var(--danger, #e11d48)",
+                        fontWeight: 500,
+                      }}
+                    >
+                      {clearVaultError}
+                    </div>
+                  )}
                 </div>
                 {confirmingDelete ? (
                   <div className="confirm-actions">
                     <button
                       type="button"
                       className="outline-button"
+                      disabled={isClearingVault}
                       onClick={() => setConfirmingDelete(false)}
                     >
                       Keep vault
@@ -1341,26 +1357,35 @@ export function SettingsView({
                     <button
                       type="button"
                       className="btn-danger-confirm"
+                      disabled={isClearingVault}
                       onClick={async () => {
-                        setConfirmingDelete(false);
+                        setIsClearingVault(true);
+                        setClearVaultError(null);
                         try {
                           await onClearData?.();
+                          setConfirmingDelete(false);
                           onToast?.("Vault permanently cleared");
                         } catch (err) {
                           const msg = err instanceof Error ? err.message : "Failed to clear cloud vault data";
+                          setClearVaultError(msg);
                           onToast?.(msg);
+                        } finally {
+                          setIsClearingVault(false);
                         }
                       }}
                     >
                       <Icon name="trash" size={14} />
-                      Confirm delete
+                      {isClearingVault ? "Deleting..." : "Confirm delete"}
                     </button>
                   </div>
                 ) : (
                   <button
                     type="button"
                     className="btn-danger-outline"
-                    onClick={() => setConfirmingDelete(true)}
+                    onClick={() => {
+                      setClearVaultError(null);
+                      setConfirmingDelete(true);
+                    }}
                   >
                     Delete vault
                   </button>

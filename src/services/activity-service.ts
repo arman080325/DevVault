@@ -23,7 +23,16 @@ export const activityService = {
   // Log an activity event
   async logEvent(
     userId: string,
-    eventType: "CAPTURED" | "UPDATED" | "PINNED" | "UNPINNED" | "COMPLETED" | "COLLECTION_CREATED" | "COLLECTION_ADDED",
+    eventType:
+      | "CAPTURED"
+      | "EXPLORED"
+      | "COMPLETED"
+      | "FAVORITED"
+      | "PINNED"
+      | "UNPINNED"
+      | "UPDATED"
+      | "COLLECTION_CREATED"
+      | "COLLECTION_ADDED",
     resourceId?: string | null,
     metadata?: Record<string, any>
   ): Promise<void> {
@@ -68,8 +77,11 @@ export const activityService = {
       return data.map((item: any) => {
         let label = "Updated";
         if (item.event_type === "CAPTURED") label = "Captured";
+        else if (item.event_type === "EXPLORED") label = "Explored";
         else if (item.event_type === "COMPLETED") label = "Completed";
+        else if (item.event_type === "FAVORITED") label = "Favorited";
         else if (item.event_type === "PINNED") label = "Pinned";
+        else if (item.event_type === "UNPINNED") label = "Unpinned";
         else if (item.event_type === "COLLECTION_CREATED") label = "Created collection";
         else if (item.event_type === "COLLECTION_ADDED") label = "Added to collection";
 

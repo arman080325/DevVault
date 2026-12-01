@@ -291,3 +291,60 @@ export function unwrapAtomicRpcResource<T extends Record<string, any>>(
   return candidate as T;
 }
 
+/**
+ * Resolves or inserts a canonical tag ID case-insensitively (`uq_tags_user_lower_name`).
+ * If a concurrent insert wins between lookup and insert (`23505`), recovers by
+ * re-querying the canonical tag row cleanly rather than failing or duplicating.
+ */
+export async function resolveOrCreateCanonicalTagId(
+  supabase: any,
+  userId: string,
+  rawName: string
+): Promise<string | null> {
+  const cleanName = rawName.trim();
+  if (!supabase || !userId || !cleanName) return null;
+
+  const lookupCanonical = async () => {
+    const { data, error } = await supabase
+      .from("tags")
+      .select("id")
+      .eq("user_id", userId)
+      .ilike("name", cleanName)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(1);
+    return { id: (Array.isArray(data) && data[0]?.id) || null, error };
+  };
+
+  const initial = await lookupCanonical();
+  if (initial.error) {
+    throw toRemotePersistenceError(initial.error, "createTag:lookup");
+  }
+  if (initial.id) {
+    return initial.id;
+  }
+
+  const { data: inserted, error: insertError } = await supabase
+    .from("tags")
+    .insert({ user_id: userId, name: cleanName })
+    .select("id")
+    .single();
+
+  if (!insertError) {
+    return inserted?.id || null;
+  }
+
+  const classified = classifyDbError(insertError);
+  if (classified.category === "duplicate") {
+    const recovered = await lookupCanonical();
+    if (recovered.error) {
+      throw toRemotePersistenceError(recovered.error, "createTag:recovery");
+    }
+    if (recovered.id) {
+      return recovered.id;
+    }
+  }
+
+  throw toRemotePersistenceError(insertError, "createTag:insert");
+}
+

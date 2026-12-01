@@ -20,9 +20,43 @@ import { partitionedStorage, isValidUuid } from "@/lib/storage/partitioned-stora
 import {
   classifyDbError,
   RemotePersistenceError,
+  resolveOrCreateCanonicalTagId,
   toRemotePersistenceError,
   unwrapAtomicRpcResource,
 } from "@/lib/supabase/db-errors";
+
+export type ResourceActivityEventType =
+  | "COMPLETED"
+  | "EXPLORED"
+  | "FAVORITED"
+  | "PINNED"
+  | "UNPINNED"
+  | "UPDATED";
+
+/**
+ * Derives canonical DB-checked activity_events types for resource updates.
+ * Supports EXPLORED (`status === "Exploring"`), COMPLETED (`status === "Completed"`),
+ * FAVORITED (`favorite === true`), PINNED/UNPINNED, and falls back to UPDATED.
+ */
+export function deriveUpdateActivityEventTypes(
+  updates: Partial<FigmaResource>
+): ResourceActivityEventType[] {
+  const events: ResourceActivityEventType[] = [];
+
+  if (updates.status === "Completed") {
+    events.push("COMPLETED");
+  } else if (updates.status === "Exploring") {
+    events.push("EXPLORED");
+  }
+
+  if (updates.favorite === true) {
+    events.push("FAVORITED");
+  } else if (updates.pinned !== undefined) {
+    events.push(updates.pinned ? "PINNED" : "UNPINNED");
+  }
+
+  return events.length > 0 ? events : ["UPDATED"];
+}
 
 export interface SearchResourceCriteria {
   query?: string;
@@ -1108,36 +1142,25 @@ export const resourceService = {
       console.warn("[ResourceService] Activity telemetry warning:", telemetryErr);
     }
 
-    // Insert tags (DB-05: case-insensitive lookup first)
+    // Insert tags (DB-05: case-insensitive canonical reuse + 23505 race recovery)
     if (created.tags && created.tags.length > 0) {
       for (const rawTag of created.tags) {
         const tagName = (rawTag || "").trim();
         if (!tagName) continue;
         try {
-          const { data: existingTags } = await (supabase.from("tags") as any)
-            .select("id")
-            .eq("user_id", userId)
-            .ilike("name", tagName)
-            .order("created_at", { ascending: true })
-            .limit(1);
-
-          let tagId: string | undefined = existingTags?.[0]?.id;
-          if (!tagId) {
-            const { data: tagRow } = await (supabase.from("tags") as any)
-              .upsert({ user_id: userId, name: tagName }, { onConflict: "user_id,name" })
-              .select("id")
-              .single();
-            tagId = tagRow?.id;
-          }
+          const tagId = await resolveOrCreateCanonicalTagId(supabase, userId, tagName);
 
           if (tagId) {
-            await (supabase.from("resource_tags") as any).upsert(
+            const { error: linkErr } = await (supabase.from("resource_tags") as any).upsert(
               {
                 resource_id: inserted.id,
                 tag_id: tagId,
               },
               { onConflict: "resource_id,tag_id" }
             );
+            if (linkErr) {
+              console.warn(`[ResourceService] Legacy tag link warning for "${tagName}":`, linkErr);
+            }
           }
         } catch (tagErr) {
           console.warn(`[ResourceService] Legacy tag warning for "${tagName}":`, tagErr);
@@ -1195,7 +1218,7 @@ export const resourceService = {
         updatePayload.original_url = updates.url;
         updatePayload.normalized_url = normalizeUrl(updates.url);
       }
-      if (updates.status === "Completed") {
+      if (updates.status === "Completed" || updates.status === "Exploring") {
         updatePayload.explored_at = new Date().toISOString();
       }
 
@@ -1229,25 +1252,22 @@ export const resourceService = {
         throw toRemotePersistenceError(err, "updateResource");
       }
 
-      // Log Activity Event (non-fatal after resource row update succeeds)
+      // Log Activity Event(s) cleanly (non-fatal after resource row update succeeds)
       try {
-        const eventType =
-          updates.status === "Completed"
-            ? "COMPLETED"
-            : updates.pinned !== undefined
-            ? updates.pinned
-              ? "PINNED"
-              : "UNPINNED"
-            : updates.favorite === true
-            ? "FAVORITED"
-            : "UPDATED";
-
-        await (supabase.from("activity_events") as any).insert({
+        const eventTypes = deriveUpdateActivityEventTypes(updates);
+        const rows = eventTypes.map((eventType) => ({
           user_id: userId,
           resource_id: targetId || null,
           event_type: eventType,
           metadata: { title: updates.title, id: targetId || id },
-        });
+        }));
+
+        const { error: telemetryError } = await (supabase.from("activity_events") as any).insert(
+          rows.length === 1 ? rows[0] : rows
+        );
+        if (telemetryError) {
+          console.warn("[ResourceService] updateResource activity telemetry warning:", telemetryError);
+        }
       } catch (telemetryErr) {
         console.warn("[ResourceService] updateResource activity telemetry warning:", telemetryErr);
       }
