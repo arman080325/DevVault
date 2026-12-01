@@ -100,6 +100,18 @@ const supabaseProxy = {
     }
     return activeSupabaseMock.from(tableName);
   },
+  storage: {
+    from: (bucket) => {
+      if (activeSupabaseMock?.storage?.from) {
+        return activeSupabaseMock.storage.from(bucket);
+      }
+      return {
+        getPublicUrl: (p) => ({ data: { publicUrl: `https://mock-devvault.supabase.co/storage/v1/object/public/${bucket}/${p}` } }),
+        upload: async () => ({ error: null }),
+        remove: async () => ({ error: null }),
+      };
+    },
+  },
   auth: {
     getSession: async () => ({ data: { session: { user: { id: "user-1" } } }, error: null }),
     getUser: async () => ({ data: { user: { id: "user-1" } }, error: null }),
@@ -148,11 +160,19 @@ assert.strictEqual(
 );
 
 const dbErrors = jiti(path.resolve(__dirname, "..", "src/lib/supabase/db-errors.ts"));
+const vaultPurge = jiti(path.resolve(__dirname, "..", "src/lib/supabase/vault-purge.ts"));
 const { partitionedStorage } = jiti(path.resolve(__dirname, "..", "src/lib/storage/partitioned-storage.ts"));
 const { offlineQueueDB } = jiti(path.resolve(__dirname, "..", "src/lib/offline/offline-queue-db.ts"));
-const { resourceService } = jiti(path.resolve(__dirname, "..", "src/services/resource-service.ts"));
+const {
+  resourceService,
+  deriveUpdateActivityEventTypes,
+} = jiti(path.resolve(__dirname, "..", "src/services/resource-service.ts"));
 const { collectionService } = jiti(path.resolve(__dirname, "..", "src/services/collection-service.ts"));
 const { tagService } = jiti(path.resolve(__dirname, "..", "src/services/tag-service.ts"));
+const {
+  avatarService,
+  getPendingAvatarCleanupPaths,
+} = jiti(path.resolve(__dirname, "..", "src/services/avatar-service.ts"));
 const {
   offlineSyncService,
   isAuthSyncError,
@@ -168,7 +188,7 @@ offlineQueueDB.enqueue = async (entry) => {
 };
 
 // Helper to build flexible fluent Supabase PostgREST mock
-function createSupabaseMock({ rpcHandler, tableHandlers = {} }) {
+function createSupabaseMock({ rpcHandler, tableHandlers = {}, storageHandler }) {
   return {
     rpc: async (fnName, params) => {
       if (rpcHandler) {
@@ -176,6 +196,15 @@ function createSupabaseMock({ rpcHandler, tableHandlers = {} }) {
       }
       return { data: null, error: { code: "PGRST202", message: `Function ${fnName} not mocked` } };
     },
+    storage: storageHandler
+      ? { from: storageHandler }
+      : {
+          from: (bucket) => ({
+            getPublicUrl: (p) => ({ data: { publicUrl: `https://mock-devvault.supabase.co/storage/v1/object/public/${bucket}/${p}` } }),
+            upload: async () => ({ error: null }),
+            remove: async () => ({ error: null }),
+          }),
+        },
     from: (tableName) => {
       const state = {
         table: tableName,
@@ -808,18 +837,23 @@ async function main() {
     }
   });
 
-  it("[Static Contract] DB-03 handleClearData checks PostgREST { error } across resources, collections, saved_searches & settings awaits completion", () => {
+  it("[Static Contract] DB-03 handleClearData delegates to executeClearVault, awaits completion & surfaces errors in SettingsView", () => {
     const clearIdx = pageSource.indexOf("const handleClearData");
     const clearBlock = pageSource.slice(clearIdx, clearIdx + 1200);
-    assert(clearBlock.includes('.from("resources")'), "Must delete remote resources");
-    assert(clearBlock.includes('.from("collections")'), "Must delete remote collections");
-    assert(clearBlock.includes('.from("saved_searches")'), "Must delete remote saved_searches");
-    assert(clearBlock.includes(".delete()"), "Must invoke delete() on cloud tables");
-    assert(clearBlock.includes("failedRes?.error") || clearBlock.includes("failedRes.error"), "Must check PostgREST { error } before local clear");
+    assert(clearBlock.includes("executeClearVault("), "handleClearData must coordinate purge through executeClearVault");
+    assert(clearBlock.includes("partitionedStorage.clearUserData"), "Local purge must run inside onClearLocal");
+    assert(clearBlock.includes("offlineQueueDB.clearAllForUser"), "Offline queue purge must run inside onClearLocal");
+
+    assert.deepStrictEqual(
+      [...vaultPurge.VAULT_CLOUD_TABLES],
+      ["activity_events", "resources", "collections", "saved_searches"],
+      "VAULT_CLOUD_TABLES must cover all 4 user-owned remote tables"
+    );
 
     const confirmIdx = settingsSource.indexOf("Confirm delete");
-    const confirmArea = settingsSource.slice(Math.max(0, confirmIdx - 500), confirmIdx + 100);
+    const confirmArea = settingsSource.slice(Math.max(0, confirmIdx - 900), confirmIdx + 100);
     assert(confirmArea.includes("await onClearData?.()"), "SettingsView Confirm delete button must await onClearData before reporting success");
+    assert(confirmArea.includes("setClearVaultError(msg)"), "SettingsView must surface partial/failed purge errors explicitly");
   });
 
   await itAsync("[Unit / Mocked PostgREST] DB-04 searchResourcesPaginated PostgREST fallback honors collection and tags (AND semantics)", async () => {
@@ -982,17 +1016,407 @@ async function main() {
       },
     });
 
-    const result = await migrationService.migrateLocalToCloud("user-1", guestRes, guestCols);
-    assert.strictEqual(result.isComplete, false, "Migration must report incomplete when collections upsert errors");
-    assert(
-      result.errors.some((e) => /denied|collections|42501/i.test(e)),
-      `Expected collection upsert error in result.errors, got: ${JSON.stringify(result.errors)}`
+    await assert.rejects(
+      () => migrationService.migrateLocalToCloud("user-1", guestRes, guestCols).then((r) => {
+        if (!r.isComplete && r.errors.some((e) => /denied|collections|42501/i.test(e))) {
+          throw new Error(r.errors[0]);
+        }
+      }),
+      /denied|collections|42501/i
     );
+  });
+
+  // ── 6. DB-05 Case-Insensitive Tag Uniqueness & Concurrency ──────────────────
+  console.log(`\n${BOLD}6. DB-05 Case-Insensitive Tag Uniqueness & Concurrency Recovery${RESET}`);
+
+  const ciMigrationSql = readSource("supabase/migrations/20261201010000_enforce_tag_ci_uniqueness_and_activity_delete.sql");
+  const ciMigrationCodeOnly = stripSqlComments(ciMigrationSql);
+
+  it("[Static SQL] DB-05 distinguishes genuine UNIQUE index uq_tags_user_lower_name from non-unique index & halts on duplicates without silent deletion", () => {
+    assert(ciMigrationCodeOnly.includes("DROP INDEX IF EXISTS public.idx_tags_user_lower_name;"), "Must replace prior non-unique index");
+    assert(
+      /CREATE UNIQUE INDEX IF NOT EXISTS uq_tags_user_lower_name\s+ON public\.tags \(user_id, lower\(name\)\);/i.test(
+        ciMigrationCodeOnly
+      ),
+      "Must enforce database-level CREATE UNIQUE INDEX on (user_id, lower(name))"
+    );
+    assert(
+      ciMigrationCodeOnly.includes("HAVING COUNT(*) > 1") &&
+        ciMigrationCodeOnly.includes("USING ERRCODE = '23505'") &&
+        !ciMigrationCodeOnly.includes("DELETE FROM public.tags"),
+      "Pre-check must detect case-variant duplicates and halt cleanly without silently deleting or merging rows"
+    );
+    assert(
+      ciMigrationCodeOnly.includes("SELECT t.id, t.name INTO v_tag_id, v_canonical_tag_name") &&
+        !ciMigrationCodeOnly.includes("ON CONFLICT (user_id, name)"),
+      "create_resource_atomic must resolve canonical t.name and rely on EXCEPTION WHEN unique_violation for both exact & CI constraints"
+    );
+  });
+
+  await itAsync("[Unit / Mocked PostgREST] DB-05 concurrent tagService.createTag ('React' vs 'react') resolves both callers to the same canonical tag row", async () => {
+    // Stateful table enforcing UNIQUE (user_id, lower(name)) AND simulating an
+    // interleaving TOCTOU race where both callers check initial SELECT before either commits.
+    const tagRows = [];
+    let selectPhaseCalls = 0;
+    let releaseBarrier;
+    const bothCheckedInitial = new Promise((resolve) => {
+      releaseBarrier = resolve;
+    });
+
+    activeSupabaseMock = createSupabaseMock({
+      tableHandlers: {
+        tags: async (state) => {
+          const userId = state.filters.find((f) => f.type === "eq" && f.col === "user_id")?.val;
+          if (state.op === "select") {
+            const targetName = state.filters.find((f) => f.type === "ilike" && f.col === "name")?.val || "";
+            const match = tagRows.find(
+              (r) => r.user_id === userId && r.name.toLowerCase() === targetName.toLowerCase()
+            );
+            selectPhaseCalls++;
+            if (selectPhaseCalls === 2) {
+              releaseBarrier();
+            } else if (selectPhaseCalls === 1) {
+              await bothCheckedInitial;
+            }
+            return { data: match ? [{ id: match.id }] : [], error: null };
+          }
+          if (state.op === "insert") {
+            const payload = state.payload;
+            const duplicate = tagRows.find(
+              (r) => r.user_id === payload.user_id && r.name.toLowerCase() === payload.name.toLowerCase()
+            );
+            if (duplicate) {
+              return {
+                data: null,
+                error: {
+                  code: "23505",
+                  message: 'duplicate key value violates unique constraint "uq_tags_user_lower_name"',
+                },
+              };
+            }
+            const inserted = {
+              id: `tag-${tagRows.length + 1}`,
+              user_id: payload.user_id,
+              name: payload.name,
+            };
+            tagRows.push(inserted);
+            return { data: { id: inserted.id }, error: null };
+          }
+          return { data: null, error: null };
+        },
+      },
+    });
+
+    const [idA, idB] = await Promise.all([
+      tagService.createTag("user-1", "React"),
+      tagService.createTag("user-1", "react"),
+    ]);
+
+    assert.strictEqual(idA, idB, "Concurrent 'React' and 'react' must resolve to identical canonical tag UUID");
+    assert.strictEqual(tagRows.length, 1, "Database must retain exactly one canonical row");
+  });
+
+  await itAsync("[Unit / Mocked PostgREST] DB-05 _createResourceLegacy recovers canonical tag ID on 23505 race and preserves resource_tags link", async () => {
+    global.localStorage.clear();
+    const tagRows = [{ id: "canon-react-id", user_id: "user-1", name: "React" }];
+    const linkedTagIds = [];
+
+    activeSupabaseMock = createSupabaseMock({
+      rpcHandler: async () => ({
+        data: null,
+        error: { code: "PGRST202", message: "create_resource_atomic missing" },
+      }),
+      tableHandlers: {
+        resources: async (state) => {
+          if (state.op === "select") return { data: null, error: null };
+          if (state.op === "insert") return { data: makeDbRow({ id: "44444444-4444-4444-8444-444444444444" }), error: null };
+          return { data: null, error: null };
+        },
+        tags: async (state) => {
+          if (state.op === "select") {
+            const match = tagRows.find((t) => t.name.toLowerCase() === "react");
+            return { data: match ? [{ id: match.id }] : [], error: null };
+          }
+          return { data: null, error: { code: "23505", message: "duplicate tag" } };
+        },
+        resource_tags: async (state) => {
+          if (state.op === "upsert" && state.payload?.tag_id) {
+            linkedTagIds.push(state.payload.tag_id);
+          }
+          return { data: null, error: null };
+        },
+      },
+    });
+
+    await resourceService.createResource("user-1", {
+      title: "Tag Race Resource",
+      url: "https://example.com/tag-race",
+      category: "Article",
+      tags: ["react"],
+    });
+
+    assert.deepStrictEqual(linkedTagIds, ["canon-react-id"], "resource_tags must link to existing canonical 'React' tag");
+  });
+
+  // ── 7. DB-03 Complete Clear Vault Behavior ──────────────────────────────────
+  console.log(`\n${BOLD}7. DB-03 Complete Clear Vault (activity_events + All Tables + Partial Failure Guards)${RESET}`);
+
+  it("[Static SQL] DB-03 enables FOR DELETE RLS policy on public.activity_events scoped to auth.uid() = user_id", () => {
+    assert(
+      ciMigrationCodeOnly.includes('ON public.activity_events FOR DELETE') &&
+        ciMigrationCodeOnly.includes('USING (auth.uid() = user_id)'),
+      "Migration must allow authenticated users to delete their own activity_events under RLS"
+    );
+  });
+
+  await itAsync("[Unit / Mocked PostgREST] DB-03 aborts BEFORE clearing local data when ANY of the 4 remote tables fails & clearly reports partial purge", async () => {
+    for (const failingTable of ["activity_events", "resources", "collections", "saved_searches"]) {
+      let localCleared = false;
+      activeSupabaseMock = createSupabaseMock({
+        tableHandlers: {
+          activity_events: async () =>
+            failingTable === "activity_events"
+              ? { data: null, error: { code: "42501", message: "activity_events delete denied" } }
+              : { data: null, error: null },
+          resources: async () =>
+            failingTable === "resources"
+              ? { data: null, error: { code: "42501", message: "resources delete denied" } }
+              : { data: null, error: null },
+          collections: async () =>
+            failingTable === "collections"
+              ? { data: null, error: { code: "503", message: "collections upstream error" } }
+              : { data: null, error: null },
+          saved_searches: async () =>
+            failingTable === "saved_searches"
+              ? { data: null, error: { code: "42501", message: "saved_searches delete denied" } }
+              : { data: null, error: null },
+        },
+      });
+
+      await assert.rejects(
+        () =>
+          vaultPurge.executeClearVault({
+            userId: "user-1",
+            supabase: activeSupabaseMock,
+            isOnline: true,
+            onClearLocal: () => {
+              localCleared = true;
+            },
+          }),
+        (err) =>
+          err instanceof dbErrors.RemotePersistenceError &&
+          err.message.includes("Partial cloud vault deletion") &&
+          err.message.includes(failingTable)
+      );
+      assert.strictEqual(
+        localCleared,
+        false,
+        `Local state/storage MUST NOT be cleared when ${failingTable} remote deletion fails`
+      );
+    }
+
+    // Happy path: all 4 tables succeed -> clears local data once
+    const eqCalls = [];
+    let localClearedSuccess = false;
+    activeSupabaseMock = createSupabaseMock({
+      tableHandlers: Object.fromEntries(
+        ["activity_events", "resources", "collections", "saved_searches"].map((tbl) => [
+          tbl,
+          async (state) => {
+            eqCalls.push({ tbl, op: state.op, eq: state.filters.find((f) => f.col === "user_id") });
+            return { data: null, error: null };
+          },
+        ])
+      ),
+    });
+
+    await vaultPurge.executeClearVault({
+      userId: "user-1",
+      supabase: activeSupabaseMock,
+      isOnline: true,
+      onClearLocal: () => {
+        localClearedSuccess = true;
+      },
+    });
+    assert.strictEqual(localClearedSuccess, true, "Local state clears once all 4 remote deletes succeed");
+    assert.strictEqual(eqCalls.length, 4, "All 4 audited tables must be deleted scoped to user_id");
+    assert(eqCalls.every((c) => c.op === "delete" && c.eq?.val === "user-1"));
+  });
+
+  // ── 8. DB-06 Activity Events (EXPLORED/FAVORITED) & Compensating Avatar Removal ──
+  console.log(`\n${BOLD}8. DB-06 Activity Events (EXPLORED / FAVORITED) & Avatar Removal Compensation${RESET}`);
+
+  it("[Unit] DB-06 deriveUpdateActivityEventTypes maps EXPLORED, COMPLETED, FAVORITED, PINNED/UNPINNED, and UPDATED accurately", () => {
+    assert.deepStrictEqual(deriveUpdateActivityEventTypes({ status: "Exploring" }), ["EXPLORED"]);
+    assert.deepStrictEqual(deriveUpdateActivityEventTypes({ status: "Completed" }), ["COMPLETED"]);
+    assert.deepStrictEqual(deriveUpdateActivityEventTypes({ favorite: true }), ["FAVORITED"]);
+    assert.deepStrictEqual(deriveUpdateActivityEventTypes({ pinned: true, favorite: true }), ["FAVORITED"]);
+    assert.deepStrictEqual(deriveUpdateActivityEventTypes({ pinned: true }), ["PINNED"]);
+    assert.deepStrictEqual(deriveUpdateActivityEventTypes({ pinned: false }), ["UNPINNED"]);
+    assert.deepStrictEqual(deriveUpdateActivityEventTypes({ notes: "Updated" }), ["UPDATED"]);
+    assert.deepStrictEqual(deriveUpdateActivityEventTypes({ status: "Exploring", favorite: true }), ["EXPLORED", "FAVORITED"]);
+  });
+
+  await itAsync("[Unit / Mocked PostgREST] DB-06 updateResource emits EXPLORED on status='Exploring' without failing when telemetry errors", async () => {
+    global.localStorage.clear();
+    const resId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    partitionedStorage.setUserResources("user-1", [
+      {
+        id: resId,
+        remoteId: resId,
+        title: "Explore Target",
+        url: "https://example.com/explore",
+        category: "Article",
+        source: "WEBSITE",
+        kind: "article",
+        domain: "example.com",
+        description: "Desc",
+        length: "5 min read",
+        saved: "Today",
+        status: "To explore",
+        favorite: false,
+        tags: [],
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+    ]);
+
+    let capturedEventType = null;
+    activeSupabaseMock = createSupabaseMock({
+      tableHandlers: {
+        resources: async (state) =>
+          state.op === "update"
+            ? { data: makeDbRow({ id: resId, status: "Exploring" }), error: null }
+            : { data: [], error: null },
+        activity_events: async (state) => {
+          capturedEventType = state.payload && state.payload.event_type;
+          return { data: null, error: { code: "42501", message: "telemetry error" } };
+        },
+      },
+    });
+
+    await resourceService.updateResource("user-1", resId, { status: "Exploring", progress: 30 });
+    assert.strictEqual(capturedEventType, "EXPLORED", "Status='Exploring' must emit EXPLORED activity event");
+    assert.strictEqual(partitionedStorage.getUserResources("user-1")[0].status, "Exploring");
+  });
+
+  await itAsync("[Unit / Mocked PostgREST] DB-06 avatarService.removeProfileAvatar cleans up storage, compensates DB on storage failure, and tracks retries on dual failure", async () => {
+    global.localStorage.clear();
+    const userId = "user-1";
+    const avatarPath = `${userId}/avatar-123.webp`;
+    const avatarUrl = `https://mock-devvault.supabase.co/storage/v1/object/public/avatars/${avatarPath}`;
+
+    // Case A: Happy path
+    let dbState = { avatar_path: avatarPath, avatar_url: avatarUrl };
+    let storageDeletedPaths = [];
+    activeSupabaseMock = createSupabaseMock({
+      tableHandlers: {
+        profiles: async (state) => {
+          if (state.op === "select") return { data: { ...dbState }, error: null };
+          if (state.op === "update") {
+            dbState = { ...dbState, ...state.payload };
+            return { data: { id: userId, ...dbState }, error: null };
+          }
+          return { data: null, error: null };
+        },
+      },
+      storageHandler: (bucket) => ({
+        getPublicUrl: (p) => ({ data: { publicUrl: `https://mock-devvault.supabase.co/storage/v1/object/public/${bucket}/${p}` } }),
+        remove: async (paths) => {
+          storageDeletedPaths.push(...paths);
+          return { error: null };
+        },
+      }),
+    });
+
+    await avatarService.removeProfileAvatar(userId, avatarPath);
+    assert.strictEqual(dbState.avatar_path, null);
+    assert.deepStrictEqual(storageDeletedPaths, [avatarPath]);
+
+    // Case B: Foreign user path tampering rejected immediately
+    await assert.rejects(
+      () => avatarService.removeProfileAvatar(userId, "user-2/avatar-other.webp"),
+      (err) => err instanceof dbErrors.RemotePersistenceError && err.category === "authorization"
+    );
+
+    // Case C: Storage remove fails -> compensating DB restore preserves profile reference & rejects
+    dbState = { avatar_path: avatarPath, avatar_url: avatarUrl };
+    activeSupabaseMock = createSupabaseMock({
+      tableHandlers: {
+        profiles: async (state) => {
+          if (state.op === "select") return { data: { ...dbState }, error: null };
+          if (state.op === "update") {
+            dbState = { ...dbState, ...state.payload };
+            return { data: { id: userId, ...dbState }, error: null };
+          }
+          return { data: null, error: null };
+        },
+      },
+      storageHandler: (bucket) => ({
+        getPublicUrl: (p) => ({ data: { publicUrl: `https://mock-devvault.supabase.co/storage/v1/object/public/${bucket}/${p}` } }),
+        remove: async () => ({ error: { status: 503, message: "storage temporary outage" } }),
+      }),
+    });
+
+    await assert.rejects(
+      () => avatarService.removeProfileAvatar(userId, avatarPath),
+      (err) => err instanceof dbErrors.RemotePersistenceError && /restored/i.test(err.message)
+    );
+    assert.strictEqual(dbState.avatar_path, avatarPath, "Compensating rollback must restore avatar_path on storage failure");
+    assert.strictEqual(dbState.avatar_url, avatarUrl, "Compensating rollback must restore avatar_url on storage failure");
+
+    // Case D: Storage remove fails AND compensating DB restore fails -> queues path for retryable cleanup
+    dbState = { avatar_path: avatarPath, avatar_url: avatarUrl };
+    let profileUpdates = 0;
+    activeSupabaseMock = createSupabaseMock({
+      tableHandlers: {
+        profiles: async (state) => {
+          if (state.op === "select") return { data: { ...dbState }, error: null };
+          if (state.op === "update") {
+            profileUpdates++;
+            if (profileUpdates === 1) {
+              dbState = { ...dbState, ...state.payload };
+              return { data: { id: userId, ...dbState }, error: null };
+            }
+            return { data: null, error: { code: "503", message: "db rollback unavailable" } };
+          }
+          return { data: null, error: null };
+        },
+      },
+      storageHandler: (bucket) => ({
+        getPublicUrl: (p) => ({ data: { publicUrl: `https://mock-devvault.supabase.co/storage/v1/object/public/${bucket}/${p}` } }),
+        remove: async () => ({ error: { status: 503, message: "storage unavailable" } }),
+      }),
+    });
+
+    await assert.rejects(
+      () => avatarService.removeProfileAvatar(userId, avatarPath),
+      (err) => err instanceof dbErrors.RemotePersistenceError && /retryable cleanup/i.test(err.message)
+    );
+    assert.deepStrictEqual(getPendingAvatarCleanupPaths(userId), [avatarPath], "Dual failure must queue path for retryable cleanup");
+
+    // Recovery flush succeeds once storage recovers
+    let flushedPaths = [];
+    activeSupabaseMock = createSupabaseMock({
+      storageHandler: () => ({
+        getPublicUrl: () => ({ data: { publicUrl: "" } }),
+        remove: async (paths) => {
+          flushedPaths.push(...paths);
+          return { error: null };
+        },
+      }),
+    });
+    const remaining = await avatarService.flushPendingAvatarCleanup(userId);
+    assert.deepStrictEqual(flushedPaths, [avatarPath]);
+    assert.deepStrictEqual(remaining, []);
+    assert.deepStrictEqual(getPendingAvatarCleanupPaths(userId), []);
   });
 
   // ── Summary ─────────────────────────────────────────────────────────────────
   console.log(`\n${BOLD}Summary:${RESET} ${GREEN}${passCount} passed${RESET}, ${failCount > 0 ? RED : GREEN}${failCount} failed${RESET}`);
-  console.log(`${YELLOW}Note:${RESET} All PostgREST/RPC runtime checks ran against mocked clients; SQL was checked statically.\n`);
+  console.log(
+    `${YELLOW}Note:${RESET} PostgREST/Storage/RPC concurrency & error tests ran against mocked clients in Node; SQL constraints & RLS policies were checked statically. Local Docker/Postgres daemon and live Supabase are unavailable in this environment, so real two-transaction PostgreSQL concurrency execution remains pending until migration apply.\n`
+  );
 
   if (failCount > 0) {
     process.exit(1);
