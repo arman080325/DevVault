@@ -211,9 +211,20 @@ export const resourceService = {
       return paginated.items;
     }
 
+    const result = await this.fetchResourcesWithStatus(userId);
+    return result.items;
+  },
+
+  /**
+   * AUTH-02: Distinguishes an authoritative empty cloud vault (`fromRemote: true, items: []`)
+   * from a failed remote fetch (`fromRemote: false`, preserving cached local data).
+   */
+  async fetchResourcesWithStatus(
+    userId?: string | null
+  ): Promise<{ items: FigmaResource[]; fromRemote: boolean; error?: unknown }> {
     const supabase = getBrowserSupabase();
     if (!supabase || !userId) {
-      return this.getLocalResources(userId);
+      return { items: this.getLocalResources(userId), fromRemote: false };
     }
 
     try {
@@ -233,9 +244,8 @@ export const resourceService = {
         .order("id", { ascending: false });
 
       if (error) throw error;
-      if (!rows) return [];
 
-      const items = rows.map((r: any) => {
+      const items = (rows || []).map((r: any) => {
         const tags = (r.resource_tags || [])
           .map((rt: any) => rt.tags?.name)
           .filter(Boolean);
@@ -243,12 +253,12 @@ export const resourceService = {
         return mapRowToFigmaResource(r, tags, colName);
       });
 
-      // Keep partitioned local cache updated for offline resilience
+      // Authoritatively sync partitioned local cache (including [] when vault is empty)
       partitionedStorage.setUserResources(userId, items);
-      return items;
+      return { items, fromRemote: true };
     } catch (err) {
       console.warn("fetchResources error, falling back to local storage:", err);
-      return this.getLocalResources(userId);
+      return { items: this.getLocalResources(userId), fromRemote: false, error: err };
     }
   },
 
@@ -827,7 +837,8 @@ export const resourceService = {
   // Create a new resource
   async createResource(
     userId: string | null,
-    resource: Partial<FigmaResource>
+    resource: Partial<FigmaResource>,
+    options?: { skipLocalCache?: boolean }
   ): Promise<FigmaResource> {
     const norm = normalizeUrl(resource.url);
     const clientUuid =
@@ -1008,11 +1019,13 @@ export const resourceService = {
       created.isPendingSync = false;
     }
 
-    // Update partitioned local cache for user/guest
-    try {
-      const existing = partitionedStorage.getUserResources(userId);
-      partitionedStorage.setUserResources(userId, [created, ...existing]);
-    } catch {}
+    // Update partitioned local cache for user/guest unless caller handles batch cache persistence (LS-03)
+    if (!options?.skipLocalCache) {
+      try {
+        const existing = partitionedStorage.getUserResources(userId);
+        partitionedStorage.setUserResources(userId, [created, ...existing]);
+      } catch {}
+    }
 
     // Invalidate query cache on mutation
     resourceCache.invalidateUser(userId);

@@ -7,10 +7,21 @@ import { toRemotePersistenceError } from "@/lib/supabase/db-errors";
 export const collectionService = {
   // Fetch all collections with accurate counts derived from collection_resources
   async fetchCollections(userId?: string): Promise<CollectionItem[]> {
+    const result = await this.fetchCollectionsWithStatus(userId);
+    return result.items;
+  },
+
+  /**
+   * AUTH-02: Distinguishes an authoritative empty cloud collection list (`fromRemote: true`)
+   * from a failed remote fetch (`fromRemote: false`, preserving cached local data).
+   */
+  async fetchCollectionsWithStatus(
+    userId?: string
+  ): Promise<{ items: CollectionItem[]; fromRemote: boolean; error?: unknown }> {
     const supabase = getBrowserSupabase();
 
     if (!supabase || !userId) {
-      return partitionedStorage.getUserCollections(userId);
+      return { items: partitionedStorage.getUserCollections(userId), fromRemote: false };
     }
 
     try {
@@ -27,9 +38,8 @@ export const collectionService = {
         .order("created_at", { ascending: true });
 
       if (error) throw error;
-      if (!data) return [];
 
-      const cols = data.map((c: any) => ({
+      const cols = (data || []).map((c: any) => ({
         id: c.id,
         name: c.name,
         note: c.description || "",
@@ -37,10 +47,14 @@ export const collectionService = {
         count: c.collection_resources?.[0]?.count || 0,
       }));
       partitionedStorage.setUserCollections(userId, cols);
-      return cols;
+      return { items: cols, fromRemote: true };
     } catch (err) {
       console.warn("fetchCollections remote error:", err);
-      return partitionedStorage.getUserCollections(userId);
+      return {
+        items: partitionedStorage.getUserCollections(userId),
+        fromRemote: false,
+        error: err,
+      };
     }
   },
 

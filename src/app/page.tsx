@@ -24,14 +24,16 @@ import { migrationService } from "@/services/migration-service";
 import { offlineSyncService } from "@/services/offline-sync-service";
 import { offlineQueueDB } from "@/lib/offline/offline-queue-db";
 import { partitionedStorage, DEFAULT_GUEST_PROFILE } from "@/lib/storage/partitioned-storage";
+import {
+  createVaultBackupPayload,
+  parseAndNormalizeVaultBackup,
+} from "@/lib/storage/backup-codec";
 import { getBrowserSupabase } from "@/lib/supabase/client";
 import { MobileInstallBanner } from "@/components/pwa/mobile-install-banner";
 import { IOSInstallModal } from "@/components/pwa/ios-install-modal";
 import { executeThemeTransition } from "@/lib/theme-transition";
 import { type User, type Session } from "@supabase/supabase-js";
 import {
-  INITIAL_FIGMA_RESOURCES,
-  INITIAL_COLLECTIONS,
   FigmaResource,
   CollectionItem,
 } from "@/data/figmaResources";
@@ -100,8 +102,8 @@ function DashboardContent() {
 
   const [page, setPage] = React.useState<NavPage>(urlTab || "home");
   const [theme, setTheme] = React.useState<"light" | "dark">(urlTheme || "light");
-  const [resources, setResources] = React.useState<FigmaResource[]>(INITIAL_FIGMA_RESOURCES);
-  const [collections, setCollections] = React.useState<CollectionItem[]>(INITIAL_COLLECTIONS);
+  const [resources, setResources] = React.useState<FigmaResource[]>([]);
+  const [collections, setCollections] = React.useState<CollectionItem[]>([]);
   const [selectedResource, setSelectedResource] = React.useState<FigmaResource | null>(null);
   const [isCaptureOpen, setIsCaptureOpen] = React.useState(isModalParam);
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -194,11 +196,13 @@ function DashboardContent() {
     const loadGuestData = (epoch: number) => {
       if (!isMountedRef.current || authEpochRef.current !== epoch) return;
       setMigrationAvailable(false);
+      // AUTH-02: partitionedStorage initializes demo fixtures only on first-ever visit (key === null)
+      // and returns [] when a guest has explicitly cleared their vault (key === "[]").
       const guestRes = partitionedStorage.getUserResources(null);
-      setResources(guestRes.length > 0 ? guestRes : INITIAL_FIGMA_RESOURCES);
+      setResources(guestRes);
 
       const guestCols = partitionedStorage.getUserCollections(null);
-      setCollections(guestCols.length > 0 ? guestCols : INITIAL_COLLECTIONS);
+      setCollections(guestCols);
 
       const guestProfile = partitionedStorage.getUserProfile(null);
       setUserProfile({
@@ -218,13 +222,13 @@ function DashboardContent() {
       // Invalidate in-memory query cache to guarantee user isolation
       resourceService.invalidateCache(userId);
 
-      // Fast mount: load partitioned offline cache for this user immediately without flashing guest data
+      // Fast mount: load partitioned offline cache for this user without substituting demo collections (AUTH-02)
       const cachedRes = partitionedStorage.getUserResources(userId);
       const cachedCols = partitionedStorage.getUserCollections(userId);
       const cachedProfile = partitionedStorage.getUserProfile(userId);
       if (isMountedRef.current && authEpochRef.current === epoch) {
         setResources(cachedRes);
-        setCollections(cachedCols.length > 0 ? cachedCols : INITIAL_COLLECTIONS);
+        setCollections(cachedCols);
         if (cachedProfile) {
           setUserProfile(cachedProfile);
         }
@@ -232,10 +236,10 @@ function DashboardContent() {
 
       // Fetch cloud profile, resources, and collections in parallel
       try {
-        const [remoteProfile, cloudResources, cloudCollections] = await Promise.all([
+        const [remoteProfile, resResult, colResult] = await Promise.all([
           authService.getProfile(userId),
-          resourceService.fetchResources(userId),
-          collectionService.fetchCollections(userId),
+          resourceService.fetchResourcesWithStatus(userId),
+          collectionService.fetchCollectionsWithStatus(userId),
         ]);
 
         // Stale asynchronous response discarded if user or session transitioned
@@ -246,11 +250,14 @@ function DashboardContent() {
         const resolvedProfile = resolveProfileDisplayName(remoteProfile, session.user);
         setUserProfile(resolvedProfile);
         partitionedStorage.setUserProfile(userId, resolvedProfile);
-        if (cloudResources.length > 0) {
-          setResources(cloudResources);
+
+        // AUTH-02: Authoritative empty cloud responses ([]) replace stale cached data;
+        // failed cloud fetches preserve valid cached data.
+        if (resResult.fromRemote) {
+          setResources(resResult.items);
         }
-        if (cloudCollections.length > 0) {
-          setCollections(cloudCollections);
+        if (colResult.fromRemote) {
+          setCollections(colResult.items);
         }
 
         // Check if local guest data is eligible for migration to this account
@@ -457,6 +464,31 @@ function DashboardContent() {
     window.setTimeout(() => setToastMessage(null), 3000);
   }, []);
 
+  const isSameAuthSession = React.useCallback(
+    (epoch: number, userId: string | null) =>
+      isMountedRef.current &&
+      authEpochRef.current === epoch &&
+      activeUserIdRef.current === userId,
+    []
+  );
+
+  // LS-02: Surface localStorage quota/write failures visibly rather than dropping silently
+  React.useEffect(() => {
+    let lastShownAt = 0;
+    return partitionedStorage.subscribeStorageErrors((err) => {
+      const now = Date.now();
+      if (now - lastShownAt < 4000) return;
+      lastShownAt = now;
+      if (err.quotaExceeded) {
+        showToast(
+          "Browser storage quota exceeded — changes are in memory only and may not survive refresh."
+        );
+      } else {
+        showToast("Local cache write failed — changes remain in memory only.");
+      }
+    });
+  }, [showToast]);
+
   // Network & Session Banner State (Polish Sprint)
   React.useEffect(() => {
     if (typeof window === "undefined") return;
@@ -544,12 +576,12 @@ function DashboardContent() {
       // Invalidate in-memory query cache on sign out
       resourceService.invalidateCache();
 
-      // Restore guest data so unauthenticated view does not leak cloud data
+      // Restore guest data without resurrecting demo fixtures if guest cleared vault (AUTH-02)
       const guestRes = partitionedStorage.getUserResources(null);
-      setResources(guestRes.length > 0 ? guestRes : INITIAL_FIGMA_RESOURCES);
+      setResources(guestRes);
 
       const guestCols = partitionedStorage.getUserCollections(null);
-      setCollections(guestCols.length > 0 ? guestCols : INITIAL_COLLECTIONS);
+      setCollections(guestCols);
 
       const guestProfile = partitionedStorage.getUserProfile(null);
       setUserProfile({
@@ -716,11 +748,13 @@ function DashboardContent() {
   }, []);
 
   const handleSaveResource = async (newRes: Partial<FigmaResource>) => {
-    const activeUserId = authUser?.id || null;
+    const capturedEpoch = authEpochRef.current;
+    const capturedUserId = authUser?.id || null;
 
     // Duplicate URL detection
-    if (newRes.url && authUser && isOnline) {
-      const isDupe = await resourceService.checkDuplicateUrl(authUser.id, newRes.url);
+    if (newRes.url && capturedUserId && isOnline) {
+      const isDupe = await resourceService.checkDuplicateUrl(capturedUserId, newRes.url);
+      if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
       if (isDupe) {
         showToast("Notice: URL already in your vault");
       }
@@ -728,26 +762,39 @@ function DashboardContent() {
 
     let created: FigmaResource;
     try {
-      created = await resourceService.createResource(activeUserId, newRes);
+      created = await resourceService.createResource(capturedUserId, newRes, {
+        skipLocalCache: true,
+      });
     } catch (err) {
+      if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
       console.warn("Failed to capture resource:", err);
       const message = err instanceof Error ? err.message : "Failed to capture resource";
       showToast(message);
       throw err;
     }
 
-    const updatedResources = [created, ...resources];
+    // Always keep the originating user's partition updated, but abort React UI updates if session switched
+    const existingForOwner = partitionedStorage.getUserResources(capturedUserId);
+    const updatedForOwner = [created, ...existingForOwner.filter((r) => r.id !== created.id)];
+    const writeRes = partitionedStorage.setUserResources(capturedUserId, updatedForOwner);
+
+    if (!isSameAuthSession(capturedEpoch, capturedUserId)) {
+      return;
+    }
+
+    const updatedResources = [created, ...resources.filter((r) => r.id !== created.id)];
     setResources(updatedResources);
-    partitionedStorage.setUserResources(activeUserId, updatedResources);
     triggerSearchRefresh();
 
-    if (!isOnline || created.isPendingSync) {
+    if (!writeRes.ok) {
+      showToast("Saved in memory only — browser storage quota exceeded.");
+    } else if (!isOnline || created.isPendingSync) {
       if (!offlineQueueDB.isDurable()) {
         showToast("Saved in-memory only (will not survive refresh). Reconnect to sync.");
       } else {
         showToast("Saved locally (pending cloud sync)");
       }
-      if (authUser) {
+      if (capturedUserId) {
         setPendingSyncCount((c) => c + 1);
       }
     } else {
@@ -755,12 +802,12 @@ function DashboardContent() {
     }
 
     // Refresh collection counts if assigned to a shelf
-    if (authUser && created.collection && isOnline) {
+    if (capturedUserId && created.collection && isOnline) {
       try {
-        const refreshedCols = await collectionService.fetchCollections(authUser.id);
-        if (refreshedCols.length > 0) {
-          setCollections(refreshedCols);
-          partitionedStorage.setUserCollections(authUser.id, refreshedCols);
+        const colRes = await collectionService.fetchCollectionsWithStatus(capturedUserId);
+        if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
+        if (colRes.fromRemote) {
+          setCollections(colRes.items);
         }
       } catch {}
     }
@@ -768,16 +815,18 @@ function DashboardContent() {
 
   const handleUpdateResource = React.useCallback(
     async (id: string, updates: Partial<FigmaResource>, remoteId?: string) => {
+      const capturedEpoch = authEpochRef.current;
+      const capturedUserId = authUser?.id || null;
       const previous = resources;
-      const activeUserId = authUser?.id || null;
-      // Optimistic update
+
+      // Optimistic update for currently active session
       const updatedResources = resources.map((r) =>
         r.id === id || (remoteId && r.remoteId === remoteId)
           ? { ...r, ...updates }
           : r
       );
       setResources(updatedResources);
-      partitionedStorage.setUserResources(activeUserId, updatedResources);
+      partitionedStorage.setUserResources(capturedUserId, updatedResources);
       triggerSearchRefresh();
 
       if (
@@ -789,32 +838,35 @@ function DashboardContent() {
 
       try {
         await resourceService.updateResource(
-          activeUserId,
+          capturedUserId,
           id,
           updates,
           remoteId
         );
       } catch (err) {
         console.warn("Failed to persist update, rolling back:", err);
+        partitionedStorage.setUserResources(capturedUserId, previous);
+        if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
         setResources(previous);
-        partitionedStorage.setUserResources(activeUserId, previous);
         triggerSearchRefresh();
         showToast("Update failed. Reverting changes.");
       }
     },
-    [authUser, resources, selectedResource, showToast, triggerSearchRefresh]
+    [authUser, resources, selectedResource, showToast, triggerSearchRefresh, isSameAuthSession]
   );
 
   const handleDeleteResource = React.useCallback(
     async (id: string, url?: string, remoteId?: string) => {
+      const capturedEpoch = authEpochRef.current;
+      const capturedUserId = authUser?.id || null;
       const previous = resources;
-      const activeUserId = authUser?.id || null;
+
       // Optimistic delete
       const updatedResources = resources.filter((r) =>
         remoteId ? r.remoteId !== remoteId : r.id !== id
       );
       setResources(updatedResources);
-      partitionedStorage.setUserResources(activeUserId, updatedResources);
+      partitionedStorage.setUserResources(capturedUserId, updatedResources);
       triggerSearchRefresh();
 
       if (
@@ -826,66 +878,73 @@ function DashboardContent() {
 
       try {
         await resourceService.deleteResource(
-          activeUserId,
+          capturedUserId,
           id,
           url,
           remoteId
         );
         // Refresh collection count
-        if (authUser) {
-          const refreshedCols = await collectionService.fetchCollections(authUser.id);
-          if (refreshedCols.length > 0) {
-            setCollections(refreshedCols);
-            partitionedStorage.setUserCollections(authUser.id, refreshedCols);
+        if (capturedUserId) {
+          const colRes = await collectionService.fetchCollectionsWithStatus(capturedUserId);
+          if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
+          if (colRes.fromRemote) {
+            setCollections(colRes.items);
           }
         }
       } catch (err) {
         console.warn("Failed to delete resource, rolling back:", err);
+        partitionedStorage.setUserResources(capturedUserId, previous);
+        if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
         setResources(previous);
-        partitionedStorage.setUserResources(activeUserId, previous);
         triggerSearchRefresh();
         showToast("Delete failed. Reverting.");
       }
     },
-    [authUser, resources, selectedResource, showToast, triggerSearchRefresh]
+    [authUser, resources, selectedResource, showToast, triggerSearchRefresh, isSameAuthSession]
   );
 
   const handleCreateCollection = React.useCallback(
     async (newCol: CollectionItem) => {
-      const activeUserId = authUser?.id || null;
+      const capturedEpoch = authEpochRef.current;
+      const capturedUserId = authUser?.id || null;
       try {
-        const created = await collectionService.createCollection(activeUserId, newCol);
+        const created = await collectionService.createCollection(capturedUserId, newCol);
+        if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
         const updatedCollections = [...collections.filter((c) => c.name !== created.name), created];
         setCollections(updatedCollections);
-        partitionedStorage.setUserCollections(activeUserId, updatedCollections);
+        partitionedStorage.setUserCollections(capturedUserId, updatedCollections);
         triggerSearchRefresh();
         showToast(`Shelf "${created.name}" created`);
       } catch (err) {
+        if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
         console.warn("Failed to create collection:", err);
         showToast("Failed to create shelf.");
       }
     },
-    [authUser, collections, showToast, triggerSearchRefresh]
+    [authUser, collections, showToast, triggerSearchRefresh, isSameAuthSession]
   );
 
   const handleUpdateCollection = React.useCallback(
     async (oldName: string, updates: Partial<CollectionItem>) => {
-      const activeUserId = authUser?.id || null;
+      const capturedEpoch = authEpochRef.current;
+      const capturedUserId = authUser?.id || null;
       try {
         if (updates.name && updates.name !== oldName) {
-          await collectionService.renameCollection(activeUserId, oldName, updates.name);
+          await collectionService.renameCollection(capturedUserId, oldName, updates.name);
         }
         if (updates.note !== undefined || updates.tone !== undefined) {
-          await collectionService.updateCollection(activeUserId, updates.name || oldName, {
+          await collectionService.updateCollection(capturedUserId, updates.name || oldName, {
             note: updates.note,
             tone: updates.tone,
           });
         }
+        if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
+
         const updatedCollections = collections.map((c) =>
           c.name === oldName ? { ...c, ...updates } : c
         );
         setCollections(updatedCollections);
-        partitionedStorage.setUserCollections(activeUserId, updatedCollections);
+        partitionedStorage.setUserCollections(capturedUserId, updatedCollections);
 
         // Rename collection reference in resources and partitioned storage
         if (updates.name && updates.name !== oldName) {
@@ -894,62 +953,68 @@ function DashboardContent() {
             r.collection === oldName ? { ...r, collection: newName } : r
           );
           setResources(updatedResources);
-          partitionedStorage.setUserResources(activeUserId, updatedResources);
+          partitionedStorage.setUserResources(capturedUserId, updatedResources);
 
           if (selectedCollection === oldName) {
             setSelectedCollection(newName);
           }
         }
-        resourceService.invalidateCache(activeUserId || undefined);
+        resourceService.invalidateCache(capturedUserId || undefined);
         triggerSearchRefresh();
         showToast("Shelf updated");
       } catch (err) {
+        if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
         console.warn("Failed to update collection:", err);
         showToast("Failed to update shelf.");
       }
     },
-    [authUser, collections, resources, selectedCollection, showToast, triggerSearchRefresh]
+    [authUser, collections, resources, selectedCollection, showToast, triggerSearchRefresh, isSameAuthSession]
   );
 
   const handleDeleteCollection = React.useCallback(
     async (name: string, id?: string) => {
-      const activeUserId = authUser?.id || null;
+      const capturedEpoch = authEpochRef.current;
+      const capturedUserId = authUser?.id || null;
       try {
-        await collectionService.deleteCollection(activeUserId, name, id);
+        await collectionService.deleteCollection(capturedUserId, name, id);
+        if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
+
         const updatedCollections = collections.filter((c) =>
           id ? c.id !== id : c.name !== name
         );
         setCollections(updatedCollections);
-        partitionedStorage.setUserCollections(activeUserId, updatedCollections);
+        partitionedStorage.setUserCollections(capturedUserId, updatedCollections);
 
         const updatedResources = resources.map((r) =>
           r.collection === name ? { ...r, collection: undefined } : r
         );
         setResources(updatedResources);
-        partitionedStorage.setUserResources(activeUserId, updatedResources);
+        partitionedStorage.setUserResources(capturedUserId, updatedResources);
 
         if (selectedCollection === name) {
           setSelectedCollection("All");
         }
 
-        resourceService.invalidateCache(activeUserId || undefined);
+        resourceService.invalidateCache(capturedUserId || undefined);
         triggerSearchRefresh();
         showToast(`Shelf "${name}" deleted`);
       } catch (err) {
+        if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
         console.warn("Failed to delete collection:", err);
         showToast("Failed to delete shelf.");
       }
     },
-    [authUser, collections, resources, selectedCollection, showToast, triggerSearchRefresh]
+    [authUser, collections, resources, selectedCollection, showToast, triggerSearchRefresh, isSameAuthSession]
   );
 
   const handleToggleStatus = async (id: string) => {
+    const capturedEpoch = authEpochRef.current;
+    const capturedUserId = authUser?.id || null;
     const target = resources.find((r) => r.id === id);
     const previous = resources;
     const prevSelected = selectedResource;
     const nextStatus = target?.status === "Completed" ? "Exploring" : "Completed";
     const nextProgress = target?.status === "Completed" ? 30 : 100;
-    const activeUserId = authUser?.id || null;
 
     const updatedResources = resources.map((r) => {
       if (r.id === id) {
@@ -967,12 +1032,12 @@ function DashboardContent() {
     });
 
     setResources(updatedResources);
-    partitionedStorage.setUserResources(activeUserId, updatedResources);
+    partitionedStorage.setUserResources(capturedUserId, updatedResources);
     triggerSearchRefresh();
 
     try {
       await resourceService.updateResource(
-        activeUserId,
+        capturedUserId,
         id,
         {
           status: nextStatus as FigmaResource["status"],
@@ -984,21 +1049,23 @@ function DashboardContent() {
       );
     } catch (err) {
       console.warn("Failed to persist status toggle, rolling back:", err);
+      partitionedStorage.setUserResources(capturedUserId, previous);
+      if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
       setResources(previous);
       setSelectedResource(prevSelected);
-      partitionedStorage.setUserResources(activeUserId, previous);
       triggerSearchRefresh();
       showToast("Status update failed. Reverting changes.");
     }
   };
 
   const handleToggleBookmark = async (id: string) => {
+    const capturedEpoch = authEpochRef.current;
+    const capturedUserId = authUser?.id || null;
     const target = resources.find((r) => r.id === id);
     const previous = resources;
     const prevSelected = selectedResource;
     const isCurrentlyBookmarked = Boolean(target?.pinned || target?.favorite);
     const next = !isCurrentlyBookmarked;
-    const activeUserId = authUser?.id || null;
 
     const updatedResources = resources.map((r) => {
       if (r.id === id) {
@@ -1012,12 +1079,12 @@ function DashboardContent() {
     });
 
     setResources(updatedResources);
-    partitionedStorage.setUserResources(activeUserId, updatedResources);
+    partitionedStorage.setUserResources(capturedUserId, updatedResources);
     triggerSearchRefresh();
 
     try {
       await resourceService.updateResource(
-        activeUserId,
+        capturedUserId,
         id,
         {
           pinned: next,
@@ -1029,19 +1096,21 @@ function DashboardContent() {
       );
     } catch (err) {
       console.warn("Failed to persist bookmark toggle, rolling back:", err);
+      partitionedStorage.setUserResources(capturedUserId, previous);
+      if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
       setResources(previous);
       setSelectedResource(prevSelected);
-      partitionedStorage.setUserResources(activeUserId, previous);
       triggerSearchRefresh();
       showToast("Bookmark update failed. Reverting changes.");
     }
   };
 
   const handleUpdateNotes = async (id: string, notes: string) => {
+    const capturedEpoch = authEpochRef.current;
+    const capturedUserId = authUser?.id || null;
     const target = resources.find((r) => r.id === id);
     const previous = resources;
     const prevSelected = selectedResource;
-    const activeUserId = authUser?.id || null;
 
     const updatedResources = resources.map((r) => {
       if (r.id === id) {
@@ -1055,12 +1124,12 @@ function DashboardContent() {
     });
 
     setResources(updatedResources);
-    partitionedStorage.setUserResources(activeUserId, updatedResources);
+    partitionedStorage.setUserResources(capturedUserId, updatedResources);
     triggerSearchRefresh();
 
     try {
       await resourceService.updateResource(
-        activeUserId,
+        capturedUserId,
         id,
         {
           notes,
@@ -1071,9 +1140,10 @@ function DashboardContent() {
       );
     } catch (err) {
       console.warn("Failed to persist notes update, rolling back:", err);
+      partitionedStorage.setUserResources(capturedUserId, previous);
+      if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
       setResources(previous);
       setSelectedResource(prevSelected);
-      partitionedStorage.setUserResources(activeUserId, previous);
       triggerSearchRefresh();
       showToast("Notes update failed. Reverting changes.");
     }
@@ -1083,7 +1153,8 @@ function DashboardContent() {
     const target = resources.find((r) => r.id === id);
     if (!target) return;
 
-    // Snapshot previous resources for optimistic rollback
+    const capturedEpoch = authEpochRef.current;
+    const capturedUserId = authUser?.id || null;
     const prevResources = resources;
 
     // Optimistically update React state
@@ -1093,13 +1164,12 @@ function DashboardContent() {
     setResources(updatedResources);
 
     // Persist to partitioned storage immediately
-    const activeUserId = authUser?.id || null;
-    partitionedStorage.setUserResources(activeUserId, updatedResources);
+    partitionedStorage.setUserResources(capturedUserId, updatedResources);
     triggerSearchRefresh();
 
     try {
       await resourceService.updateResource(
-        activeUserId,
+        capturedUserId,
         id,
         {
           status: "Completed",
@@ -1109,21 +1179,27 @@ function DashboardContent() {
         },
         target.remoteId
       );
+      if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
       showToast("Marked as explored");
     } catch (err) {
       console.warn("[ExploreQueue] Failed to persist queue removal:", err);
-      // Rollback on failure
+      partitionedStorage.setUserResources(capturedUserId, prevResources);
+      if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
       setResources(prevResources);
-      partitionedStorage.setUserResources(activeUserId, prevResources);
       triggerSearchRefresh();
       showToast("Failed to update resource");
     }
-  }, [authUser, resources, showToast, triggerSearchRefresh]);
+  }, [authUser, resources, showToast, triggerSearchRefresh, isSameAuthSession]);
 
   const handleExportData = () => {
+    const payload = createVaultBackupPayload({
+      resources,
+      collections,
+      userProfile,
+    });
     const dataStr =
       "data:text/json;charset=utf-8," +
-      encodeURIComponent(JSON.stringify({ resources, collections, userProfile }, null, 2));
+      encodeURIComponent(JSON.stringify(payload, null, 2));
     const downloadAnchor = document.createElement("a");
     downloadAnchor.setAttribute("href", dataStr);
     downloadAnchor.setAttribute("download", `devvault-backup-${new Date().toISOString().split("T")[0]}.json`);
@@ -1135,272 +1211,198 @@ function DashboardContent() {
   const handleImportData = React.useCallback((file: File) => {
     if (!file) return;
 
-    // Check file type or extension
     if (!file.name.endsWith(".json") && file.type && file.type !== "application/json") {
       showToast("Please select a valid JSON backup file");
       return;
     }
 
+    const capturedEpoch = authEpochRef.current;
+    const capturedUserId = authUser?.id || null;
+    const baseResources = resources;
+    const baseCollections = collections;
+
     const reader = new FileReader();
     reader.onload = async (e) => {
       try {
         const text = e.target?.result as string;
-        if (!text || typeof text !== "string") {
-          showToast("Backup file is empty");
-          return;
-        }
-
-        let parsed: any;
+        let parsedBackup;
         try {
-          parsed = JSON.parse(text);
-        } catch {
-          showToast("Failed to parse backup JSON: invalid syntax");
+          parsedBackup = parseAndNormalizeVaultBackup(text, baseResources, baseCollections);
+        } catch (parseErr) {
+          if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
+          showToast(parseErr instanceof Error ? parseErr.message : "Failed to parse backup file");
           return;
         }
 
-        if (!parsed || typeof parsed !== "object") {
-          showToast("Invalid backup format: expected JSON object");
-          return;
-        }
+        const {
+          resources: validImportedResources,
+          collections: validImportedCollections,
+          userProfile: importedProfile,
+          skippedDuplicateCount,
+          skippedInvalidCount,
+        } = parsedBackup;
 
-        const rawResources = Array.isArray(parsed.resources) ? parsed.resources : [];
-        const rawCollections = Array.isArray(parsed.collections) ? parsed.collections : [];
-
-        if (rawResources.length === 0 && rawCollections.length === 0) {
-          showToast("Backup file contains no resources or collections to import");
-          return;
-        }
-
-        const activeUserId = authUser?.id || null;
-
-        // 1. Sanitize & normalize incoming resources
-        const existingUrlSet = new Set(
-          resources
-            .map((r) => (r.url ? r.url.trim().toLowerCase().replace(/\/$/, "") : ""))
-            .filter(Boolean)
-        );
-        const existingIdSet = new Set(resources.map((r) => r.id));
-
-        const validImportedResources: FigmaResource[] = [];
-        let skippedDuplicateCount = 0;
-
-        const validKinds: Record<string, FigmaResource["kind"]> = {
-          motion: "motion",
-          github: "github",
-          video: "video",
-          youtube: "video",
-          article: "article",
-          docs: "docs",
-          documentation: "docs",
-          instagram: "instagram",
-        };
-
-        for (const item of rawResources) {
-          if (!item || typeof item !== "object") continue;
-          const title = typeof item.title === "string" ? item.title.trim() : "";
-          const url = typeof item.url === "string" ? item.url.trim() : "";
-          if (!title || !url) continue;
-
-          const normalizedUrl = url.toLowerCase().replace(/\/$/, "");
-          if (existingUrlSet.has(normalizedUrl)) {
-            skippedDuplicateCount++;
-            continue;
-          }
-
-          // Generate or validate canonical UUID
-          const candidateId =
-            typeof item.id === "string" && partitionedStorage.isValidUuid(item.id)
-              ? item.id.trim()
-              : typeof item.remoteId === "string" && partitionedStorage.isValidUuid(item.remoteId)
-              ? item.remoteId.trim()
-              : typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-              ? crypto.randomUUID()
-              : `res_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-
-          if (existingIdSet.has(candidateId)) {
-            skippedDuplicateCount++;
-            continue;
-          }
-
-          let domain = typeof item.domain === "string" ? item.domain : "";
-          if (!domain && url) {
-            try {
-              domain = new URL(url).hostname.replace(/^www\./, "");
-            } catch {
-              domain = "web";
-            }
-          }
-
-          const rawKind = typeof item.kind === "string" ? item.kind.toLowerCase() : "";
-          const kind: FigmaResource["kind"] = validKinds[rawKind] || "article";
-          const source = typeof item.source === "string" && item.source ? item.source : domain || "Web";
-
-          const status: "To explore" | "Exploring" | "Completed" =
-            item.status === "Completed"
-              ? "Completed"
-              : item.status === "Exploring" || item.status === "In progress"
-              ? "Exploring"
-              : "To explore";
-
-          const progress =
-            typeof item.progress === "number"
-              ? Math.min(100, Math.max(0, item.progress))
-              : status === "Completed"
-              ? 100
-              : 0;
-
-          const collection =
-            typeof item.collection === "string"
-              ? item.collection
-              : Array.isArray(item.collections) && typeof item.collections[0] === "string"
-              ? item.collections[0]
-              : undefined;
-
-          const resource: FigmaResource = {
-            id: candidateId,
-            remoteId: partitionedStorage.isValidUuid(candidateId) ? candidateId : undefined,
-            title,
-            url,
-            kind,
-            source,
-            domain,
-            description: typeof item.description === "string" ? item.description : "",
-            length: typeof item.length === "string" ? item.length : "5 min read",
-            category: typeof item.category === "string" ? item.category : "Design",
-            status,
-            progress,
-            tags: Array.isArray(item.tags) ? item.tags.filter((t: any) => typeof t === "string") : [],
-            collection,
-            notes: typeof item.notes === "string" ? item.notes : "",
-            saved: typeof item.saved === "string" ? item.saved : "Just now",
-            pinned: Boolean(item.pinned),
-            favorite: Boolean(item.favorite),
-            createdAt: typeof item.createdAt === "string" ? item.createdAt : new Date().toISOString(),
-            updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : new Date().toISOString(),
-          };
-
-          existingUrlSet.add(normalizedUrl);
-          existingIdSet.add(candidateId);
-          validImportedResources.push(resource);
-        }
-
-        // 2. Sanitize & normalize incoming collections
-        const existingColNames = new Set(collections.map((c) => c.name.trim().toLowerCase()));
-        const validImportedCollections: CollectionItem[] = [];
-        const validTones: CollectionItem["tone"][] = ["rust", "ink", "sage", "sand", "paper"];
-
-        for (const col of rawCollections) {
-          if (!col || typeof col !== "object") continue;
-          const name = typeof col.name === "string" ? col.name.trim() : "";
-          if (!name) continue;
-
-          if (existingColNames.has(name.toLowerCase())) {
-            continue; // Collection shelf already exists
-          }
-
-          const colId =
-            typeof col.id === "string" && partitionedStorage.isValidUuid(col.id)
-              ? col.id.trim()
-              : typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-              ? crypto.randomUUID()
-              : `col_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-
-          const tone: CollectionItem["tone"] = validTones.includes(col.tone) ? col.tone : "paper";
-          const note =
-            typeof col.note === "string"
-              ? col.note
-              : typeof col.description === "string"
-              ? col.description
-              : "";
-
-          validImportedCollections.push({
-            id: colId,
-            name,
-            count: typeof col.count === "number" ? col.count : 0,
-            note,
-            tone,
-          });
-          existingColNames.add(name.toLowerCase());
-        }
-
-        // 3. Merge and update state
-        const mergedResources = [...resources, ...validImportedResources];
-        const mergedCollections = [...collections, ...validImportedCollections];
-
-        setResources(mergedResources);
-        setCollections(mergedCollections);
-
-        // 4. Persist to partitioned storage
-        partitionedStorage.setUserResources(activeUserId, mergedResources);
-        partitionedStorage.setUserCollections(activeUserId, mergedCollections);
-        triggerSearchRefresh();
-
-        // 5. If authenticated, persist imported resources to Supabase
-        if (authUser && validImportedResources.length > 0) {
-          (async () => {
-            for (const res of validImportedResources) {
-              try {
-                await resourceService.createResource(authUser.id, {
-                  title: res.title,
-                  url: res.url,
-                  category: res.category,
-                  kind: res.kind,
-                  source: res.source,
-                  domain: res.domain,
-                  description: res.description,
-                  status: res.status,
-                  progress: res.progress,
-                  notes: res.notes,
-                  tags: res.tags,
-                  collection: res.collection,
-                  saved: res.saved,
-                  pinned: res.pinned,
-                  favorite: res.favorite,
-                });
-              } catch (cloudErr) {
-                console.warn("[ImportData] Cloud persist error for resource:", res.title, cloudErr);
-              }
-            }
-          })();
-        }
-
-        // 6. Optional profile restore
-        if (parsed.userProfile && typeof parsed.userProfile === "object" && parsed.userProfile.name) {
-          handleUpdateProfile({
-            name: String(parsed.userProfile.name),
-            email: String(parsed.userProfile.email || userProfile.email),
-            role: String(parsed.userProfile.role || userProfile.role),
-            avatar_url: parsed.userProfile.avatar_url || null,
-            avatar_path: parsed.userProfile.avatar_path || null,
-          });
-        }
-
-        // 7. Toast feedback
         if (validImportedResources.length === 0 && validImportedCollections.length === 0) {
+          if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
           if (skippedDuplicateCount > 0) {
             showToast(`All ${skippedDuplicateCount} resources already exist in your vault`);
+          } else if (skippedInvalidCount > 0) {
+            showToast(`Skipped ${skippedInvalidCount} invalid records; nothing imported`);
           } else {
-            showToast("No valid records found in backup");
+            showToast("Backup file contains no resources or collections to import");
           }
-        } else {
+          return;
+        }
+
+        // Guest import: single local write with quota verification
+        if (!capturedUserId) {
+          const mergedResources = [...baseResources, ...validImportedResources];
+          const mergedCollections = [...baseCollections, ...validImportedCollections];
+          const resWrite = partitionedStorage.setUserResources(null, mergedResources);
+          const colWrite = partitionedStorage.setUserCollections(null, mergedCollections);
+
+          if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
+          setResources(mergedResources);
+          setCollections(mergedCollections);
+          triggerSearchRefresh();
+
+          if (importedProfile?.name) {
+            handleUpdateProfile({
+              name: importedProfile.name,
+              email: importedProfile.email || userProfile.email,
+              role: importedProfile.role || userProfile.role,
+              avatar_url: importedProfile.avatar_url ?? null,
+              avatar_path: importedProfile.avatar_path ?? null,
+            });
+          }
+
+          if (!resWrite.ok || !colWrite.ok) {
+            showToast("Imported in memory only — browser storage quota exceeded.");
+            return;
+          }
+
           const resSummary = `${validImportedResources.length} resource${validImportedResources.length === 1 ? "" : "s"}`;
+          const skipSummary = skippedDuplicateCount > 0 ? ` (${skippedDuplicateCount} duplicates skipped)` : "";
+          showToast(`Imported ${resSummary}${skipSummary}`);
+          return;
+        }
+
+        // Authenticated import (LS-03 & DM-03): await cloud persistence FIRST (skipping inner
+        // createResource cache writes to prevent double localStorage writes), then write once.
+        let failedCollectionsCount = 0;
+        const persistedCollections: CollectionItem[] = [];
+        for (const col of validImportedCollections) {
+          try {
+            const createdCol = await collectionService.createCollection(capturedUserId, col);
+            persistedCollections.push(createdCol);
+          } catch (colErr) {
+            failedCollectionsCount++;
+            console.warn("[ImportData] Cloud collection persist error:", col.name, colErr);
+            persistedCollections.push(col);
+          }
+        }
+
+        let failedCloudCount = 0;
+        let queuedPendingCount = 0;
+        const finalizedResources: FigmaResource[] = [];
+
+        for (const res of validImportedResources) {
+          try {
+            const created = await resourceService.createResource(
+              capturedUserId,
+              {
+                ...res,
+                id: res.id,
+                remoteId: res.remoteId,
+              },
+              { skipLocalCache: true }
+            );
+            if (created.isPendingSync) {
+              queuedPendingCount++;
+            }
+            finalizedResources.push(created);
+          } catch (cloudErr) {
+            failedCloudCount++;
+            console.warn("[ImportData] Cloud persist error for resource:", res.title, cloudErr);
+            // Preserve locally with explicit pending/unsynced status
+            finalizedResources.push({ ...res, isPendingSync: true });
+          }
+        }
+
+        // Persist once to capturedUserId's own partition (never cross-contaminates active session)
+        const existingForOwner = partitionedStorage.getUserResources(capturedUserId);
+        const existingOwnerIds = new Set(existingForOwner.map((r) => r.id));
+        const mergedOwnerResources = [
+          ...existingForOwner,
+          ...finalizedResources.filter((r) => !existingOwnerIds.has(r.id)),
+        ];
+        const resWrite = partitionedStorage.setUserResources(capturedUserId, mergedOwnerResources);
+
+        const existingColsForOwner = partitionedStorage.getUserCollections(capturedUserId);
+        const existingColNames = new Set(existingColsForOwner.map((c) => c.name.toLowerCase()));
+        const mergedOwnerCollections = [
+          ...existingColsForOwner,
+          ...persistedCollections.filter((c) => !existingColNames.has(c.name.toLowerCase())),
+        ];
+        const colWrite = partitionedStorage.setUserCollections(capturedUserId, mergedOwnerCollections);
+
+        // AUTH-01: Do not mutate React UI or show toasts if user signed out/switched mid-import
+        if (!isSameAuthSession(capturedEpoch, capturedUserId)) {
+          return;
+        }
+
+        setResources(mergedOwnerResources);
+        setCollections(mergedOwnerCollections);
+        if (queuedPendingCount > 0) {
+          setPendingSyncCount((c) => c + queuedPendingCount);
+        }
+        triggerSearchRefresh();
+
+        if (importedProfile?.name) {
+          handleUpdateProfile({
+            name: importedProfile.name,
+            email: importedProfile.email || userProfile.email,
+            role: importedProfile.role || userProfile.role,
+            avatar_url: importedProfile.avatar_url ?? null,
+            avatar_path: importedProfile.avatar_path ?? null,
+          });
+        }
+
+        if (!resWrite.ok || !colWrite.ok) {
+          showToast("Import finished, but local cache write failed (storage quota exceeded).");
+          return;
+        }
+
+        if (failedCloudCount > 0 || failedCollectionsCount > 0) {
+          showToast(
+            `Imported ${finalizedResources.length} locally; ${failedCloudCount + failedCollectionsCount} failed cloud sync (preserved locally).`
+          );
+        } else if (queuedPendingCount > 0) {
+          showToast(
+            `Imported ${finalizedResources.length} resources locally (${queuedPendingCount} pending cloud sync).`
+          );
+        } else {
+          const resSummary = `${finalizedResources.length} resource${finalizedResources.length === 1 ? "" : "s"}`;
           const skipSummary = skippedDuplicateCount > 0 ? ` (${skippedDuplicateCount} duplicates skipped)` : "";
           showToast(`Imported ${resSummary}${skipSummary}`);
         }
       } catch (err) {
+        if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
         console.error("[ImportData] Unexpected import error:", err);
         showToast("Failed to process backup file");
       }
     };
 
     reader.onerror = () => {
+      if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
       showToast("Error reading backup file");
     };
 
     reader.readAsText(file);
-  }, [authUser, resources, collections, userProfile, handleUpdateProfile, showToast, triggerSearchRefresh]);
+  }, [authUser, resources, collections, userProfile, handleUpdateProfile, showToast, triggerSearchRefresh, isSameAuthSession]);
 
   const handleClearData = React.useCallback(async () => {
+    const capturedEpoch = authEpochRef.current;
     const activeUserId = authUser?.id || null;
     const isOnline = typeof navigator !== "undefined" ? navigator.onLine !== false : true;
 
@@ -1409,8 +1411,6 @@ function DashboardContent() {
       supabase: activeUserId ? getBrowserSupabase() : null,
       isOnline,
       onClearLocal: async () => {
-        setResources([]);
-        setCollections([]);
         partitionedStorage.clearUserData(activeUserId);
 
         try {
@@ -1420,10 +1420,14 @@ function DashboardContent() {
         }
 
         resourceService.invalidateCache(activeUserId || undefined);
+        if (!isSameAuthSession(capturedEpoch, activeUserId)) return;
+
+        setResources([]);
+        setCollections([]);
         triggerSearchRefresh();
       },
     });
-  }, [authUser, triggerSearchRefresh]);
+  }, [authUser, triggerSearchRefresh, isSameAuthSession]);
 
   const exploreCount = resources.filter((r) => r.status !== "Completed").length;
   const exploredCount = resources.filter((r) => r.status === "Completed").length;
