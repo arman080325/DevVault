@@ -86,25 +86,78 @@ export interface GuestMigrationEligibility {
   isAlreadyMigrated: boolean;
 }
 
+export interface StorageWriteResult {
+  ok: boolean;
+  quotaExceeded: boolean;
+  key: string;
+  errorName?: string;
+  errorMessage?: string;
+}
+
+export type StorageErrorListener = (result: StorageWriteResult) => void;
+
+const storageErrorListeners = new Set<StorageErrorListener>();
+let lastStorageError: StorageWriteResult | null = null;
+
+export const BACKUP_KEY_PREFIX = "devvault-backup-";
+export const DEFAULT_MAX_BACKUPS_PER_USER = 3;
+export const DEFAULT_BACKUP_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+
+export function subscribeStorageErrors(listener: StorageErrorListener): () => void {
+  storageErrorListeners.add(listener);
+  return () => {
+    storageErrorListeners.delete(listener);
+  };
+}
+
+export function getLastStorageError(): StorageWriteResult | null {
+  return lastStorageError;
+}
+
 /**
  * Safe localStorage write wrapper handling quota exceeded and private browsing errors.
+ * Returns structured StorageWriteResult and notifies subscribed UI listeners on failure.
  */
-function safeSetItem(key: string, value: string): boolean {
-  if (typeof window === "undefined" || !window.localStorage) return false;
+function safeSetItem(key: string, value: string): StorageWriteResult {
+  if (typeof window === "undefined" || !window.localStorage) {
+    return {
+      ok: false,
+      quotaExceeded: false,
+      key,
+      errorName: "Unavailable",
+      errorMessage: "localStorage is not available",
+    };
+  }
   try {
     localStorage.setItem(key, value);
-    return true;
+    return { ok: true, quotaExceeded: false, key };
   } catch (err: unknown) {
-    const errorName = err instanceof Error ? err.name : "";
-    if (
+    const errorName = err instanceof Error ? err.name : "StorageError";
+    const errorMessage = err instanceof Error ? err.message : String(err);
+    const quotaExceeded =
       errorName === "QuotaExceededError" ||
-      errorName === "NS_ERROR_DOM_QUOTA_REACHED"
-    ) {
+      errorName === "NS_ERROR_DOM_QUOTA_REACHED";
+
+    if (quotaExceeded) {
       console.warn(`[PartitionedStorage] LocalStorage quota exceeded writing key: ${key}`);
     } else {
       console.warn(`[PartitionedStorage] LocalStorage setItem error for key: ${key}`, err);
     }
-    return false;
+
+    const result: StorageWriteResult = {
+      ok: false,
+      quotaExceeded,
+      key,
+      errorName,
+      errorMessage,
+    };
+    lastStorageError = result;
+    storageErrorListeners.forEach((listener) => {
+      try {
+        listener(result);
+      } catch {}
+    });
+    return result;
   }
 }
 
@@ -317,11 +370,13 @@ export function getUserResources(userId?: string | null): FigmaResource[] {
 export function setUserResources(
   userId: string | null | undefined,
   resources: FigmaResource[]
-): void {
-  if (typeof window === "undefined" || !window.localStorage) return;
+): StorageWriteResult {
+  if (typeof window === "undefined" || !window.localStorage) {
+    return { ok: false, quotaExceeded: false, key: getPartitionKey("resources", userId) };
+  }
   quarantineLegacyDataIfNeeded();
   const key = getPartitionKey("resources", userId);
-  safeSetItem(key, JSON.stringify(resources));
+  return safeSetItem(key, JSON.stringify(resources));
 }
 
 /**
@@ -361,11 +416,13 @@ export function getUserCollections(userId?: string | null): CollectionItem[] {
 export function setUserCollections(
   userId: string | null | undefined,
   collections: CollectionItem[]
-): void {
-  if (typeof window === "undefined" || !window.localStorage) return;
+): StorageWriteResult {
+  if (typeof window === "undefined" || !window.localStorage) {
+    return { ok: false, quotaExceeded: false, key: getPartitionKey("collections", userId) };
+  }
   quarantineLegacyDataIfNeeded();
   const key = getPartitionKey("collections", userId);
-  safeSetItem(key, JSON.stringify(collections));
+  return safeSetItem(key, JSON.stringify(collections));
 }
 
 /**
@@ -396,11 +453,13 @@ export function getUserSavedSearches(userId?: string | null): SavedSearchItem[] 
 export function setUserSavedSearches(
   userId: string | null | undefined,
   items: SavedSearchItem[]
-): void {
-  if (typeof window === "undefined" || !window.localStorage) return;
+): StorageWriteResult {
+  if (typeof window === "undefined" || !window.localStorage) {
+    return { ok: false, quotaExceeded: false, key: getPartitionKey("saved-searches", userId) };
+  }
   quarantineLegacyDataIfNeeded();
   const key = getPartitionKey("saved-searches", userId);
-  safeSetItem(key, JSON.stringify(items));
+  return safeSetItem(key, JSON.stringify(items));
 }
 
 /**
@@ -450,11 +509,13 @@ export function getUserProfile(userId?: string | null): UserProfileData | null {
 export function setUserProfile(
   userId: string | null | undefined,
   profile: UserProfileData
-): void {
-  if (typeof window === "undefined" || !window.localStorage) return;
+): StorageWriteResult {
+  if (typeof window === "undefined" || !window.localStorage) {
+    return { ok: false, quotaExceeded: false, key: getPartitionKey("profile", userId) };
+  }
   quarantineLegacyDataIfNeeded();
   const key = getPartitionKey("profile", userId);
-  safeSetItem(key, JSON.stringify(profile));
+  return safeSetItem(key, JSON.stringify(profile));
 }
 
 /**
@@ -466,25 +527,157 @@ export function clearUserProfile(userId?: string | null): void {
   localStorage.removeItem(key);
 }
 
+function getBackupTimestampMs(key: string, prefix: string): number {
+  const suffix = key.slice(prefix.length);
+  const parsed = Number(suffix);
+  if (Number.isFinite(parsed) && parsed > 0) {
+    return parsed;
+  }
+  return 0;
+}
+
 /**
- * Safely clears user-scoped partitioned vault data (resources, collections, saved searches)
- * without deleting user profile or authentication identity.
+ * Lists migration backup keys belonging strictly to `userId`, sorted newest-first.
+ */
+export function getUserBackupKeys(userId: string): string[] {
+  if (!userId || typeof window === "undefined" || !window.localStorage) return [];
+  const prefix = `${BACKUP_KEY_PREFIX}${userId.trim()}-`;
+  const keys: string[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && k.startsWith(prefix)) {
+      keys.push(k);
+    }
+  }
+  return keys.sort((a, b) => getBackupTimestampMs(b, prefix) - getBackupTimestampMs(a, prefix));
+}
+
+/**
+ * Prunes expired or excess migration backups strictly for `userId`.
+ * By default (`preserveLatest = true`), never deletes the newest valid recovery backup.
+ */
+export function pruneUserBackups(
+  userId: string,
+  options?: { maxCount?: number; ttlMs?: number; nowMs?: number; preserveLatest?: boolean }
+): number {
+  if (!userId || typeof window === "undefined" || !window.localStorage) return 0;
+  const maxCount = Math.max(1, options?.maxCount ?? DEFAULT_MAX_BACKUPS_PER_USER);
+  const ttlMs = Math.max(0, options?.ttlMs ?? DEFAULT_BACKUP_TTL_MS);
+  const nowMs = options?.nowMs ?? Date.now();
+  const preserveLatest = options?.preserveLatest ?? true;
+  const prefix = `${BACKUP_KEY_PREFIX}${userId.trim()}-`;
+
+  const keys = getUserBackupKeys(userId);
+  let removed = 0;
+
+  keys.forEach((key, idx) => {
+    if (preserveLatest && idx === 0) return;
+
+    const ts = getBackupTimestampMs(key, prefix);
+    const isExpired = ttlMs > 0 && ts > 0 && nowMs - ts > ttlMs;
+    const exceedsMax = idx >= maxCount;
+
+    if (isExpired || exceedsMax) {
+      try {
+        localStorage.removeItem(key);
+        removed++;
+      } catch {}
+    }
+  });
+
+  return removed;
+}
+
+/**
+ * Writes a migration safety backup for `userId` and prunes older/expired backups
+ * ONLY after the new backup succeeds (or only prunes backups older than the newest
+ * existing backup when retrying after QuotaExceededError).
+ */
+export function saveUserMigrationBackup(
+  userId: string,
+  payload: unknown,
+  options?: { maxCount?: number; ttlMs?: number; nowMs?: number }
+): { ok: boolean; key: string | null; quotaExceeded: boolean; prunedCount: number } {
+  if (!userId || typeof window === "undefined" || !window.localStorage) {
+    return { ok: false, key: null, quotaExceeded: false, prunedCount: 0 };
+  }
+
+  const nowMs = options?.nowMs ?? Date.now();
+  let newKey = `${BACKUP_KEY_PREFIX}${userId.trim()}-${nowMs}`;
+  if (localStorage.getItem(newKey) !== null) {
+    newKey = `${BACKUP_KEY_PREFIX}${userId.trim()}-${nowMs + 1}`;
+  }
+  const serialized = JSON.stringify(payload);
+
+  let writeRes = safeSetItem(newKey, serialized);
+  let prunedCount = 0;
+
+  // If quota exceeded, free space by pruning only backups older than the newest existing backup
+  if (!writeRes.ok && writeRes.quotaExceeded) {
+    const existingKeys = getUserBackupKeys(userId);
+    for (let i = 1; i < existingKeys.length; i++) {
+      try {
+        localStorage.removeItem(existingKeys[i]);
+        prunedCount++;
+      } catch {}
+    }
+    writeRes = safeSetItem(newKey, serialized);
+  }
+
+  if (!writeRes.ok) {
+    return {
+      ok: false,
+      key: null,
+      quotaExceeded: writeRes.quotaExceeded,
+      prunedCount,
+    };
+  }
+
+  prunedCount += pruneUserBackups(userId, { ...options, nowMs, preserveLatest: true });
+  return { ok: true, key: newKey, quotaExceeded: false, prunedCount };
+}
+
+/**
+ * Deletes all migration backups belonging strictly to `userId`.
+ */
+export function clearUserBackups(userId?: string | null): number {
+  if (!userId || typeof window === "undefined" || !window.localStorage) return 0;
+  const keys = getUserBackupKeys(userId);
+  let removed = 0;
+  for (const k of keys) {
+    try {
+      localStorage.removeItem(k);
+      removed++;
+    } catch {}
+  }
+  return removed;
+}
+
+/**
+ * Safely clears user-scoped partitioned vault data (resources, collections, saved searches,
+ * and user-scoped migration backups) without deleting user profile or authentication identity.
  */
 export function clearUserData(userId?: string | null): void {
   if (typeof window === "undefined" || !window.localStorage) return;
   setUserResources(userId, []);
   setUserCollections(userId, []);
   setUserSavedSearches(userId, []);
+  if (userId) {
+    clearUserBackups(userId);
+  }
 }
 
 /**
- * Clears cached partitioned data for a specific user (e.g. on manual reset or purge).
+ * Clears cached partitioned data and user-scoped backups for a specific user.
  */
 export function clearUserCache(userId?: string | null): void {
   if (typeof window === "undefined" || !window.localStorage) return;
   const types: PartitionDataType[] = ["resources", "collections", "saved-searches", "profile"];
   for (const t of types) {
     localStorage.removeItem(getPartitionKey(t, userId));
+  }
+  if (userId) {
+    clearUserBackups(userId);
   }
 }
 
@@ -515,16 +708,25 @@ export function isGuestDataMigratedTo(userId: string): boolean {
 /**
  * Records that guest data was migrated to a specific user account.
  */
-export function markGuestDataMigratedTo(userId: string): void {
-  if (!userId || typeof window === "undefined" || !window.localStorage) return;
+export function markGuestDataMigratedTo(userId: string): StorageWriteResult {
+  if (!userId || typeof window === "undefined" || !window.localStorage) {
+    return { ok: false, quotaExceeded: false, key: GUEST_STORAGE_KEYS.migratedAccounts };
+  }
   try {
     const accounts = getMigratedGuestAccounts();
     if (!accounts.includes(userId)) {
       accounts.push(userId);
-      safeSetItem(GUEST_STORAGE_KEYS.migratedAccounts, JSON.stringify(accounts));
+      return safeSetItem(GUEST_STORAGE_KEYS.migratedAccounts, JSON.stringify(accounts));
     }
+    return { ok: true, quotaExceeded: false, key: GUEST_STORAGE_KEYS.migratedAccounts };
   } catch (err) {
     console.warn("[PartitionedStorage] Failed to mark guest migration:", err);
+    return {
+      ok: false,
+      quotaExceeded: false,
+      key: GUEST_STORAGE_KEYS.migratedAccounts,
+      errorMessage: err instanceof Error ? err.message : String(err),
+    };
   }
 }
 
@@ -593,6 +795,12 @@ export const partitionedStorage = {
   getUserProfile,
   setUserProfile,
   clearUserProfile,
+  getUserBackupKeys,
+  pruneUserBackups,
+  saveUserMigrationBackup,
+  clearUserBackups,
+  subscribeStorageErrors,
+  getLastStorageError,
   clearUserData,
   clearUserCache,
   getMigratedGuestAccounts,

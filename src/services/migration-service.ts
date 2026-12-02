@@ -174,22 +174,19 @@ export const migrationService = {
       records: [],
     };
 
-    // 1. Create safety backup before touching anything
-    try {
-      const backupKey = `devvault-backup-${userId}-${Date.now()}`;
-      if (typeof window !== "undefined" && window.localStorage) {
-        localStorage.setItem(
-          backupKey,
-          JSON.stringify({
-            userId,
-            timestamp: new Date().toISOString(),
-            resources,
-            collections,
-          })
-        );
-      }
-    } catch (err) {
-      console.warn("Could not save backup:", err);
+    // 1. Create safety backup with bounded retention & expiry before touching anything (LS-02)
+    const backupRes = partitionedStorage.saveUserMigrationBackup(userId, {
+      userId,
+      timestamp: new Date().toISOString(),
+      resources,
+      collections,
+    });
+    if (!backupRes.ok) {
+      console.warn(
+        backupRes.quotaExceeded
+          ? "Could not persist safety backup due to localStorage quota limit; proceeding with non-destructive migration."
+          : "Could not persist safety backup; proceeding with non-destructive migration."
+      );
     }
 
     // 2. Migrate collections first

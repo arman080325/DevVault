@@ -5,9 +5,10 @@ import {
   type SortOption,
   type AdvancedSortOption,
 } from "@/data/figmaResources";
-import { partitionedStorage } from "@/lib/storage/partitioned-storage";
+import { partitionedStorage, GUEST_STORAGE_KEYS } from "@/lib/storage/partitioned-storage";
 
-export const LOCAL_SAVED_SEARCHES_KEY = "devvault-local-saved-searches";
+// Backward-compatible alias pointing strictly to the partitioned guest saved-searches key
+export const LOCAL_SAVED_SEARCHES_KEY = GUEST_STORAGE_KEYS.savedSearches;
 
 export interface CreateSavedSearchInput {
   name: string;
@@ -172,13 +173,66 @@ function setLocalSavedSearches(items: SavedSearchItem[], userId?: string | null)
   partitionedStorage.setUserSavedSearches(userId, items);
 }
 
+interface SavedSearchUserContext {
+  userId: string | null;
+  isAuthenticated: boolean;
+  canCallRemote: boolean;
+  mismatchedSession?: boolean;
+}
+
 /**
- * Resolves the authenticated user ID from Supabase auth session,
- * preventing arbitrary user ID spoofing from untrusted client input.
+ * Resolves user partition & remote capability for saved-search operations.
+ * LS-01: Never silently falls back from a known authenticated user ID to the
+ * guest partition (`null`) when offline or when `supabase.auth.getUser()` fails.
  */
-async function resolveAuthenticatedUserId(providedUserId?: string | null): Promise<string | null> {
+async function resolveSavedSearchContext(
+  providedUserId?: string | null
+): Promise<SavedSearchUserContext> {
   const supabase = getBrowserSupabase();
-  if (!supabase) return providedUserId || null;
+  const isOnline = typeof navigator !== "undefined" ? navigator.onLine !== false : true;
+
+  // Explicit guest mode (`null` or empty string)
+  if (providedUserId === null || (typeof providedUserId === "string" && providedUserId.trim().length === 0)) {
+    return { userId: null, isAuthenticated: false, canCallRemote: false };
+  }
+
+  // Known authenticated user ID from active session state
+  if (typeof providedUserId === "string") {
+    const trustedUserId = providedUserId.trim();
+    if (!supabase || !isOnline) {
+      return { userId: trustedUserId, isAuthenticated: true, canCallRemote: false };
+    }
+
+    try {
+      const {
+        data: { user },
+        error,
+      } = await supabase.auth.getUser();
+
+      if (error || !user) {
+        // Keep the authenticated user's own partition during transient/auth network failure
+        return { userId: trustedUserId, isAuthenticated: true, canCallRemote: false };
+      }
+
+      if (user.id !== trustedUserId) {
+        return {
+          userId: user.id,
+          isAuthenticated: true,
+          canCallRemote: true,
+          mismatchedSession: true,
+        };
+      }
+
+      return { userId: user.id, isAuthenticated: true, canCallRemote: true };
+    } catch {
+      return { userId: trustedUserId, isAuthenticated: true, canCallRemote: false };
+    }
+  }
+
+  // Caller omitted userId (`undefined`): inspect Supabase auth when online
+  if (!supabase || !isOnline) {
+    return { userId: null, isAuthenticated: false, canCallRemote: false };
+  }
 
   try {
     const {
@@ -187,11 +241,11 @@ async function resolveAuthenticatedUserId(providedUserId?: string | null): Promi
     } = await supabase.auth.getUser();
 
     if (error || !user) {
-      return null;
+      return { userId: null, isAuthenticated: false, canCallRemote: false };
     }
-    return user.id;
+    return { userId: user.id, isAuthenticated: true, canCallRemote: true };
   } catch {
-    return providedUserId || null;
+    return { userId: null, isAuthenticated: false, canCallRemote: false };
   }
 }
 
@@ -199,15 +253,15 @@ export const savedSearchService = {
   /**
    * Retrieves saved searches for the active user.
    * Respects Supabase RLS and orders by last_used_at DESC, created_at DESC.
-   * Falls back to localStorage when unauthenticated or in offline mode.
+   * Falls back to the user's own partitioned localStorage when offline or on remote error.
    */
   async getSavedSearches(userId?: string | null): Promise<SavedSearchItem[]> {
     const supabase = getBrowserSupabase();
-    const resolvedUserId = await resolveAuthenticatedUserId(userId);
+    const ctx = await resolveSavedSearchContext(userId);
 
-    // Guest / Offline fallback
-    if (!supabase || !resolvedUserId) {
-      const local = getLocalSavedSearches(resolvedUserId);
+    // Guest or Authenticated-Offline fallback (strictly scoped to ctx.userId)
+    if (!supabase || !ctx.userId || !ctx.canCallRemote) {
+      const local = getLocalSavedSearches(ctx.userId);
       return sortSavedSearches(local);
     }
 
@@ -215,7 +269,7 @@ export const savedSearchService = {
       const { data, error } = await supabase
         .from("saved_searches")
         .select("*")
-        .eq("user_id", resolvedUserId)
+        .eq("user_id", ctx.userId)
         .order("last_used_at", { ascending: false })
         .order("created_at", { ascending: false });
 
@@ -226,12 +280,12 @@ export const savedSearchService = {
       if (!data) return [];
       const mapped = data.map(mapRowToSavedSearchItem);
 
-      // Keep local storage cache in sync for offline availability
-      setLocalSavedSearches(mapped, resolvedUserId);
+      // Keep user's partitioned local storage cache in sync for offline availability
+      setLocalSavedSearches(mapped, ctx.userId);
       return mapped;
     } catch (err) {
-      console.warn("getSavedSearches remote error, falling back to local storage:", err);
-      const local = getLocalSavedSearches(resolvedUserId);
+      console.warn("getSavedSearches remote error, falling back to user partitioned cache:", err);
+      const local = getLocalSavedSearches(ctx.userId);
       return sortSavedSearches(local);
     }
   },
@@ -249,11 +303,14 @@ export const savedSearchService = {
     validateDateBoundaries(input.dateFrom, input.dateTo);
 
     const supabase = getBrowserSupabase();
-    const resolvedUserId = await resolveAuthenticatedUserId(userId);
+    const ctx = await resolveSavedSearchContext(userId);
+    if (ctx.mismatchedSession) {
+      throw new Error("Active session changed; aborting saved search creation.");
+    }
 
-    // Guest / Demo mode via localStorage
-    if (!supabase || !resolvedUserId) {
-      const existing = getLocalSavedSearches(resolvedUserId);
+    // Guest or Authenticated-Offline mode via user's own partition
+    if (!supabase || !ctx.userId || !ctx.canCallRemote) {
+      const existing = getLocalSavedSearches(ctx.userId);
       const isDuplicate = existing.some(
         (s) => s.name.toLowerCase() === validatedName.toLowerCase()
       );
@@ -264,6 +321,7 @@ export const savedSearchService = {
       const now = new Date().toISOString();
       const newItem: SavedSearchItem = {
         id: `local-search-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        userId: ctx.userId ?? undefined,
         name: validatedName,
         query: input.query?.trim() || undefined,
         platform: input.platform && input.platform !== "All" ? input.platform.trim() : undefined,
@@ -285,12 +343,12 @@ export const savedSearchService = {
         lastUsedAt: now,
       };
 
-      setLocalSavedSearches([newItem, ...existing], resolvedUserId);
+      setLocalSavedSearches([newItem, ...existing], ctx.userId);
       return newItem;
     }
 
     // Authenticated Supabase persistence
-    const dbPayload = mapInputToDatabaseRow(input, resolvedUserId);
+    const dbPayload = mapInputToDatabaseRow(input, ctx.userId);
 
     const { data, error } = await supabase
       .from("saved_searches")
@@ -311,9 +369,9 @@ export const savedSearchService = {
 
     const created = mapRowToSavedSearchItem(data);
 
-    // Update local cache
-    const existing = getLocalSavedSearches(resolvedUserId);
-    setLocalSavedSearches([created, ...existing.filter((s) => s.id !== created.id)], resolvedUserId);
+    // Update user's local cache
+    const existing = getLocalSavedSearches(ctx.userId);
+    setLocalSavedSearches([created, ...existing.filter((s) => s.id !== created.id)], ctx.userId);
 
     return created;
   },
@@ -338,11 +396,14 @@ export const savedSearchService = {
     validateDateBoundaries(updates.dateFrom, updates.dateTo);
 
     const supabase = getBrowserSupabase();
-    const resolvedUserId = await resolveAuthenticatedUserId(userId);
+    const ctx = await resolveSavedSearchContext(userId);
+    if (ctx.mismatchedSession) {
+      throw new Error("Active session changed; aborting saved search update.");
+    }
 
-    // Guest / Offline mode
-    if (!supabase || !resolvedUserId) {
-      const existing = getLocalSavedSearches(resolvedUserId);
+    // Guest / Authenticated-Offline mode
+    if (!supabase || !ctx.userId || !ctx.canCallRemote) {
+      const existing = getLocalSavedSearches(ctx.userId);
       const index = existing.findIndex((s) => s.id === id);
       if (index === -1) {
         throw new Error(`Saved search with ID "${id}" not found`);
@@ -415,7 +476,7 @@ export const savedSearchService = {
       };
 
       existing[index] = updated;
-      setLocalSavedSearches(existing, resolvedUserId);
+      setLocalSavedSearches(existing, ctx.userId);
       return updated;
     }
 
@@ -451,7 +512,7 @@ export const savedSearchService = {
       .from("saved_searches")
       .update(dbPayload)
       .eq("id", id)
-      .eq("user_id", resolvedUserId)
+      .eq("user_id", ctx.userId)
       .select("*")
       .single();
 
@@ -475,11 +536,11 @@ export const savedSearchService = {
     const updated = mapRowToSavedSearchItem(data);
 
     // Update local cache
-    const existing = getLocalSavedSearches(resolvedUserId);
+    const existing = getLocalSavedSearches(ctx.userId);
     const idx = existing.findIndex((s) => s.id === id);
     if (idx !== -1) {
       existing[idx] = updated;
-      setLocalSavedSearches(existing, resolvedUserId);
+      setLocalSavedSearches(existing, ctx.userId);
     }
 
     return updated;
@@ -494,13 +555,16 @@ export const savedSearchService = {
     if (!id || typeof id !== "string") return false;
 
     const supabase = getBrowserSupabase();
-    const resolvedUserId = await resolveAuthenticatedUserId(userId);
+    const ctx = await resolveSavedSearchContext(userId);
+    if (ctx.mismatchedSession) {
+      throw new Error("Active session changed; aborting saved search deletion.");
+    }
 
-    // Guest / Offline mode
-    if (!supabase || !resolvedUserId) {
-      const existing = getLocalSavedSearches(resolvedUserId);
+    // Guest / Authenticated-Offline mode
+    if (!supabase || !ctx.userId || !ctx.canCallRemote) {
+      const existing = getLocalSavedSearches(ctx.userId);
       const filtered = existing.filter((s) => s.id !== id);
-      setLocalSavedSearches(filtered, resolvedUserId);
+      setLocalSavedSearches(filtered, ctx.userId);
       return true;
     }
 
@@ -509,15 +573,15 @@ export const savedSearchService = {
       .from("saved_searches")
       .delete()
       .eq("id", id)
-      .eq("user_id", resolvedUserId);
+      .eq("user_id", ctx.userId);
 
     if (error) {
       throw new Error(`Failed to delete saved search: ${error.message}`);
     }
 
     // Keep local cache in sync
-    const existing = getLocalSavedSearches(resolvedUserId);
-    setLocalSavedSearches(existing.filter((s) => s.id !== id), resolvedUserId);
+    const existing = getLocalSavedSearches(ctx.userId);
+    setLocalSavedSearches(existing.filter((s) => s.id !== id), ctx.userId);
     return true;
   },
 
@@ -530,15 +594,16 @@ export const savedSearchService = {
 
     const now = new Date().toISOString();
     const supabase = getBrowserSupabase();
-    const resolvedUserId = await resolveAuthenticatedUserId(userId);
+    const ctx = await resolveSavedSearchContext(userId);
+    if (ctx.mismatchedSession) return;
 
-    // Guest / Offline mode
-    if (!supabase || !resolvedUserId) {
-      const existing = getLocalSavedSearches(resolvedUserId);
+    // Guest / Authenticated-Offline mode
+    if (!supabase || !ctx.userId || !ctx.canCallRemote) {
+      const existing = getLocalSavedSearches(ctx.userId);
       const item = existing.find((s) => s.id === id);
       if (item) {
         item.lastUsedAt = now;
-        setLocalSavedSearches(existing, resolvedUserId);
+        setLocalSavedSearches(existing, ctx.userId);
       }
       return;
     }
@@ -549,7 +614,7 @@ export const savedSearchService = {
         .from("saved_searches")
         .update({ last_used_at: now })
         .eq("id", id)
-        .eq("user_id", resolvedUserId);
+        .eq("user_id", ctx.userId);
 
       if (error) {
         console.warn("recordSavedSearchUsed remote error:", error);
@@ -559,11 +624,11 @@ export const savedSearchService = {
     }
 
     // Keep local cache in sync
-    const existing = getLocalSavedSearches(resolvedUserId);
+    const existing = getLocalSavedSearches(ctx.userId);
     const item = existing.find((s) => s.id === id);
     if (item) {
       item.lastUsedAt = now;
-      setLocalSavedSearches(existing, resolvedUserId);
+      setLocalSavedSearches(existing, ctx.userId);
     }
   },
 
