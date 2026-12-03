@@ -83,14 +83,36 @@ export function normalizeUrlForCache(rawUrl: string): string {
   }
 }
 
-export class MetadataCache {
+export type CacheEnforcementMode = 'process-local' | 'distributed';
+
+export interface MetadataCacheStats {
+  size: number;
+  maxItems: number;
+  inFlightCount: number;
+  mode: CacheEnforcementMode;
+}
+
+export interface MetadataCacheBackend {
+  readonly mode: CacheEnforcementMode;
+  get(rawUrl: string): NormalizedMetadata | null;
+  set(rawUrl: string, data: NormalizedMetadata, ttlMs?: number): void;
+  has(rawUrl: string): boolean;
+  delete(rawUrl: string): boolean;
+  clear(): void;
+  size(): number;
+}
+
+export class MetadataCache implements MetadataCacheBackend {
+  readonly mode: CacheEnforcementMode = 'process-local';
   private cache: Map<string, CacheEntry>;
+  private inFlightPromises: Map<string, Promise<NormalizedMetadata>>;
   private maxItems: number;
   private defaultTtlMs: number;
 
   constructor(maxItems: number = DEFAULT_MAX_ITEMS, defaultTtlMs: number = DEFAULT_TTL_MS) {
     this.cache = new Map();
-    this.maxItems = maxItems;
+    this.inFlightPromises = new Map();
+    this.maxItems = Math.max(1, maxItems);
     this.defaultTtlMs = defaultTtlMs;
   }
 
@@ -119,25 +141,70 @@ export class MetadataCache {
   }
 
   /**
-   * Stores an item with TTL. Evicts least recently used item if capacity reached.
+   * Removes all expired entries deterministically.
+   */
+  pruneExpired(now: number = Date.now()): number {
+    let removed = 0;
+    for (const [key, entry] of this.cache.entries()) {
+      if (now > entry.expiresAt) {
+        this.cache.delete(key);
+        removed++;
+      }
+    }
+    return removed;
+  }
+
+  /**
+   * Stores an item with TTL. Prunes expired entries first, then evicts LRU if at capacity.
    */
   set(rawUrl: string, data: NormalizedMetadata, ttlMs?: number): void {
     const key = normalizeUrlForCache(rawUrl);
     const effectiveTtl = ttlMs ?? this.defaultTtlMs;
-    const expiresAt = Date.now() + effectiveTtl;
+    const now = Date.now();
+    const expiresAt = now + effectiveTtl;
 
-    // If key already exists, delete it so re-insert moves to end
     if (this.cache.has(key)) {
       this.cache.delete(key);
     } else if (this.cache.size >= this.maxItems) {
-      // Evict least recently used (first key in map iterator)
-      const oldestKey = this.cache.keys().next().value;
-      if (oldestKey) {
-        this.cache.delete(oldestKey);
+      this.pruneExpired(now);
+      if (this.cache.size >= this.maxItems) {
+        const oldestKey = this.cache.keys().next().value;
+        if (oldestKey) {
+          this.cache.delete(oldestKey);
+        }
       }
     }
 
     this.cache.set(key, { data, expiresAt });
+  }
+
+  /**
+   * Deduplicates concurrent in-flight extractions for the same canonical URL
+   * within this runtime instance.
+   */
+  async dedupeInFlight(
+    rawUrl: string,
+    fetcher: () => Promise<NormalizedMetadata>
+  ): Promise<NormalizedMetadata> {
+    const key = normalizeUrlForCache(rawUrl);
+    const existing = this.inFlightPromises.get(key);
+    if (existing) {
+      return existing;
+    }
+
+    let promise!: Promise<NormalizedMetadata>;
+    promise = (async () => {
+      try {
+        return await fetcher();
+      } finally {
+        if (this.inFlightPromises.get(key) === promise) {
+          this.inFlightPromises.delete(key);
+        }
+      }
+    })();
+
+    this.inFlightPromises.set(key, promise);
+    return promise;
   }
 
   /**
@@ -167,6 +234,7 @@ export class MetadataCache {
    */
   clear(): void {
     this.cache.clear();
+    this.inFlightPromises.clear();
   }
 
   /**
@@ -174,6 +242,15 @@ export class MetadataCache {
    */
   size(): number {
     return this.cache.size;
+  }
+
+  getStats(): MetadataCacheStats {
+    return {
+      size: this.cache.size,
+      maxItems: this.maxItems,
+      inFlightCount: this.inFlightPromises.size,
+      mode: this.mode,
+    };
   }
 }
 
