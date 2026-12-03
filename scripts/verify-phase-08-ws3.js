@@ -1094,6 +1094,213 @@ async function run() {
     );
   });
 
+  // ─── WS3.1: Degraded-Mode Lease Fail-Closed & Queue Durability ───────────────
+  console.log(`\n${BOLD}WS3.1: Degraded-Mode Lease Fail-Closed & Queue Durability${RESET}`);
+
+  await itAsync("[Mocked IDB] 1. IndexedDB unavailable: acquireLease fails closed with storage_unavailable", async () => {
+    await resetAllState();
+    global.indexedDB = undefined;
+    global.window.indexedDB = undefined;
+    offlineQueueDB.resetRecoveryState();
+
+    const rec = await offlineQueueDB.enqueue({
+      ownerUserId: USER_A,
+      idempotencyKey: generateStableUuid(),
+      operationType: "resource_create",
+      resourcePayload: makeResource({ title: "Memory-only item" }),
+    });
+    const lease = await offlineQueueDB.acquireLease(rec.queueId, "tab-1", 30_000);
+    assert.strictEqual(lease.acquired, false);
+    assert.strictEqual(lease.reason, "storage_unavailable");
+  });
+
+  await itAsync("[Mocked IDB] 2. IndexedDB transaction failure: acquireLease fails closed with lease_storage_error", async () => {
+    await resetAllState();
+    const rec = await offlineQueueDB.enqueue({
+      ownerUserId: USER_A,
+      idempotencyKey: generateStableUuid(),
+      operationType: "resource_create",
+      resourcePayload: makeResource({ title: "IDB tx failure item" }),
+    });
+    assert.strictEqual(rec.durable, true);
+
+    mockIDB._state.failNextTxMode = "error";
+    const lease = await offlineQueueDB.acquireLease(rec.queueId, "tab-1", 30_000);
+    assert.strictEqual(lease.acquired, false);
+    assert.strictEqual(lease.reason, "lease_storage_error");
+  });
+
+  await itAsync("[Cross-Tab Sim] 3. Two tab instances cannot independently obtain memory-only leases", async () => {
+    await resetAllState();
+    offlineQueueDB.setDegradedMode(true);
+    const rec = await offlineQueueDB.enqueue({
+      ownerUserId: USER_A,
+      idempotencyKey: generateStableUuid(),
+      operationType: "resource_create",
+      resourcePayload: makeResource({ title: "No memory lease" }),
+    });
+
+    const [l1, l2] = await Promise.all([
+      offlineQueueDB.acquireLease(rec.queueId, "tab-one", 30_000),
+      offlineQueueDB.acquireLease(rec.queueId, "tab-two", 30_000),
+    ]);
+    assert.strictEqual(l1.acquired, false);
+    assert.strictEqual(l2.acquired, false);
+    assert.strictEqual(l1.reason, "storage_unavailable");
+    assert.strictEqual(l2.reason, "storage_unavailable");
+  });
+
+  await itAsync("[Mocked Supabase] 4. Synchronization stops safely when durable lease acquisition fails", async () => {
+    await resetAllState();
+    offlineQueueDB.setDegradedMode(true);
+    await offlineQueueDB.enqueue({
+      ownerUserId: USER_A,
+      idempotencyKey: generateStableUuid(),
+      operationType: "resource_create",
+      resourcePayload: makeResource({ title: "Blocked sync item" }),
+    });
+
+    let rpcCalls = 0;
+    activeSupabaseMock = {
+      auth: {
+        getUser: () => Promise.resolve({ data: { user: { id: USER_A } }, error: null }),
+        getSession: () => Promise.resolve({ data: { session: { user: { id: USER_A } } }, error: null }),
+      },
+      rpc: () => {
+        rpcCalls++;
+        return Promise.resolve({ data: null, error: null });
+      },
+    };
+
+    const events = [];
+    const unsub = offlineSyncService.subscribe((ev) => {
+      if (ev.userId === USER_A) events.push(ev);
+    });
+    const result = await offlineSyncService.synchronize(USER_A);
+    unsub();
+
+    assert.strictEqual(rpcCalls, 0, "Must NOT call Supabase without durable lease");
+    assert.strictEqual(result.synced, 0);
+    const finalEv = events[events.length - 1];
+    assert.strictEqual(finalEv.storageDegraded, true);
+    assert.ok(finalEv.storageWarning && finalEv.storageWarning.length > 0);
+  });
+
+  await itAsync("[Mocked IDB] 5 & 6. Lease renewal and acknowledgement cannot succeed using memory-only state", async () => {
+    await resetAllState();
+    const rec = await offlineQueueDB.enqueue({
+      ownerUserId: USER_A,
+      idempotencyKey: generateStableUuid(),
+      operationType: "resource_create",
+      resourcePayload: makeResource({ title: "Renew/Ack fail-closed" }),
+    });
+    const lease = await offlineQueueDB.acquireLease(rec.queueId, "tab-1", 30_000);
+    assert.strictEqual(lease.acquired, true);
+
+    // Drop into degraded/unavailable storage mode
+    offlineQueueDB.setDegradedMode(true);
+    const renewed = await offlineQueueDB.renewLease(rec.queueId, "tab-1", lease.leaseToken, 30_000);
+    assert.strictEqual(renewed, false);
+
+    const ackUnavailable = await offlineQueueDB.acknowledgeLease(rec.queueId, "tab-1", lease.leaseToken, {
+      action: "complete",
+    });
+    assert.strictEqual(ackUnavailable.ok, false);
+    assert.strictEqual(ackUnavailable.reason, "storage_unavailable");
+
+    // Re-enable IDB and inject transaction error on ack
+    offlineQueueDB.setDegradedMode(false);
+    mockIDB._state.failNextTxMode = "error";
+    const ackTxErr = await offlineQueueDB.acknowledgeLease(rec.queueId, "tab-1", lease.leaseToken, {
+      action: "complete",
+    });
+    assert.strictEqual(ackTxErr.ok, false);
+    assert.strictEqual(ackTxErr.reason, "lease_storage_error");
+  });
+
+  await itAsync("[Mocked IDB] 7 & 8. Enqueue result and callers explicitly identify non-durable memory-only writes", async () => {
+    await resetAllState();
+    const durableRec = await offlineQueueDB.enqueue({
+      ownerUserId: USER_A,
+      idempotencyKey: generateStableUuid(),
+      operationType: "resource_create",
+      resourcePayload: makeResource({ title: "Durable item" }),
+    });
+    assert.strictEqual(durableRec.durable, true);
+    assert.strictEqual(durableRec.persistenceMode, "indexeddb");
+
+    // Degraded mode -> enqueue & resourceService.createResource report memory-only
+    offlineQueueDB.setDegradedMode(true);
+    global.navigator.onLine = false;
+
+    const degradedEvents = [];
+    const unsub = offlineSyncService.subscribe((ev) => {
+      if (ev.userId === USER_A && ev.storageDegraded) degradedEvents.push(ev);
+    });
+    const created = await resourceService.createResource(
+      USER_A,
+      makeResource({ title: "Volatile memory resource" })
+    );
+    await new Promise((r) => setTimeout(r, 5));
+    unsub();
+
+    assert.strictEqual(created.isPendingSync, true);
+    assert.strictEqual(created.isMemoryOnlyPending, true);
+    assert.ok(degradedEvents.length >= 1, "UI listener notified of degraded memory-only write");
+    assert.ok(degradedEvents[0].storageWarning);
+  });
+
+  await itAsync("[Mocked IDB] 9. Recovery after IndexedDB returns preserves original operationId and idempotencyKey", async () => {
+    await resetAllState();
+    offlineQueueDB.setDegradedMode(true);
+    const fixedIdem = generateStableUuid();
+    const fixedOpId = generateStableUuid();
+    const memRec = await offlineQueueDB.enqueue({
+      ownerUserId: USER_A,
+      operationId: fixedOpId,
+      idempotencyKey: fixedIdem,
+      operationType: "resource_create",
+      resourcePayload: makeResource({ id: fixedIdem, title: "Recoverable memory item" }),
+    });
+    assert.strictEqual(memRec.durable, false);
+
+    // Storage recovers
+    offlineQueueDB.resetRecoveryState();
+    const promoted = await offlineQueueDB.promoteMemoryFallbackToIDB();
+    assert.strictEqual(promoted, 1);
+
+    const pending = await offlineQueueDB.getPendingForUser(USER_A);
+    assert.strictEqual(pending.length, 1);
+    assert.strictEqual(pending[0].queueId, memRec.queueId);
+    assert.strictEqual(pending[0].operationId, fixedOpId);
+    assert.strictEqual(pending[0].idempotencyKey, fixedIdem);
+    assert.strictEqual(pending[0].durable, true);
+    assert.strictEqual(pending[0].persistenceMode, "indexeddb");
+
+    // Durable lease & sync now succeed with original idempotencyKey
+    let syncedKey = null;
+    activeSupabaseMock = {
+      auth: {
+        getUser: () => Promise.resolve({ data: { user: { id: USER_A } }, error: null }),
+        getSession: () => Promise.resolve({ data: { session: { user: { id: USER_A } } }, error: null }),
+      },
+      rpc: (fn, params) => {
+        if (fn === "create_resource_atomic") {
+          syncedKey = params.p_id;
+          return Promise.resolve({
+            data: { status: "created", resource: { id: fixedIdem, created_at: new Date().toISOString() } },
+            error: null,
+          });
+        }
+        return Promise.resolve({ data: null, error: null });
+      },
+    };
+
+    const res = await offlineSyncService.synchronize(USER_A);
+    assert.strictEqual(res.synced, 1);
+    assert.strictEqual(syncedKey, fixedIdem);
+  });
+
   console.log(`\n${BOLD}Results:${RESET} ${GREEN}${passCount} passed${RESET}, ${failCount > 0 ? RED : GREEN}${failCount} failed${RESET}\n`);
   process.exit(failCount > 0 ? 1 : 0);
 }
