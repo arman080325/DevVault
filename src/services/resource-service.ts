@@ -498,12 +498,12 @@ export const resourceService = {
             typeof criteria?.bookmarked === "boolean" ? criteria.bookmarked : null,
         };
 
-        let rpcBuilder = (supabase.rpc as any)("search_user_resources", rpcParams, {
+        let rpcBuilder = supabase.rpc("search_user_resources", rpcParams, {
           count: "exact",
         });
 
-        if (criteria?.signal && typeof (rpcBuilder as any).abortSignal === "function") {
-          rpcBuilder = (rpcBuilder as any).abortSignal(criteria.signal);
+        if (criteria?.signal && typeof rpcBuilder.abortSignal === "function") {
+          rpcBuilder = rpcBuilder.abortSignal(criteria.signal);
         }
 
         rpcBuilder = rpcBuilder.range(from, to);
@@ -882,7 +882,7 @@ export const resourceService = {
 
     if (supabase && userId && isOnline) {
       try {
-        const { data: rpcResult, error: rpcError } = await (supabase.rpc as any)(
+        const { data: rpcResult, error: rpcError } = await supabase.rpc(
           "create_resource_atomic",
           {
             p_title: created.title,

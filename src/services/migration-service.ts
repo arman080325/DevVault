@@ -312,7 +312,7 @@ export const migrationService = {
         let insertedId: string | undefined = undefined;
         let duplicateOnInsert = false;
 
-        const { data: rpcResult, error: rpcError } = await (supabase.rpc as any)(
+        const { data: rpcResult, error: rpcError } = await supabase.rpc(
           "create_resource_atomic",
           {
             p_title: item.title.trim(),

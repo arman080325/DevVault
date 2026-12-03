@@ -394,7 +394,78 @@ export interface Database {
       [_ in never]: never;
     };
     Functions: {
-      [_ in never]: never;
+      create_resource_atomic: {
+        Args: {
+          p_title: string;
+          p_id?: string | null;
+          p_original_url?: string | null;
+          p_normalized_url?: string | null;
+          p_description?: string | null;
+          p_thumbnail_url?: string | null;
+          p_source_domain?: string | null;
+          p_platform?: string | null;
+          p_category?: string | null;
+          p_status?: string | null;
+          p_personal_notes?: string | null;
+          p_read_time?: string | null;
+          p_is_pinned?: boolean | null;
+          p_is_favorite?: boolean | null;
+          p_progress?: number | null;
+          p_tags?: string[] | null;
+          p_collection_id?: string | null;
+          p_collection_name?: string | null;
+          p_event_metadata?: Json | null;
+        };
+        Returns: {
+          resource: Database["public"]["Tables"]["resources"]["Row"];
+          tags: string[];
+          collection_id: string | null;
+          collection_name: string | null;
+          activity_event_id: string | null;
+          is_duplicate: boolean;
+        };
+      };
+      search_user_resources: {
+        Args: {
+          search_query?: string | null;
+          filter_platform?: string | null;
+          filter_category?: string | null;
+          filter_status?: string | null;
+          filter_collection?: string | null;
+          filter_tags?: string[] | null;
+          filter_favorite?: boolean | null;
+          filter_pinned?: boolean | null;
+          filter_date_from?: string | null;
+          filter_date_to?: string | null;
+          filter_bookmarked?: boolean | null;
+          page_limit?: number | null;
+          page_offset?: number | null;
+        };
+        Returns: {
+          id: string;
+          user_id: string;
+          title: string;
+          original_url: string | null;
+          normalized_url: string | null;
+          description: string | null;
+          thumbnail_url: string | null;
+          source_domain: string | null;
+          platform: string;
+          category: string;
+          status: ResourceStatusEnum;
+          personal_notes: string | null;
+          read_time: string | null;
+          author_name: string | null;
+          is_pinned: boolean;
+          is_favorite: boolean;
+          progress: number;
+          created_at: string;
+          updated_at: string;
+          explored_at: string | null;
+          rank: number;
+          total_count: number;
+        }[];
+      };
     };
     Enums: {
       [_ in never]: never;

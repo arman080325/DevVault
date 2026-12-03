@@ -804,7 +804,7 @@ class OfflineSyncService {
     };
 
     try {
-      const { data: rpcResult, error: rpcError } = await (supabase.rpc as any)(
+      const { data: rpcResult, error: rpcError } = await supabase.rpc(
         "create_resource_atomic",
         rpcArgs
       );
