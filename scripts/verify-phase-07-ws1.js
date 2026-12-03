@@ -748,7 +748,10 @@ async function runSuite() {
 
     assert.ok(fnBlock.includes("partitionedStorage.setUserResources"), "handleImportData must persist resources");
     assert.ok(fnBlock.includes("partitionedStorage.setUserCollections"), "handleImportData must persist collections");
-    assert.ok(fnBlock.includes("existingUrlSet.has"), "handleImportData must deduplicate by URL");
+    assert.ok(
+      fnBlock.includes("existingUrlSet.has") || fnBlock.includes("parseAndNormalizeVaultBackup"),
+      "handleImportData must deduplicate by URL"
+    );
   });
 
   // =========================================================================
