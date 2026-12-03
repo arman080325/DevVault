@@ -32,7 +32,7 @@
 
 ## 3. Architecture & Design Decisions
 
-- **No mandatory paid external dependencies (`RT-01`):** Preserved zero-dependency local operation via `SlidingWindowRateLimiter` and `MetadataCache` while defining `RateLimiterBackend` and `MetadataCacheBackend` contracts so an external distributed store (e.g., Redis/Upstash/Postgres) can be attached at runtime without changing callers.
+- **No mandatory paid external dependencies (`RT-01`):** Preserved zero-dependency local operation via `SlidingWindowRateLimiter` and `MetadataCache`. `MetadataCache` is strictly **process-local** (`mode = 'process-local'`); `MetadataCacheBackend` and `RateLimiterBackend` are TypeScript extension interfaces only—no operational distributed cache or rate-limit adapter is implemented or wired in the repository. `ConfigurableMetadataRateLimiter` operates in `process-local` mode unless an external `RateLimiterBackend` instance is explicitly injected via constructor or `setBackend()`.
 - **Shared budget & fail-fast cancellation (`RT-02`):** `MetadataExtractor.extract()` computes a single `deadlineAt` and passes shrinking `timeoutMs` + `deadlineAt` + `signal` into primary, enrichment, and fallback providers, racing execution via `raceWithDeadlineSignal()` so late completions cannot overwrite cancelled or timed-out outcomes.
 - **Server-only auth decision (`RT-04`):** `src/lib/metadata/auth-config.ts` uses `NODE_ENV`, `VERCEL_ENV`, `ALLOW_DEV_METADATA_TEST_AUTH`, and `METADATA_TEST_AUTH_TOKEN` (>= 16 chars) with `crypto.timingSafeEqual`. `NEXT_PUBLIC_*` variables remain restricted to browser-public Supabase client configuration and never gate security bypasses.
 
@@ -94,11 +94,12 @@
 
 ## 9. Known Limitations & External Infrastructure Requirements
 
-- Without an external shared store (such as Redis/Upstash or a Postgres-backed rate-limit table), `metadataRateLimiter` and `metadataCache` operate in **`process-local`** mode across independent serverless instances and cold starts.
+- Both `metadataCache` and `metadataRateLimiter` operate in **`process-local`** mode in this repository; `MetadataCache` does not support runtime injection of a distributed cache backend, and `ConfigurableMetadataRateLimiter` remains process-local unless an explicit `RateLimiterBackend` adapter is injected by the host runtime.
+- Neither distributed caching nor multi-instance rate-limit enforcement is implemented or tested in this codebase.
 - Live external provider fetches and multi-instance serverless deployments were not executed in this CLI environment; tests used deterministic unit, mocked-fetch, mocked-backend, mocked-auth, and static checks.
 
 ---
 
 ## 10. Rate-Limit Enforcement Scope Statement
 
-In the tested environment, rate limiting is **process-local only** (`enforcementMode: 'process-local'`, advertised via `X-RateLimit-Scope: process-local`). Distributed enforcement is supported via the `RateLimiterBackend` contract (`ConfigurableMetadataRateLimiter`) and verified with a mocked distributed backend, but was **not** tested across multiple live server instances.
+In the tested environment, rate limiting and caching are **process-local only** (`enforcementMode: 'process-local'`, advertised via `X-RateLimit-Scope: process-local`). `RateLimiterBackend` (`ConfigurableMetadataRateLimiter`) is an extension interface verified only against an in-process mocked backend; distributed caching and multi-instance enforcement were **not** implemented or tested.
