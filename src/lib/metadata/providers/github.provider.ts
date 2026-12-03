@@ -5,7 +5,7 @@
  * sub-resource protection (issues, PRs, releases), and website HTML fallback.
  */
 
-import { HTTPError } from '../errors';
+import { CancelledError, HTTPError, TimeoutError } from '../errors';
 import { safeFetchJson } from '../safe-fetch';
 import { MetadataExtractionOptions, NormalizedMetadata } from '../types';
 import { sanitizeMediaUrl } from './oembed.client';
@@ -146,11 +146,21 @@ export class GitHubProvider implements MetadataProvider {
       const apiUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
       const res = await safeFetchJson<GitHubRepoResponse>(apiUrl, {
         headers,
-        timeoutMs: 5000,
+        timeoutMs: options?.timeoutMs ?? 5000,
+        deadlineAt: options?.deadlineAt,
+        signal: options?.signal,
       });
 
       repoData = res.data;
     } catch (apiErr) {
+      if (
+        apiErr instanceof CancelledError ||
+        (apiErr instanceof TimeoutError &&
+          typeof options?.deadlineAt === 'number' &&
+          Date.now() >= options.deadlineAt)
+      ) {
+        throw apiErr;
+      }
       if (apiErr instanceof HTTPError) {
         if (apiErr.httpStatus === 403 || apiErr.httpStatus === 429) {
           rateLimitExhausted = true;

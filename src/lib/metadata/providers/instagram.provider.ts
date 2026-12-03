@@ -6,6 +6,7 @@
  * to public HTML metadata or returning manual_required when gated by login wall.
  */
 
+import { CancelledError, TimeoutError } from '../errors';
 import { MetadataExtractionOptions, NormalizedMetadata } from '../types';
 import { oEmbedClient, sanitizeMediaUrl } from './oembed.client';
 import { MetadataProvider } from './types';
@@ -92,13 +93,26 @@ export class InstagramProvider implements MetadataProvider {
         const oembed = await oEmbedClient.fetchOEmbed(
           'https://graph.facebook.com/v19.0/instagram_oembed',
           canonicalUrl,
-          { access_token: metaToken }
+          { access_token: metaToken },
+          {
+            timeoutMs: options?.timeoutMs,
+            deadlineAt: options?.deadlineAt,
+            signal: options?.signal,
+          }
         );
 
         title = oembed.title || null;
         author = oembed.author_name || null;
         image = sanitizeMediaUrl(oembed.thumbnail_url);
       } catch (oembedErr) {
+        if (
+          oembedErr instanceof CancelledError ||
+          (oembedErr instanceof TimeoutError &&
+            typeof options?.deadlineAt === 'number' &&
+            Date.now() >= options.deadlineAt)
+        ) {
+          throw oembedErr;
+        }
         warnings.push(`Official Meta oEmbed failed: ${(oembedErr as Error).message}`);
       }
     } else {

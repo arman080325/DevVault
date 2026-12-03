@@ -54,6 +54,10 @@ export interface NormalizedMetadata {
 export interface MetadataExtractionOptions {
   /** Maximum network request duration in milliseconds (default: 6000ms) */
   timeoutMs?: number;
+  /** Shared absolute epoch timestamp (ms) by which all provider hops must finish */
+  deadlineAt?: number;
+  /** Caller-controlled cancellation signal */
+  signal?: AbortSignal;
   /** Maximum number of HTTP redirects to follow (default: 5) */
   maxRedirects?: number;
   /** Maximum response body size to stream in bytes (default: 1048576 = 1MB) */

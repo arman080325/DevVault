@@ -5,6 +5,7 @@
  * using official public oEmbed with website HTML and YouTube Data API v3 fallback.
  */
 
+import { CancelledError, TimeoutError } from '../errors';
 import { safeFetchJson } from '../safe-fetch';
 import { MetadataExtractionOptions, NormalizedMetadata } from '../types';
 import { oEmbedClient, sanitizeMediaUrl } from './oembed.client';
@@ -85,7 +86,13 @@ export class YouTubeProvider implements MetadataProvider {
     try {
       const oembed = await oEmbedClient.fetchOEmbed(
         'https://www.youtube.com/oembed',
-        canonicalUrl
+        canonicalUrl,
+        undefined,
+        {
+          timeoutMs: options?.timeoutMs,
+          deadlineAt: options?.deadlineAt,
+          signal: options?.signal,
+        }
       );
 
       title = oembed.title || null;
@@ -94,6 +101,14 @@ export class YouTubeProvider implements MetadataProvider {
         sanitizeMediaUrl(oembed.thumbnail_url) ||
         `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
     } catch (oembedErr) {
+      if (
+        oembedErr instanceof CancelledError ||
+        (oembedErr instanceof TimeoutError &&
+          typeof options?.deadlineAt === 'number' &&
+          Date.now() >= options.deadlineAt)
+      ) {
+        throw oembedErr;
+      }
       warnings.push(`oEmbed extraction failed: ${(oembedErr as Error).message}`);
     }
 
@@ -115,7 +130,11 @@ export class YouTubeProvider implements MetadataProvider {
               };
             };
           }>;
-        }>(apiUrl, { timeoutMs: 4000 });
+        }>(apiUrl, {
+          timeoutMs: options?.timeoutMs ?? 4000,
+          deadlineAt: options?.deadlineAt,
+          signal: options?.signal,
+        });
 
         const item = apiRes.data.items?.[0]?.snippet;
         if (item) {

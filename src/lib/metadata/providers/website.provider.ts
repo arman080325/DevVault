@@ -30,6 +30,8 @@ export class WebsiteProvider implements MetadataProvider {
   ): Promise<NormalizedMetadata> {
     const fetchResult = await safeFetch(url.href, {
       timeoutMs: options?.timeoutMs,
+      deadlineAt: options?.deadlineAt,
+      signal: options?.signal,
       maxRedirects: options?.maxRedirects,
       maxBodySizeBytes: options?.maxBodySizeBytes,
     });

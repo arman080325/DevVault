@@ -68,7 +68,8 @@ export class OEmbedClient {
   async fetchOEmbed(
     trustedEndpoint: string,
     resourceUrl: string,
-    extraParams?: Record<string, string>
+    extraParams?: Record<string, string>,
+    fetchOptions?: { timeoutMs?: number; deadlineAt?: number; signal?: AbortSignal }
   ): Promise<OEmbedResponse> {
     // 1. Verify that the requested endpoint is in our curated whitelist
     const endpointBase = trustedEndpoint.split('?')[0];
@@ -98,7 +99,9 @@ export class OEmbedClient {
     // 4. Securely fetch JSON with connection-level IP pinning and size limits (256KB max)
     const result = await safeFetchJson<Record<string, unknown>>(targetUrl.href, {
       maxBodySizeBytes: 256 * 1024,
-      timeoutMs: 6000,
+      timeoutMs: fetchOptions?.timeoutMs ?? 6000,
+      deadlineAt: fetchOptions?.deadlineAt,
+      signal: fetchOptions?.signal,
     });
 
     const data = result.data;
