@@ -15,7 +15,7 @@ import {
   paginateResources,
 } from "@/lib/search/search-matcher";
 import { resourceCache } from "@/lib/cache/resource-cache";
-import { offlineQueueDB } from "@/lib/offline/offline-queue-db";
+import { offlineQueueDB, generateStableUuid, normalizeQueueStatus } from "@/lib/offline/offline-queue-db";
 import { partitionedStorage, isValidUuid } from "@/lib/storage/partitioned-storage";
 import {
   classifyDbError,
@@ -844,9 +844,7 @@ export const resourceService = {
     const clientUuid =
       resource.remoteId ||
       (resource.id && isValidUuid(resource.id) ? resource.id : undefined) ||
-      (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `res_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`);
+      generateStableUuid();
 
     const nowIso = new Date().toISOString();
     const clientCreatedAt = resource.createdAt || nowIso;
@@ -1006,8 +1004,24 @@ export const resourceService = {
     if (userId && !remoteSaved) {
       try {
         created.isPendingSync = true;
+        // Link dependency if collection was created offline and is still pending sync (WS3-G)
+        let dependsOnKeys: string[] | undefined;
+        if (created.collection) {
+          const pendingQueue = await offlineQueueDB.getPendingForUser(userId);
+          const pendingCol = pendingQueue.find(
+            (q) =>
+              q.operationType === "collection_create" &&
+              String(q.mutationPayload?.name || "").toLowerCase() === created.collection!.toLowerCase()
+          );
+          if (pendingCol) {
+            dependsOnKeys = [pendingCol.idempotencyKey];
+          }
+        }
+
         await offlineQueueDB.enqueue({
-          idempotencyKey: clientUuid || `queue_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
+          idempotencyKey: clientUuid,
+          operationType: "resource_create",
+          dependsOnKeys,
           ownerUserId: userId,
           resourcePayload: created,
           status: "pending",
@@ -1214,27 +1228,7 @@ export const resourceService = {
   ): Promise<void> {
     const supabase = getBrowserSupabase();
 
-    if (supabase && userId) {
-      const updatePayload: any = {
-        updated_at: new Date().toISOString(),
-      };
-      if (updates.title !== undefined) updatePayload.title = updates.title;
-      if (updates.description !== undefined) updatePayload.description = updates.description;
-      if (updates.category !== undefined) updatePayload.category = updates.category;
-      if (updates.status !== undefined) updatePayload.status = updates.status;
-      if (updates.progress !== undefined) updatePayload.progress = updates.progress;
-      if (updates.notes !== undefined) updatePayload.personal_notes = updates.notes;
-      if (updates.pinned !== undefined) updatePayload.is_pinned = updates.pinned;
-      if (updates.favorite !== undefined) updatePayload.is_favorite = updates.favorite;
-      if (updates.length !== undefined) updatePayload.read_time = updates.length;
-      if (updates.url !== undefined) {
-        updatePayload.original_url = updates.url;
-        updatePayload.normalized_url = normalizeUrl(updates.url);
-      }
-      if (updates.status === "Completed" || updates.status === "Exploring") {
-        updatePayload.explored_at = new Date().toISOString();
-      }
-
+    if (userId) {
       const targetId = remoteId || (isValidUuid(id) ? id : undefined);
       const norm = updates.url ? normalizeUrl(updates.url) : null;
       if (!targetId && !norm) {
@@ -1249,40 +1243,115 @@ export const resourceService = {
         );
       }
 
-      let query = supabase.from("resources").update(updatePayload).eq("user_id", userId);
-      if (targetId) {
-        query = query.eq("id", targetId);
-      } else if (norm) {
-        query = query.eq("normalized_url", norm);
+      const isOnline = typeof navigator !== "undefined" ? navigator.onLine !== false : true;
+      let queuedOffline = !supabase || !isOnline;
+
+      if (!queuedOffline && supabase) {
+        const updatePayload: any = {
+          updated_at: new Date().toISOString(),
+        };
+        if (updates.title !== undefined) updatePayload.title = updates.title;
+        if (updates.description !== undefined) updatePayload.description = updates.description;
+        if (updates.category !== undefined) updatePayload.category = updates.category;
+        if (updates.status !== undefined) updatePayload.status = updates.status;
+        if (updates.progress !== undefined) updatePayload.progress = updates.progress;
+        if (updates.notes !== undefined) updatePayload.personal_notes = updates.notes;
+        if (updates.pinned !== undefined) updatePayload.is_pinned = updates.pinned;
+        if (updates.favorite !== undefined) updatePayload.is_favorite = updates.favorite;
+        if (updates.length !== undefined) updatePayload.read_time = updates.length;
+        if (updates.url !== undefined) {
+          updatePayload.original_url = updates.url;
+          updatePayload.normalized_url = norm;
+        }
+        if (updates.status === "Completed" || updates.status === "Exploring") {
+          updatePayload.explored_at = new Date().toISOString();
+        }
+
+        let query = supabase.from("resources").update(updatePayload).eq("user_id", userId);
+        if (targetId) {
+          query = query.eq("id", targetId);
+        } else if (norm) {
+          query = query.eq("normalized_url", norm);
+        }
+
+        try {
+          const { error } = await query;
+          if (error) {
+            throw toRemotePersistenceError(error, "updateResource");
+          }
+        } catch (err) {
+          const classified = classifyDbError(err);
+          if (!classified.retryable && classified.category !== "auth") {
+            throw toRemotePersistenceError(err, "updateResource");
+          }
+          queuedOffline = true;
+        }
       }
 
-      try {
-        const { error } = await query;
-        if (error) {
-          throw toRemotePersistenceError(error, "updateResource");
-        }
-      } catch (err) {
-        throw toRemotePersistenceError(err, "updateResource");
+      if (queuedOffline) {
+        const pendingQueue = await offlineQueueDB.getPendingForUser(userId);
+        const pendingCreate = pendingQueue.find(
+          (q) =>
+            q.operationType === "resource_create" &&
+            normalizeQueueStatus(q.status) !== "completed" &&
+            (q.idempotencyKey === id ||
+              q.resourcePayload?.id === id ||
+              (targetId && q.resourcePayload?.remoteId === targetId))
+        );
+        await offlineQueueDB.enqueue({
+          idempotencyKey: generateStableUuid(),
+          operationType: "resource_update",
+          dependsOnKeys: pendingCreate ? [pendingCreate.idempotencyKey] : undefined,
+          ownerUserId: userId,
+          resourcePayload: {
+            id,
+            remoteId: targetId,
+            title: updates.title || "Resource update",
+            url: updates.url,
+          },
+          mutationPayload: {
+            resourceId: id,
+            remoteId: targetId,
+            url: updates.url,
+            updates,
+          },
+          status: "pending",
+        });
+
+        try {
+          const nowIso = new Date().toISOString();
+          const list = partitionedStorage.getUserResources(userId);
+          const updated = list.map((item) =>
+            item.id === id || (remoteId && (item.remoteId === remoteId || item.id === remoteId))
+              ? { ...item, ...updates, isPendingSync: true, updatedAt: updates.updatedAt || nowIso }
+              : item
+          );
+          partitionedStorage.setUserResources(userId, updated);
+        } catch {}
+        resourceCache.invalidateUser(userId);
+        return;
       }
 
       // Log Activity Event(s) cleanly (non-fatal after resource row update succeeds)
-      try {
-        const eventTypes = deriveUpdateActivityEventTypes(updates);
-        const rows = eventTypes.map((eventType) => ({
-          user_id: userId,
-          resource_id: targetId || null,
-          event_type: eventType,
-          metadata: { title: updates.title, id: targetId || id },
-        }));
+      if (!queuedOffline && supabase) {
+        try {
+          const eventTypes = deriveUpdateActivityEventTypes(updates);
+          const rows = eventTypes.map((eventType) => ({
+            user_id: userId,
+            resource_id: targetId || null,
+            event_type: eventType,
+            metadata: { title: updates.title, id: targetId || id },
+          }));
 
-        const { error: telemetryError } = await (supabase.from("activity_events") as any).insert(
-          rows.length === 1 ? rows[0] : rows
-        );
-        if (telemetryError) {
-          console.warn("[ResourceService] updateResource activity telemetry warning:", telemetryError);
+          const { error: telemetryError } = await (supabase.from("activity_events") as any).insert(
+            rows.length === 1 ? rows[0] : rows
+          );
+          if (telemetryError) {
+            console.warn("[ResourceService] updateResource activity telemetry warning:", telemetryError);
+          }
+        } catch (telemetryErr) {
+          console.warn("[ResourceService] updateResource activity telemetry warning:", telemetryErr);
         }
-      } catch (telemetryErr) {
-        console.warn("[ResourceService] updateResource activity telemetry warning:", telemetryErr);
       }
     }
 
@@ -1310,6 +1379,40 @@ export const resourceService = {
     remoteId?: string
   ): Promise<void> {
     const supabase = getBrowserSupabase();
+    if (userId) {
+      // Coalesce if resource was created offline and never synced to remote yet (NET-03)
+      const pendingQueue = await offlineQueueDB.getPendingForUser(userId);
+      const unsyncedCreates = pendingQueue.filter(
+        (q) =>
+          q.operationType === "resource_create" &&
+          normalizeQueueStatus(q.status) !== "completed" &&
+          (q.idempotencyKey === id ||
+            q.resourcePayload?.id === id ||
+            (remoteId && q.resourcePayload?.remoteId === remoteId))
+      );
+      if (unsyncedCreates.length > 0 && unsyncedCreates.every((q) => normalizeQueueStatus(q.status) !== "processing")) {
+        for (const q of pendingQueue) {
+          if (
+            q.idempotencyKey === id ||
+            q.resourcePayload?.id === id ||
+            (remoteId && q.resourcePayload?.remoteId === remoteId) ||
+            (q.mutationPayload?.resourceId === id)
+          ) {
+            await offlineQueueDB.deleteRecord(q.queueId);
+          }
+        }
+        try {
+          const list = partitionedStorage.getUserResources(userId);
+          const filtered = list.filter((item) =>
+            remoteId ? (item.remoteId !== remoteId && item.id !== remoteId) : item.id !== id
+          );
+          partitionedStorage.setUserResources(userId, filtered);
+        } catch {}
+        resourceCache.invalidateUser(userId);
+        return;
+      }
+    }
+
     if (supabase && userId) {
       const targetId = remoteId || (isValidUuid(id) ? id : undefined);
       const norm = url ? normalizeUrl(url) : null;
@@ -1332,13 +1435,44 @@ export const resourceService = {
         query = query.eq("normalized_url", norm);
       }
 
-      try {
-        const { error } = await query;
-        if (error) {
-          throw toRemotePersistenceError(error, "deleteResource");
+      const isOnline = typeof navigator !== "undefined" ? navigator.onLine !== false : true;
+      let queuedOffline = false;
+
+      if (!isOnline) {
+        queuedOffline = true;
+      } else {
+        try {
+          const { error } = await query;
+          if (error) {
+            throw toRemotePersistenceError(error, "deleteResource");
+          }
+        } catch (err) {
+          const classified = classifyDbError(err);
+          if (!classified.retryable && classified.category !== "auth") {
+            throw toRemotePersistenceError(err, "deleteResource");
+          }
+          queuedOffline = true;
         }
-      } catch (err) {
-        throw toRemotePersistenceError(err, "deleteResource");
+      }
+
+      if (queuedOffline) {
+        await offlineQueueDB.enqueue({
+          idempotencyKey: generateStableUuid(),
+          operationType: "resource_delete",
+          ownerUserId: userId,
+          resourcePayload: {
+            id,
+            remoteId: targetId,
+            title: "Delete resource",
+            url,
+          },
+          mutationPayload: {
+            resourceId: id,
+            remoteId: targetId,
+            url,
+          },
+          status: "pending",
+        });
       }
     }
 

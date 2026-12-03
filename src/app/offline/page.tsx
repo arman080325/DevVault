@@ -97,7 +97,17 @@ export default function OfflinePage() {
               )}
             </button>
 
-            <Link href="/" className="offline-secondary-btn">
+            <Link
+              href="/"
+              className="offline-secondary-btn"
+              aria-disabled={!isOnline}
+              onClick={(event) => {
+                if (typeof navigator !== "undefined" && !navigator.onLine) {
+                  event.preventDefault();
+                  void handleRetry();
+                }
+              }}
+            >
               Return to Vault
             </Link>
           </div>

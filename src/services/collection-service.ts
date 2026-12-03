@@ -1,8 +1,9 @@
 import { getBrowserSupabase } from "@/lib/supabase/client";
 import { CollectionItem, FigmaResource } from "@/data/figmaResources";
 import { mapRowToFigmaResource } from "./resource-service";
-import { partitionedStorage } from "@/lib/storage/partitioned-storage";
-import { toRemotePersistenceError } from "@/lib/supabase/db-errors";
+import { partitionedStorage, isValidUuid } from "@/lib/storage/partitioned-storage";
+import { classifyDbError, toRemotePersistenceError } from "@/lib/supabase/db-errors";
+import { offlineQueueDB, generateStableUuid } from "@/lib/offline/offline-queue-db";
 
 export const collectionService = {
   // Fetch all collections with accurate counts derived from collection_resources
@@ -64,38 +65,69 @@ export const collectionService = {
     item: CollectionItem
   ): Promise<CollectionItem> {
     const supabase = getBrowserSupabase();
-    let createdItem: CollectionItem = { ...item };
+    const stableId = item.id && isValidUuid(item.id) ? item.id.trim() : generateStableUuid();
+    const createdItem: CollectionItem = { ...item, id: stableId };
+    const isOnline = typeof navigator !== "undefined" ? navigator.onLine !== false : true;
 
-    if (supabase && userId) {
-      const { data, error } = await (supabase.from("collections") as any)
-        .upsert(
-          {
-            user_id: userId,
-            name: item.name,
-            description: item.note,
-            cover_tone: item.tone,
-          },
-          { onConflict: "user_id,name" }
-        )
-        .select("id, name, description, cover_tone")
-        .single();
+    if (userId) {
+      let queuedOffline = !supabase || !isOnline;
 
-      if (error) {
-        throw toRemotePersistenceError(error, "createCollection");
-      }
-      if (data) {
-        createdItem.id = data.id;
-
-        // Log Activity: COLLECTION_CREATED (non-fatal telemetry)
+      if (!queuedOffline && supabase) {
         try {
-          await (supabase.from("activity_events") as any).insert({
-            user_id: userId,
-            event_type: "COLLECTION_CREATED",
-            metadata: { name: item.name },
-          });
-        } catch (telemetryErr) {
-          console.warn("createCollection activity telemetry warning:", telemetryErr);
+          const { data, error } = await (supabase.from("collections") as any)
+            .upsert(
+              {
+                id: stableId,
+                user_id: userId,
+                name: item.name,
+                description: item.note,
+                cover_tone: item.tone,
+              },
+              { onConflict: "user_id,name" }
+            )
+            .select("id, name, description, cover_tone")
+            .single();
+
+          if (error) {
+            throw toRemotePersistenceError(error, "createCollection");
+          }
+          if (data) {
+            createdItem.id = data.id;
+
+            // Log Activity: COLLECTION_CREATED (non-fatal telemetry)
+            try {
+              await (supabase.from("activity_events") as any).insert({
+                user_id: userId,
+                event_type: "COLLECTION_CREATED",
+                metadata: { name: item.name },
+              });
+            } catch (telemetryErr) {
+              console.warn("createCollection activity telemetry warning:", telemetryErr);
+            }
+          }
+        } catch (err) {
+          const classified = classifyDbError(err);
+          if (!classified.retryable && classified.category !== "auth") {
+            throw toRemotePersistenceError(err, "createCollection");
+          }
+          queuedOffline = true;
         }
+      }
+
+      if (queuedOffline) {
+        await offlineQueueDB.enqueue({
+          idempotencyKey: stableId,
+          operationType: "collection_create",
+          ownerUserId: userId,
+          resourcePayload: { title: item.name },
+          mutationPayload: {
+            collectionId: stableId,
+            name: item.name,
+            note: item.note,
+            tone: item.tone,
+          },
+          status: "pending",
+        });
       }
     }
 
@@ -114,15 +146,10 @@ export const collectionService = {
     oldName: string,
     newName: string
   ): Promise<void> {
-    const supabase = getBrowserSupabase();
-
-    if (supabase && userId) {
-      const { error } = await (supabase.from("collections") as any)
-        .update({ name: newName })
-        .eq("user_id", userId)
-        .eq("name", oldName);
-      if (error) {
-        throw toRemotePersistenceError(error, "renameCollection");
+    if (userId) {
+      const queuedOffline = await this._remoteRenameCollection(userId, oldName, newName);
+      if (queuedOffline) {
+        await this._enqueueRenameCollection(userId, oldName, newName);
       }
     }
 
@@ -142,6 +169,50 @@ export const collectionService = {
     } catch {}
   },
 
+  async _remoteRenameCollection(userId: string, oldName: string, newName: string): Promise<boolean> {
+    const supabase = getBrowserSupabase();
+    const isOnline = typeof navigator !== "undefined" ? navigator.onLine !== false : true;
+    if (!supabase || !isOnline) return true;
+
+    try {
+      const { error } = await (supabase.from("collections") as any)
+        .update({ name: newName })
+        .eq("user_id", userId)
+        .eq("name", oldName);
+      if (error) {
+        throw toRemotePersistenceError(error, "renameCollection");
+      }
+      return false;
+    } catch (err) {
+      const classified = classifyDbError(err);
+      if (!classified.retryable && classified.category !== "auth") {
+        throw toRemotePersistenceError(err, "renameCollection");
+      }
+      return true;
+    }
+  },
+
+  async _enqueueRenameCollection(userId: string, oldName: string, newName: string): Promise<void> {
+    const pendingQueue = await offlineQueueDB.getPendingForUser(userId);
+    const pendingColCreate = pendingQueue.find(
+      (q) =>
+        q.operationType === "collection_create" &&
+        String(q.mutationPayload?.name || "").toLowerCase() === oldName.toLowerCase()
+    );
+    await offlineQueueDB.enqueue({
+      idempotencyKey: generateStableUuid(),
+      operationType: "collection_update",
+      dependsOnKeys: pendingColCreate ? [pendingColCreate.idempotencyKey] : undefined,
+      ownerUserId: userId,
+      resourcePayload: { title: newName },
+      mutationPayload: {
+        oldName,
+        updates: { name: newName },
+      },
+      status: "pending",
+    });
+  },
+
   // Update collection note and tone
   async updateCollection(
     userId: string | null,
@@ -149,18 +220,45 @@ export const collectionService = {
     updates: { note?: string; tone?: CollectionItem["tone"] }
   ): Promise<void> {
     const supabase = getBrowserSupabase();
+    const isOnline = typeof navigator !== "undefined" ? navigator.onLine !== false : true;
 
-    if (supabase && userId) {
-      const payload: any = {};
-      if (updates.note !== undefined) payload.description = updates.note;
-      if (updates.tone !== undefined) payload.cover_tone = updates.tone;
+    if (userId) {
+      let queuedOffline = !supabase || !isOnline;
 
-      const { error } = await (supabase.from("collections") as any)
-        .update(payload)
-        .eq("user_id", userId)
-        .eq("name", name);
-      if (error) {
-        throw toRemotePersistenceError(error, "updateCollection");
+      if (!queuedOffline && supabase) {
+        try {
+          const payload: any = {};
+          if (updates.note !== undefined) payload.description = updates.note;
+          if (updates.tone !== undefined) payload.cover_tone = updates.tone;
+
+          const { error } = await (supabase.from("collections") as any)
+            .update(payload)
+            .eq("user_id", userId)
+            .eq("name", name);
+          if (error) {
+            throw toRemotePersistenceError(error, "updateCollection");
+          }
+        } catch (err) {
+          const classified = classifyDbError(err);
+          if (!classified.retryable && classified.category !== "auth") {
+            throw toRemotePersistenceError(err, "updateCollection");
+          }
+          queuedOffline = true;
+        }
+      }
+
+      if (queuedOffline) {
+        await offlineQueueDB.enqueue({
+          idempotencyKey: generateStableUuid(),
+          operationType: "collection_update",
+          ownerUserId: userId,
+          resourcePayload: { title: name },
+          mutationPayload: {
+            oldName: name,
+            updates,
+          },
+          status: "pending",
+        });
       }
     }
 
@@ -179,19 +277,8 @@ export const collectionService = {
     name: string,
     collectionId?: string
   ): Promise<void> {
-    const supabase = getBrowserSupabase();
-
-    if (supabase && userId) {
-      let query = (supabase.from("collections") as any).delete().eq("user_id", userId);
-      if (collectionId) {
-        query = query.eq("id", collectionId);
-      } else {
-        query = query.eq("name", name);
-      }
-      const { error } = await query;
-      if (error) {
-        throw toRemotePersistenceError(error, "deleteCollection");
-      }
+    if (userId) {
+      await this._remoteOrEnqueueDeleteCollection(userId, name, collectionId);
     }
 
     try {
@@ -212,6 +299,51 @@ export const collectionService = {
     } catch {}
   },
 
+  async _remoteOrEnqueueDeleteCollection(
+    userId: string,
+    name: string,
+    collectionId?: string
+  ): Promise<void> {
+    const supabase = getBrowserSupabase();
+    const isOnline = typeof navigator !== "undefined" ? navigator.onLine !== false : true;
+    let queuedOffline = !supabase || !isOnline;
+
+    if (!queuedOffline && supabase) {
+      try {
+        let query = (supabase.from("collections") as any).delete().eq("user_id", userId);
+        if (collectionId) {
+          query = query.eq("id", collectionId);
+        } else {
+          query = query.eq("name", name);
+        }
+        const { error } = await query;
+        if (error) {
+          throw toRemotePersistenceError(error, "deleteCollection");
+        }
+      } catch (err) {
+        const classified = classifyDbError(err);
+        if (!classified.retryable && classified.category !== "auth") {
+          throw toRemotePersistenceError(err, "deleteCollection");
+        }
+        queuedOffline = true;
+      }
+    }
+
+    if (queuedOffline) {
+      await offlineQueueDB.enqueue({
+        idempotencyKey: generateStableUuid(),
+        operationType: "collection_delete",
+        ownerUserId: userId,
+        resourcePayload: { title: name },
+        mutationPayload: {
+          collectionId,
+          name,
+        },
+        status: "pending",
+      });
+    }
+  },
+
   // Add resource to collection
   async addResourceToCollection(
     userId: string | null,
@@ -219,38 +351,74 @@ export const collectionService = {
     resourceRemoteId: string
   ): Promise<void> {
     const supabase = getBrowserSupabase();
-    if (!supabase || !userId) return;
+    if (!userId) return;
+    const isOnline = typeof navigator !== "undefined" ? navigator.onLine !== false : true;
 
-    // Find collection id
-    const { data: col, error: findErr } = await (supabase.from("collections") as any)
-      .select("id")
-      .eq("user_id", userId)
-      .eq("name", collectionName)
-      .single();
-
-    if (findErr) {
-      throw toRemotePersistenceError(findErr, "addResourceToCollection:find");
-    }
-    if (!col) return;
-
-    const { error: linkErr } = await (supabase.from("collection_resources") as any).insert({
-      collection_id: col.id,
-      resource_id: resourceRemoteId,
-    });
-    if (linkErr && linkErr.code !== "23505") {
-      throw toRemotePersistenceError(linkErr, "addResourceToCollection:insert");
-    }
-
-    // Log activity (non-fatal telemetry)
-    try {
-      await (supabase.from("activity_events") as any).insert({
-        user_id: userId,
-        resource_id: resourceRemoteId,
-        event_type: "COLLECTION_ADDED",
-        metadata: { collection: collectionName },
+    const enqueueLink = async () => {
+      const pendingQueue = await offlineQueueDB.getPendingForUser(userId);
+      const pendingColCreate = pendingQueue.find(
+        (q) =>
+          q.operationType === "collection_create" &&
+          String(q.mutationPayload?.name || "").toLowerCase() === collectionName.toLowerCase()
+      );
+      await offlineQueueDB.enqueue({
+        idempotencyKey: generateStableUuid(),
+        operationType: "collection_link",
+        dependsOnKeys: pendingColCreate ? [pendingColCreate.idempotencyKey] : undefined,
+        ownerUserId: userId,
+        resourcePayload: { id: resourceRemoteId, remoteId: resourceRemoteId, title: collectionName },
+        mutationPayload: {
+          resourceId: resourceRemoteId,
+          resourceRemoteId,
+          collectionName,
+          action: "add",
+        },
+        status: "pending",
       });
-    } catch (telemetryErr) {
-      console.warn("addResourceToCollection activity telemetry warning:", telemetryErr);
+    };
+
+    if (!supabase || !isOnline) {
+      await enqueueLink();
+      return;
+    }
+
+    try {
+      const { data: col, error: findErr } = await (supabase.from("collections") as any)
+        .select("id")
+        .eq("user_id", userId)
+        .eq("name", collectionName)
+        .single();
+
+      if (findErr) {
+        throw toRemotePersistenceError(findErr, "addResourceToCollection:find");
+      }
+      if (!col) return;
+
+      const { error: linkErr } = await (supabase.from("collection_resources") as any).insert({
+        collection_id: col.id,
+        resource_id: resourceRemoteId,
+      });
+      if (linkErr && linkErr.code !== "23505") {
+        throw toRemotePersistenceError(linkErr, "addResourceToCollection:insert");
+      }
+
+      // Log activity (non-fatal telemetry)
+      try {
+        await (supabase.from("activity_events") as any).insert({
+          user_id: userId,
+          resource_id: resourceRemoteId,
+          event_type: "COLLECTION_ADDED",
+          metadata: { collection: collectionName },
+        });
+      } catch (telemetryErr) {
+        console.warn("addResourceToCollection activity telemetry warning:", telemetryErr);
+      }
+    } catch (err) {
+      const classified = classifyDbError(err);
+      if (!classified.retryable && classified.category !== "auth") {
+        throw toRemotePersistenceError(err, "addResourceToCollection");
+      }
+      await enqueueLink();
     }
   },
 
@@ -261,25 +429,55 @@ export const collectionService = {
     resourceRemoteId: string
   ): Promise<void> {
     const supabase = getBrowserSupabase();
-    if (!supabase || !userId) return;
+    if (!userId) return;
+    const isOnline = typeof navigator !== "undefined" ? navigator.onLine !== false : true;
 
-    const { data: col, error: findErr } = await (supabase.from("collections") as any)
-      .select("id")
-      .eq("user_id", userId)
-      .eq("name", collectionName)
-      .single();
+    const enqueueUnlink = async () => {
+      await offlineQueueDB.enqueue({
+        idempotencyKey: generateStableUuid(),
+        operationType: "collection_link",
+        ownerUserId: userId,
+        resourcePayload: { id: resourceRemoteId, remoteId: resourceRemoteId, title: collectionName },
+        mutationPayload: {
+          resourceId: resourceRemoteId,
+          resourceRemoteId,
+          collectionName,
+          action: "remove",
+        },
+        status: "pending",
+      });
+    };
 
-    if (findErr) {
-      throw toRemotePersistenceError(findErr, "removeResourceFromCollection:find");
+    if (!supabase || !isOnline) {
+      await enqueueUnlink();
+      return;
     }
-    if (!col) return;
 
-    const { error: delErr } = await (supabase.from("collection_resources") as any)
-      .delete()
-      .eq("collection_id", col.id)
-      .eq("resource_id", resourceRemoteId);
-    if (delErr) {
-      throw toRemotePersistenceError(delErr, "removeResourceFromCollection:delete");
+    try {
+      const { data: col, error: findErr } = await (supabase.from("collections") as any)
+        .select("id")
+        .eq("user_id", userId)
+        .eq("name", collectionName)
+        .single();
+
+      if (findErr) {
+        throw toRemotePersistenceError(findErr, "removeResourceFromCollection:find");
+      }
+      if (!col) return;
+
+      const { error: delErr } = await (supabase.from("collection_resources") as any)
+        .delete()
+        .eq("collection_id", col.id)
+        .eq("resource_id", resourceRemoteId);
+      if (delErr) {
+        throw toRemotePersistenceError(delErr, "removeResourceFromCollection:delete");
+      }
+    } catch (err) {
+      const classified = classifyDbError(err);
+      if (!classified.retryable && classified.category !== "auth") {
+        throw toRemotePersistenceError(err, "removeResourceFromCollection");
+      }
+      await enqueueUnlink();
     }
   },
 

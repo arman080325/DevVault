@@ -24,6 +24,8 @@ import { migrationService } from "@/services/migration-service";
 import { offlineSyncService } from "@/services/offline-sync-service";
 import { offlineQueueDB } from "@/lib/offline/offline-queue-db";
 import { partitionedStorage, DEFAULT_GUEST_PROFILE } from "@/lib/storage/partitioned-storage";
+import { crossTabSync } from "@/lib/sync/cross-tab-sync";
+import { resourceCache } from "@/lib/cache/resource-cache";
 import {
   createVaultBackupPayload,
   parseAndNormalizeVaultBackup,
@@ -98,6 +100,7 @@ function DashboardContent() {
   const searchParams = useSearchParams();
   const urlTab = searchParams.get("tab") as NavPage | null;
   const urlTheme = searchParams.get("theme") as "light" | "dark" | null;
+  const urlResourceId = searchParams.get("resource");
   const isModalParam = searchParams.get("modal") === "capture";
 
   const [page, setPage] = React.useState<NavPage>(urlTab || "home");
@@ -529,8 +532,18 @@ function DashboardContent() {
       if (event.userId === authUser.id) {
         setPendingSyncCount(event.pendingCount);
         setIsSyncEngineActive(event.isSyncing);
-        if (event.lastError) {
+        if (event.lastError || event.failedPermanentCount > 0) {
           setSyncError(true);
+        } else if (!event.isSyncing && event.failedPermanentCount === 0) {
+          setSyncError(false);
+        }
+
+        if (!event.isSyncing && (event.syncedCount > 0 || event.failedCount > 0)) {
+          if (isMountedRef.current && activeUserIdRef.current === authUser.id) {
+            setResources(partitionedStorage.getUserResources(authUser.id));
+            setCollections(partitionedStorage.getUserCollections(authUser.id));
+            triggerSearchRefresh();
+          }
         }
       }
     });
@@ -542,7 +555,7 @@ function DashboardContent() {
     return () => {
       unsubscribe();
     };
-  }, [authUser]);
+  }, [authUser, triggerSearchRefresh]);
 
   const syncStatus: "synced" | "local" | "syncing" | "error" | "offline" = React.useMemo(() => {
     if (!isOnline) return "offline";
@@ -562,11 +575,16 @@ function DashboardContent() {
 
   const handleSignOut = React.useCallback(async () => {
     try {
+      const prevUser = activeUserIdRef.current;
       authEpochRef.current += 1;
+      const signOutEpoch = authEpochRef.current;
       activeUserIdRef.current = null;
       offlineSyncService.cancel();
       setPendingSyncCount(0);
       setIsSyncEngineActive(false);
+      if (prevUser) {
+        crossTabSync.publish("AUTH_SIGNED_OUT", prevUser, signOutEpoch);
+      }
       await authService.signOut();
       setAuthUser(null);
       setAuthSession(null);
@@ -597,6 +615,68 @@ function DashboardContent() {
       console.warn("Sign out error:", err);
     }
   }, [showToast]);
+
+  // Cross-tab synchronization subscription (LS-05)
+  React.useEffect(() => {
+    return crossTabSync.subscribe({
+      getActiveUserId: () => activeUserIdRef.current ?? null,
+      getAuthEpoch: () => authEpochRef.current,
+      onEvent: (event) => {
+        if (!isMountedRef.current) return;
+        const targetUserId = activeUserIdRef.current ?? null;
+        if (event.ownerUserId !== targetUserId) return;
+
+        if (event.type === "RESOURCES_MUTATED") {
+          setResources(partitionedStorage.getUserResources(targetUserId));
+          triggerSearchRefresh();
+        } else if (event.type === "COLLECTIONS_MUTATED") {
+          setCollections(partitionedStorage.getUserCollections(targetUserId));
+        } else if (event.type === "QUEUE_UPDATED" && targetUserId) {
+          offlineSyncService
+            .getPendingCount(targetUserId)
+            .then((count) => {
+              if (isMountedRef.current && activeUserIdRef.current === targetUserId) {
+                setPendingSyncCount(count);
+              }
+            })
+            .catch(() => {});
+        } else if (event.type === "CACHE_INVALIDATED" && targetUserId) {
+          resourceCache.invalidateUser(targetUserId, { suppressBroadcast: true });
+          triggerSearchRefresh();
+        } else if (event.type === "AUTH_SIGNED_OUT" && targetUserId !== null) {
+          void handleSignOut();
+        }
+      },
+    });
+  }, [authUser, triggerSearchRefresh, handleSignOut]);
+
+  // Local ?resource=<id> deep-link resolution without offline redirect loops (NET-04)
+  const resolvedUrlResourceRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!urlResourceId) {
+      resolvedUrlResourceRef.current = null;
+      return;
+    }
+    if (authStatus === "initializing" || resolvedUrlResourceRef.current === urlResourceId) {
+      return;
+    }
+
+    const activeUid = authUser?.id ?? null;
+    const found =
+      resources.find((r) => r.id === urlResourceId) ||
+      partitionedStorage.getUserResources(activeUid).find((r) => r.id === urlResourceId);
+
+    if (found) {
+      resolvedUrlResourceRef.current = urlResourceId;
+      setSelectedResource(found);
+      return;
+    }
+
+    if (resources.length > 0 || authStatus === "guest" || (typeof navigator !== "undefined" && !navigator.onLine)) {
+      resolvedUrlResourceRef.current = urlResourceId;
+      showToast("Requested resource was not found locally");
+    }
+  }, [urlResourceId, authStatus, authUser, resources, showToast]);
 
   const handleRunMigration = React.useCallback(async () => {
     if (!authUser) return;

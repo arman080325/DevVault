@@ -1,6 +1,16 @@
 import { getBrowserSupabase } from "@/lib/supabase/client";
-import { offlineQueueDB, QueueRecord } from "@/lib/offline/offline-queue-db";
-import { normalizeUrl } from "./resource-service";
+import {
+  offlineQueueDB,
+  QueueRecord,
+  QueueOperationType,
+  QueueStatusSummary,
+  normalizeQueueStatus,
+  generateStableUuid,
+} from "@/lib/offline/offline-queue-db";
+import {
+  normalizeUrl,
+  deriveUpdateActivityEventTypes,
+} from "./resource-service";
 import { resourceCache } from "@/lib/cache/resource-cache";
 import { partitionedStorage, isValidUuid } from "@/lib/storage/partitioned-storage";
 import {
@@ -8,17 +18,42 @@ import {
   toRemotePersistenceError,
   unwrapAtomicRpcResource,
 } from "@/lib/supabase/db-errors";
+import { crossTabSync } from "@/lib/sync/cross-tab-sync";
 
 export interface SyncProgressEvent {
   userId: string;
   isSyncing: boolean;
   pendingCount: number;
+  processingCount: number;
+  failedRetryableCount: number;
+  failedPermanentCount: number;
+  completedCount: number;
+  conflictCount: number;
   syncedCount: number;
   failedCount: number;
   lastError: string | null;
 }
 
 export type SyncListener = (event: SyncProgressEvent) => void;
+
+const OPERATION_PRIORITY: Record<QueueOperationType, number> = {
+  collection_create: 0,
+  collection_update: 1,
+  resource_create: 2,
+  resource_update: 3,
+  collection_link: 4,
+  resource_delete: 5,
+  collection_delete: 6,
+};
+
+export function sortQueueRecordsByDependency(records: QueueRecord[]): QueueRecord[] {
+  return [...records].sort((a, b) => {
+    const pA = OPERATION_PRIORITY[a.operationType || "resource_create"] ?? 2;
+    const pB = OPERATION_PRIORITY[b.operationType || "resource_create"] ?? 2;
+    if (pA !== pB) return pA - pB;
+    return (a.sequence ?? 0) - (b.sequence ?? 0);
+  });
+}
 
 /**
  * Distinguishes authentication and session expiration errors
@@ -41,6 +76,11 @@ class OfflineSyncService {
   private currentSyncUserId: string | null = null;
   private listeners: Set<SyncListener> = new Set();
   private maxAttempts = 5;
+  private readonly tabOwnerId = generateStableUuid();
+
+  public getTabOwnerId(): string {
+    return this.tabOwnerId;
+  }
 
   /**
    * Immediately aborts or cancels active synchronization (e.g. on user sign-out).
@@ -68,22 +108,66 @@ class OfflineSyncService {
     });
   }
 
+  private async emitSummaryForUser(
+    userId: string,
+    opts: { isSyncing: boolean; syncedCount: number; failedCount: number; lastError: string | null }
+  ): Promise<QueueStatusSummary> {
+    const summary = await this.getQueueSummary(userId);
+    this.emit({
+      userId,
+      isSyncing: opts.isSyncing,
+      pendingCount: summary.activePendingTotal,
+      processingCount: summary.processing,
+      failedRetryableCount: summary.failedRetryable,
+      failedPermanentCount: summary.failedPermanent,
+      completedCount: summary.completed,
+      conflictCount: summary.conflict,
+      syncedCount: opts.syncedCount,
+      failedCount: opts.failedCount,
+      lastError: opts.lastError,
+    });
+    return summary;
+  }
+
   /**
-   * Returns the count of pending or failed records for a specific account.
+   * Authoritative status summary for UI accounting (never counts failed_permanent as syncing).
+   */
+  async getQueueSummary(userId: string): Promise<QueueStatusSummary> {
+    return offlineQueueDB.getQueueSummary(userId);
+  }
+
+  /**
+   * Returns the count of actively pending/retryable/processing records for an account.
+   * Permanently failed and conflict items are excluded so they never appear "syncing".
    */
   async getPendingCount(userId: string): Promise<number> {
     if (!userId || userId === "guest") return 0;
     try {
-      const records = await offlineQueueDB.getPendingForUser(userId);
-      return records.filter((r) => r.status === "pending" || r.status === "failed").length;
+      const summary = await offlineQueueDB.getQueueSummary(userId);
+      return summary.activePendingTotal;
     } catch {
       return 0;
     }
   }
 
   /**
+   * Manually resets a failed item back to pending and notifies UI & sibling tabs.
+   */
+  async retryFailedItem(userId: string, queueId: string): Promise<void> {
+    if (!userId || userId === "guest") return;
+    await offlineQueueDB.retryRecord(queueId);
+    crossTabSync.publish("QUEUE_UPDATED", userId);
+    await this.emitSummaryForUser(userId, {
+      isSyncing: false,
+      syncedCount: 0,
+      failedCount: 0,
+      lastError: null,
+    });
+  }
+
+  /**
    * Primary synchronization orchestrator.
-   * Processes all pending items for the authenticated user with strict account isolation.
+   * Uses atomic IndexedDB leases, dependency ordering, and strict account isolation.
    */
   async synchronize(userId: string): Promise<{
     processed: number;
@@ -91,7 +175,6 @@ class OfflineSyncService {
     failed: number;
     skipped: number;
   }> {
-    // 1. Guard against concurrent sync runs or guest execution
     if (!userId || userId === "guest") {
       return { processed: 0, synced: 0, failed: 0, skipped: 0 };
     }
@@ -101,13 +184,11 @@ class OfflineSyncService {
       return { processed: 0, synced: 0, failed: 0, skipped: 0 };
     }
 
-    // 2. Check network connectivity
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       console.log("[OfflineSyncService] Device is offline, skipping sync.");
       return { processed: 0, synced: 0, failed: 0, skipped: 0 };
     }
 
-    // 3. Confirm active Supabase session matches userId
     const supabase = getBrowserSupabase();
     if (!supabase) {
       console.warn("[OfflineSyncService] Supabase client unavailable.");
@@ -129,130 +210,203 @@ class OfflineSyncService {
     let syncedCount = 0;
     let failedCount = 0;
     let skippedCount = 0;
+    let lastError: string | null = null;
+
+    // Maps local collection UUID / lowercase name -> canonical remote collection UUID
+    const reconciledCollectionIds = new Map<string, string>();
 
     try {
-      // 4. Recover any stale syncing records from previous crash
+      // 1. Recover any expired leases from previous crashed tabs
       await offlineQueueDB.recoverStaleSyncingRecords();
 
-      // 5. Query pending items belonging strictly to this user
-      const records = await offlineQueueDB.getPendingForUser(userId);
+      // 2. Load pending items for this user sorted in strict dependency order
+      const rawRecords = await offlineQueueDB.getPendingForUser(userId);
+      const records = sortQueueRecordsByDependency(rawRecords);
 
-      this.emit({
-        userId,
+      await this.emitSummaryForUser(userId, {
         isSyncing: true,
-        pendingCount: records.length,
         syncedCount: 0,
         failedCount: 0,
         lastError: null,
       });
 
       const now = Date.now();
+      const failedKeysInBatch = new Set<string>();
+      const pendingKeys = new Set<string>(
+        records
+          .filter((r) => normalizeQueueStatus(r.status) !== "completed")
+          .map((r) => r.idempotencyKey)
+      );
 
       for (const record of records) {
-        // Halt immediately if sync was cancelled (e.g. on user sign-out) or auth switched
         if (!this.isSyncing || this.currentSyncUserId !== userId) {
           console.log("[OfflineSyncService] Synchronization cancelled or identity switched mid-batch. Halting.");
           break;
         }
 
-        // Strict Account Isolation: Ensure record is owned by this user
+        const normStatus = normalizeQueueStatus(record.status);
+
+        // Strict Account Isolation
         if (record.ownerUserId !== userId || record.ownerUserId === "guest") {
           skippedCount++;
           continue;
         }
 
-        // Bounded Backoff: Check if retry delay is still active
+        // Never automatically retry permanently failed or conflicted records
+        if (normStatus === "failed_permanent" || normStatus === "conflict") {
+          skippedCount++;
+          continue;
+        }
+
+        // Bounded Backoff check
         if (record.nextRetryAt && record.nextRetryAt > now) {
           skippedCount++;
           continue;
         }
 
-        // Permanent failure: Skip if max attempts exceeded
+        // Exceeded max attempts -> transition cleanly to failed_permanent
         if (record.attemptCount >= this.maxAttempts) {
+          await offlineQueueDB.updateRecord(record.queueId, {
+            status: "failed_permanent",
+            leaseOwnerId: null,
+            leaseToken: null,
+            leaseExpiresAt: null,
+          });
+          failedKeysInBatch.add(record.idempotencyKey);
           failedCount++;
           continue;
         }
 
-        // Verify session user again before remote network call to prevent cross-account writes
+        // Dependency prerequisite check
+        if (Array.isArray(record.dependsOnKeys) && record.dependsOnKeys.length > 0) {
+          const unmetPermanent = record.dependsOnKeys.some((k) => failedKeysInBatch.has(k));
+          if (unmetPermanent) {
+            await offlineQueueDB.updateRecord(record.queueId, {
+              status: "failed_permanent",
+              lastError: "Prerequisite offline operation failed permanently.",
+            });
+            failedKeysInBatch.add(record.idempotencyKey);
+            failedCount++;
+            continue;
+          }
+          const stillPending = record.dependsOnKeys.some((k) => pendingKeys.has(k));
+          if (stillPending) {
+            skippedCount++;
+            continue;
+          }
+        }
+
+        // Verify session user again before acquiring lease & hitting Supabase
         const { data: freshSession } = await supabase.auth.getSession();
         if (freshSession?.session?.user?.id !== userId || !this.isSyncing) {
           console.warn("[OfflineSyncService] Session invalidated during sync loop. Aborting sync batch.");
           break;
         }
 
-        // Acquire lease and mark syncing
-        await offlineQueueDB.updateRecord(record.queueId, {
-          status: "syncing",
-          leaseExpiresAt: now + 45000, // 45s lease
-          attemptCount: record.attemptCount + 1,
-        });
+        // Atomic cross-tab lease acquisition
+        const lease = await offlineQueueDB.acquireLease(record.queueId, this.tabOwnerId, 45000);
+        if (!lease.acquired || !lease.record || !lease.leaseToken) {
+          skippedCount++;
+          continue;
+        }
 
         try {
-          const success = await this.persistSingleRecord(supabase, userId, record);
-          if (success) {
-            // Definitively confirmed by Supabase: mark completed and delete from queue
-            await offlineQueueDB.updateRecord(record.queueId, {
-              status: "completed",
-              leaseExpiresAt: null,
-              lastError: null,
-            });
-            await offlineQueueDB.deleteRecord(record.queueId);
-            syncedCount++;
-          } else {
-            throw new Error("Backend did not confirm persistent insertion.");
+          const success = await this.persistSingleRecord(
+            supabase,
+            userId,
+            lease.record,
+            reconciledCollectionIds
+          );
+
+          if (!success) {
+            throw new Error("Backend did not confirm persistent mutation.");
           }
+
+          // Ownership-verified completion acknowledgement
+          const ack = await offlineQueueDB.acknowledgeLease(
+            record.queueId,
+            this.tabOwnerId,
+            lease.leaseToken,
+            { action: "complete", deleteAfterComplete: true }
+          );
+
+          if (!ack.ok) {
+            console.warn(`[OfflineSyncService] Lease lost before acknowledging ${record.queueId}`);
+            skippedCount++;
+            continue;
+          }
+
+          pendingKeys.delete(record.idempotencyKey);
+          syncedCount++;
         } catch (itemErr: any) {
           failedCount++;
           const errMsg = itemErr?.message || "Unknown synchronization error";
+          lastError = errMsg;
           const isAuth = isAuthSyncError(itemErr);
           const isTransient = !isAuth && isTransientSyncError(itemErr);
 
           if (isAuth) {
-            // Authentication failure: keep pending, release lease, halt sync batch
-            await offlineQueueDB.updateRecord(record.queueId, {
-              status: "pending",
-              leaseExpiresAt: null,
-              lastError: "Authentication required or session expired during sync.",
-            });
-            console.warn(`[OfflineSyncService] Auth error syncing item ${record.queueId}:`, errMsg);
+            await offlineQueueDB.acknowledgeLease(
+              record.queueId,
+              this.tabOwnerId,
+              lease.leaseToken,
+              {
+                action: "release",
+                status: "pending",
+                decrementAttemptOnAuthPause: true,
+                lastError: "Authentication required or session expired during sync.",
+                nextRetryAt: null,
+              }
+            );
             this.isSyncing = false;
             break;
           }
 
-          // Exponential backoff with jitter
-          const delay = isTransient
-            ? Math.min(60000, 1000 * Math.pow(2, record.attemptCount) + Math.random() * 500)
-            : null;
+          const exhausted = lease.record.attemptCount >= this.maxAttempts;
+          const nextStatus =
+            isTransient && !exhausted ? "failed_retryable" : "failed_permanent";
+          const delay =
+            nextStatus === "failed_retryable"
+              ? Math.min(60000, 1000 * Math.pow(2, Math.max(0, lease.record.attemptCount - 1)) + Math.random() * 500)
+              : null;
 
-          await offlineQueueDB.updateRecord(record.queueId, {
-            status: isTransient ? "pending" : "failed",
-            leaseExpiresAt: null,
-            lastError: errMsg,
-            nextRetryAt: delay ? Date.now() + delay : null,
-          });
+          await offlineQueueDB.acknowledgeLease(
+            record.queueId,
+            this.tabOwnerId,
+            lease.leaseToken,
+            {
+              action: "release",
+              status: nextStatus,
+              lastError: errMsg,
+              nextRetryAt: delay ? Date.now() + delay : null,
+            }
+          );
+
+          if (nextStatus === "failed_permanent") {
+            failedKeysInBatch.add(record.idempotencyKey);
+          }
 
           console.warn(
-            `[OfflineSyncService] Failed to sync item ${record.queueId} (attempt ${record.attemptCount + 1}):`,
+            `[OfflineSyncService] Failed to sync ${record.operationType} ${record.queueId} (attempt ${lease.record.attemptCount}):`,
             errMsg
           );
         }
       }
 
-      // Invalidate query caches once sync batch finishes
       if (syncedCount > 0) {
         resourceCache.invalidateUser(userId);
+      }
+      if (syncedCount > 0 || failedCount > 0) {
+        crossTabSync.publish("QUEUE_UPDATED", userId);
       }
     } finally {
       this.isSyncing = false;
       this.currentSyncUserId = null;
-      const remainingPending = await this.getPendingCount(userId);
-      this.emit({
-        userId,
+      await this.emitSummaryForUser(userId, {
         isSyncing: false,
-        pendingCount: remainingPending,
         syncedCount,
         failedCount,
-        lastError: null,
+        lastError,
       });
     }
 
@@ -265,14 +419,296 @@ class OfflineSyncService {
   }
 
   /**
-   * Atomic single-record persistence using deployed PostgreSQL RPC function.
-   * Routes through create_resource_atomic to guarantee transactional boundary across
-   * resource insertion, tag junction, collection linking, and activity logging.
+   * Dispatches a queued offline mutation to Supabase according to `operationType`.
    */
   public async persistSingleRecord(
     supabase: any,
     userId: string,
+    record: QueueRecord,
+    reconciledCollectionIds?: Map<string, string>
+  ): Promise<boolean> {
+    const opType: QueueOperationType = record.operationType || "resource_create";
+
+    switch (opType) {
+      case "collection_create":
+        return this._persistCollectionCreate(supabase, userId, record, reconciledCollectionIds);
+      case "collection_update":
+        return this._persistCollectionUpdate(supabase, userId, record);
+      case "collection_delete":
+        return this._persistCollectionDelete(supabase, userId, record);
+      case "resource_update":
+        return this._persistResourceUpdate(supabase, userId, record);
+      case "resource_delete":
+        return this._persistResourceDelete(supabase, userId, record);
+      case "collection_link":
+        return this._persistCollectionLink(supabase, userId, record, reconciledCollectionIds);
+      case "resource_create":
+      default:
+        return this._persistResourceCreate(supabase, userId, record, reconciledCollectionIds);
+    }
+  }
+
+  private async _persistCollectionCreate(
+    supabase: any,
+    userId: string,
+    record: QueueRecord,
+    reconciledCollectionIds?: Map<string, string>
+  ): Promise<boolean> {
+    const mp = record.mutationPayload || {};
+    const name = String(mp.name || record.resourcePayload.title || "").trim();
+    if (!name) throw toRemotePersistenceError({ code: "23502", message: "Collection name cannot be empty" }, "offlineSync:collection_create");
+
+    const localId = typeof mp.collectionId === "string" && isValidUuid(mp.collectionId) ? mp.collectionId : undefined;
+
+    const { data, error } = await (supabase.from("collections") as any)
+      .upsert(
+        {
+          ...(localId ? { id: localId } : {}),
+          user_id: userId,
+          name,
+          description: mp.note ?? null,
+          cover_tone: mp.tone ?? "rust",
+        },
+        { onConflict: "user_id,name" }
+      )
+      .select("id, name, description, cover_tone")
+      .single();
+
+    if (error) {
+      throw toRemotePersistenceError(error, "offlineSync:collection_create");
+    }
+
+    const remoteId = data?.id || localId;
+    if (remoteId && reconciledCollectionIds) {
+      reconciledCollectionIds.set(name.toLowerCase(), remoteId);
+      if (localId) reconciledCollectionIds.set(localId, remoteId);
+    }
+
+    // Reconcile canonical remote collection ID in partitionedStorage without duplicating
+    if (remoteId) {
+      try {
+        const list = partitionedStorage.getUserCollections(userId);
+        const updated = list.map((c) =>
+          c.name.toLowerCase() === name.toLowerCase() || (localId && c.id === localId)
+            ? { ...c, id: remoteId, name: data?.name || c.name }
+            : c
+        );
+        partitionedStorage.setUserCollections(userId, updated);
+      } catch {}
+    }
+
+    return true;
+  }
+
+  private async _persistCollectionUpdate(
+    supabase: any,
+    userId: string,
     record: QueueRecord
+  ): Promise<boolean> {
+    const mp = record.mutationPayload || {};
+    const oldName = String(mp.oldName || mp.name || "").trim();
+    const updates = mp.updates || {};
+    const payload: Record<string, any> = {};
+    if (updates.name !== undefined) payload.name = String(updates.name).trim();
+    if (updates.note !== undefined) payload.description = updates.note;
+    if (updates.tone !== undefined) payload.cover_tone = updates.tone;
+
+    let query = (supabase.from("collections") as any)
+      .update(payload)
+      .eq("user_id", userId);
+
+    if (mp.collectionId && isValidUuid(mp.collectionId)) {
+      query = query.eq("id", mp.collectionId);
+    } else if (oldName) {
+      query = query.eq("name", oldName);
+    }
+
+    const { error } = await query;
+    if (error) {
+      throw toRemotePersistenceError(error, "offlineSync:collection_update");
+    }
+    return true;
+  }
+
+  private async _persistCollectionDelete(
+    supabase: any,
+    userId: string,
+    record: QueueRecord
+  ): Promise<boolean> {
+    const mp = record.mutationPayload || {};
+    let query = (supabase.from("collections") as any)
+      .delete()
+      .eq("user_id", userId);
+
+    if (mp.collectionId && isValidUuid(mp.collectionId)) {
+      query = query.eq("id", mp.collectionId);
+    } else if (mp.name) {
+      query = query.eq("name", String(mp.name).trim());
+    }
+
+    const { error } = await query;
+    if (error) {
+      throw toRemotePersistenceError(error, "offlineSync:collection_delete");
+    }
+    return true;
+  }
+
+  private async _persistResourceUpdate(
+    supabase: any,
+    userId: string,
+    record: QueueRecord
+  ): Promise<boolean> {
+    const mp = record.mutationPayload || {};
+    const updates = mp.updates || {};
+    const updatePayload: Record<string, any> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (updates.status !== undefined) updatePayload.status = updates.status;
+    if (updates.progress !== undefined) updatePayload.progress = updates.progress;
+    if (updates.notes !== undefined) updatePayload.personal_notes = updates.notes;
+    if (updates.pinned !== undefined) updatePayload.is_pinned = updates.pinned;
+    if (updates.favorite !== undefined) updatePayload.is_favorite = updates.favorite;
+    if (updates.title !== undefined) updatePayload.title = updates.title;
+    if (updates.description !== undefined) updatePayload.description = updates.description;
+    if (updates.category !== undefined) updatePayload.category = updates.category;
+    if (updates.length !== undefined) updatePayload.read_time = updates.length;
+    if (updates.url !== undefined) {
+      updatePayload.original_url = updates.url;
+      updatePayload.normalized_url = normalizeUrl(updates.url);
+    }
+    if (updates.status === "Completed" || updates.status === "Exploring") {
+      updatePayload.explored_at = new Date().toISOString();
+    }
+
+    const targetId =
+      (mp.remoteId && isValidUuid(mp.remoteId) ? mp.remoteId : undefined) ||
+      (mp.resourceId && isValidUuid(mp.resourceId) ? mp.resourceId : undefined);
+    const norm = mp.url ? normalizeUrl(mp.url) : null;
+
+    let query = (supabase.from("resources") as any)
+      .update(updatePayload)
+      .eq("user_id", userId);
+
+    if (targetId) query = query.eq("id", targetId);
+    else if (norm) query = query.eq("normalized_url", norm);
+    else throw toRemotePersistenceError({ code: "23502", message: "Missing resource identifier for offline update" }, "offlineSync:resource_update");
+
+    const { error } = await query;
+    if (error) {
+      throw toRemotePersistenceError(error, "offlineSync:resource_update");
+    }
+
+    // Non-fatal activity telemetry
+    try {
+      const eventTypes = deriveUpdateActivityEventTypes(updates);
+      const rows = eventTypes.map((eventType) => ({
+        user_id: userId,
+        resource_id: targetId || null,
+        event_type: eventType,
+        metadata: { title: updates.title, id: targetId || mp.resourceId, offline_sync: true },
+      }));
+      await (supabase.from("activity_events") as any).insert(rows.length === 1 ? rows[0] : rows);
+    } catch {}
+
+    // Clear isPendingSync on matching local resource
+    try {
+      const list = partitionedStorage.getUserResources(userId);
+      const updated = list.map((item) =>
+        item.id === mp.resourceId || (targetId && (item.id === targetId || item.remoteId === targetId))
+          ? { ...item, isPendingSync: false }
+          : item
+      );
+      partitionedStorage.setUserResources(userId, updated);
+    } catch {}
+
+    return true;
+  }
+
+  private async _persistResourceDelete(
+    supabase: any,
+    userId: string,
+    record: QueueRecord
+  ): Promise<boolean> {
+    const mp = record.mutationPayload || {};
+    const targetId =
+      (mp.remoteId && isValidUuid(mp.remoteId) ? mp.remoteId : undefined) ||
+      (mp.resourceId && isValidUuid(mp.resourceId) ? mp.resourceId : undefined);
+    const norm = mp.url ? normalizeUrl(mp.url) : null;
+
+    let query = (supabase.from("resources") as any)
+      .delete()
+      .eq("user_id", userId);
+
+    if (targetId) query = query.eq("id", targetId);
+    else if (norm) query = query.eq("normalized_url", norm);
+    else throw toRemotePersistenceError({ code: "23502", message: "Missing resource identifier for offline delete" }, "offlineSync:resource_delete");
+
+    const { error } = await query;
+    if (error) {
+      throw toRemotePersistenceError(error, "offlineSync:resource_delete");
+    }
+    return true;
+  }
+
+  private async _persistCollectionLink(
+    supabase: any,
+    userId: string,
+    record: QueueRecord,
+    reconciledCollectionIds?: Map<string, string>
+  ): Promise<boolean> {
+    const mp = record.mutationPayload || {};
+    const resId =
+      (mp.resourceRemoteId && isValidUuid(mp.resourceRemoteId) ? mp.resourceRemoteId : undefined) ||
+      (mp.resourceId && isValidUuid(mp.resourceId) ? mp.resourceId : undefined);
+    if (!resId) {
+      throw toRemotePersistenceError({ code: "23502", message: "Missing resource UUID for collection link" }, "offlineSync:collection_link");
+    }
+
+    let colId: string | undefined =
+      (mp.collectionId && reconciledCollectionIds?.get(mp.collectionId)) ||
+      (mp.collectionName && reconciledCollectionIds?.get(String(mp.collectionName).toLowerCase())) ||
+      (mp.collectionId && isValidUuid(mp.collectionId) ? mp.collectionId : undefined);
+
+    if (!colId && mp.collectionName) {
+      const { data: colRow, error: colLookupErr } = await (supabase.from("collections") as any)
+        .select("id")
+        .eq("user_id", userId)
+        .ilike("name", String(mp.collectionName).trim())
+        .maybeSingle();
+      if (colLookupErr) throw toRemotePersistenceError(colLookupErr, "offlineSync:collection_link:lookup");
+      colId = colRow?.id;
+    }
+
+    if (!colId) {
+      throw toRemotePersistenceError(
+        { code: "23503", message: `Target collection "${mp.collectionName || mp.collectionId}" not found remotely` },
+        "offlineSync:collection_link"
+      );
+    }
+
+    if (mp.action === "remove") {
+      const { error } = await (supabase.from("collection_resources") as any)
+        .delete()
+        .eq("collection_id", colId)
+        .eq("resource_id", resId);
+      if (error) throw toRemotePersistenceError(error, "offlineSync:collection_link:remove");
+    } else {
+      const { error } = await (supabase.from("collection_resources") as any)
+        .upsert({ collection_id: colId, resource_id: resId }, { onConflict: "collection_id,resource_id" });
+      if (error) throw toRemotePersistenceError(error, "offlineSync:collection_link:add");
+    }
+
+    return true;
+  }
+
+  /**
+   * Atomic resource creation using PostgreSQL create_resource_atomic RPC.
+   */
+  private async _persistResourceCreate(
+    supabase: any,
+    userId: string,
+    record: QueueRecord,
+    reconciledCollectionIds?: Map<string, string>
   ): Promise<boolean> {
     const payload = record.resourcePayload;
     const norm = normalizeUrl(payload.url);
@@ -280,6 +716,10 @@ class OfflineSyncService {
     // Stable ID: Use the client-generated UUID
     const rawId = payload.remoteId || record.idempotencyKey || payload.id;
     const stableId = rawId && isValidUuid(rawId) ? rawId : undefined;
+
+    const reconciledColId =
+      (payload.collection && reconciledCollectionIds?.get(payload.collection.toLowerCase())) ||
+      null;
 
     // Build parameters for create_resource_atomic RPC
     const rpcArgs = {
@@ -299,7 +739,7 @@ class OfflineSyncService {
       p_is_favorite: payload.favorite || false,
       p_progress: payload.progress || 0,
       p_tags: Array.isArray(payload.tags) ? payload.tags : [],
-      p_collection_id: null,
+      p_collection_id: reconciledColId,
       p_collection_name: payload.collection || null,
       p_event_metadata: { offline_sync: true },
     };
@@ -313,16 +753,13 @@ class OfflineSyncService {
       if (rpcError) {
         const classified = classifyDbError(rpcError);
 
-        // If create_resource_atomic is not yet deployed on remote PostgreSQL (PGRST202),
-        // fallback strictly to the legacy multi-step sequence with explicit documentation
-        if (classified.category === "rpc_missing") {
+        if (rpcError.code === "PGRST202" || classified.category === "rpc_missing") {
           console.warn(
             "[OfflineSyncService] create_resource_atomic RPC not yet deployed remotely. Falling back to legacy multi-step insertion for compatibility."
           );
           return await this._persistSingleRecordLegacy(supabase, userId, record, stableId, norm);
         }
 
-        // Check for 23505 unique constraint conflict
         if (classified.category === "duplicate") {
           return await this._handleUniqueConstraintRecovery(supabase, userId, stableId, norm);
         }
@@ -334,13 +771,13 @@ class OfflineSyncService {
       if (serverResource && serverResource.id) {
         const resolvedId = serverResource.id;
 
-        // Synchronize partitioned local storage for this user
+        // Preserve client-assigned stable id (`item.id`) while syncing canonical `remoteId`
         try {
           const list = partitionedStorage.getUserResources(userId);
           const updated = list.map((item: any) => {
             const matchesId =
               (stableId && (item.remoteId === stableId || item.id === stableId)) ||
-              (item.id === payload.id);
+              item.id === payload.id;
             const matchesUrl = item.url && norm && normalizeUrl(item.url) === norm;
 
             if (matchesId || matchesUrl) {
@@ -368,10 +805,6 @@ class OfflineSyncService {
     }
   }
 
-  /**
-   * Recovery handler for PostgreSQL 23505 unique constraint conflicts.
-   * Verifies whether the existing conflicting row belongs to the authenticated user.
-   */
   private async _handleUniqueConstraintRecovery(
     supabase: any,
     userId: string,
@@ -429,10 +862,6 @@ class OfflineSyncService {
     );
   }
 
-  /**
-   * Compatibility fallback strictly for un-migrated legacy databases
-   * where migration 20261128000000 has not been applied.
-   */
   private async _persistSingleRecordLegacy(
     supabase: any,
     userId: string,
@@ -442,7 +871,6 @@ class OfflineSyncService {
   ): Promise<boolean> {
     const payload = record.resourcePayload;
 
-    // 1. Idempotency Check
     if (stableId) {
       const { data: existingById } = await supabase
         .from("resources")
@@ -452,7 +880,6 @@ class OfflineSyncService {
         .maybeSingle();
 
       if (existingById) {
-        console.log(`[OfflineSyncService] Legacy fallback: resource ${stableId} already persisted.`);
         return true;
       }
     }
@@ -466,12 +893,10 @@ class OfflineSyncService {
         .maybeSingle();
 
       if (existingByUrl) {
-        console.log(`[OfflineSyncService] Legacy fallback: URL ${norm} already exists in user vault.`);
         return true;
       }
     }
 
-    // 2. Perform Insert into public.resources
     const insertPayload: any = {
       id: stableId,
       user_id: userId,
@@ -508,7 +933,6 @@ class OfflineSyncService {
       throw new Error("Supabase insert succeeded but returned no record.");
     }
 
-    // Update partitioned local cache
     try {
       const list = partitionedStorage.getUserResources(userId);
       const updated = list.map((item: any) => {
@@ -529,7 +953,6 @@ class OfflineSyncService {
       partitionedStorage.setUserResources(userId, updated);
     } catch {}
 
-    // 3. Log Activity Event
     try {
       await supabase.from("activity_events").insert({
         user_id: userId,
@@ -539,7 +962,6 @@ class OfflineSyncService {
       });
     } catch {}
 
-    // 4. Handle Tags
     if (payload.tags && payload.tags.length > 0) {
       for (const tagName of payload.tags) {
         try {
@@ -559,7 +981,6 @@ class OfflineSyncService {
       }
     }
 
-    // 5. Handle Collection Shelf Assignment
     if (payload.collection) {
       try {
         const { data: colRow } = await supabase
