@@ -255,9 +255,6 @@ export function QuickCaptureModal({
         };
         if (session?.access_token) {
           headers["Authorization"] = `Bearer ${session.access_token}`;
-        } else if (process.env.NODE_ENV !== "production") {
-          // Development bypass token for local testing
-          headers["Authorization"] = "Bearer devvault-test-token";
         }
 
         const formattedUrl =

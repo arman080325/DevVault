@@ -10,10 +10,12 @@ import dns from 'dns';
 import net from 'net';
 import { Agent, buildConnector, fetch as undiciFetch } from 'undici';
 import {
+  CancelledError,
   ContentTypeError,
   HTTPError,
   InvalidURLError,
   MetadataError,
+  NetworkError,
   RedirectLimitError,
   SizeLimitError,
   SSRFError,
@@ -21,15 +23,23 @@ import {
 } from './errors';
 import { isForbiddenIP, validateUrlStructure } from './url-validator';
 
+export type FetchLike = (url: string, init: Record<string, unknown>) => Promise<Response>;
+
 export interface SafeFetchOptions {
   /** Maximum time allowed for all hops combined in ms (default: 6000) */
   timeoutMs?: number;
+  /** Absolute epoch deadline (ms) shared across multi-hop/multi-provider extraction */
+  deadlineAt?: number;
+  /** External cancellation signal */
+  signal?: AbortSignal;
   /** Maximum number of redirects allowed (default: 5) */
   maxRedirects?: number;
   /** Maximum body size allowed in bytes (default: 1,048,576 = 1MB) */
   maxBodySizeBytes?: number;
   /** User-Agent header */
   userAgent?: string;
+  /** Optional fetch implementation override (for deterministic unit tests) */
+  fetchImpl?: FetchLike;
 }
 
 export interface SafeFetchResult {
@@ -45,6 +55,173 @@ const DEFAULT_MAX_REDIRECTS = 5;
 const DEFAULT_MAX_BODY_SIZE_BYTES = 1024 * 1024; // 1MB
 const DEFAULT_USER_AGENT =
   'Mozilla/5.0 (compatible; DevVaultBot/1.0; +https://devvault.app/bot)';
+
+/**
+ * Cancels/drains an unconsumed response body stream so underlying sockets are released.
+ */
+async function cancelResponseBody(response: Response | null | undefined): Promise<void> {
+  try {
+    if (response?.body && !response.bodyUsed) {
+      await response.body.cancel();
+    }
+  } catch {
+    // Best-effort cleanup
+  }
+}
+
+/**
+ * Computes remaining time budget for the current hop, respecting both per-call
+ * timeoutMs and any shared request-level deadlineAt.
+ */
+export function computeRemainingTimeoutMs(
+  startTime: number,
+  requestedTimeoutMs: number,
+  deadlineAt?: number
+): number {
+  const now = Date.now();
+  const localRemaining = requestedTimeoutMs - (now - startTime);
+  if (typeof deadlineAt === 'number' && Number.isFinite(deadlineAt)) {
+    return Math.min(localRemaining, deadlineAt - now);
+  }
+  return localRemaining;
+}
+
+const NETWORK_ERROR_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EPIPE',
+  'ECONNABORTED',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_SOCKET',
+]);
+
+function isTlsErrorCode(code: string): boolean {
+  return (
+    code.startsWith('ERR_TLS') ||
+    code.startsWith('CERT_') ||
+    code === 'DEPTH_ZERO_SELF_SIGNED_CERT' ||
+    code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
+    code === 'SELF_SIGNED_CERT_IN_CHAIN'
+  );
+}
+
+/**
+ * Maps internal network/abort/DNS errors to sanitized MetadataError subclasses
+ * without leaking internal IPs, ports, or stack traces to API callers.
+ */
+function classifyFetchError(
+  err: unknown,
+  resolvedUrlString: string,
+  timeoutMs: number,
+  abortReason: 'timeout' | 'cancelled' | null,
+  externalSignal?: AbortSignal
+): never {
+  if (abortReason === 'cancelled' || externalSignal?.aborted) {
+    throw new CancelledError('The metadata extraction request was cancelled.');
+  }
+  if (err instanceof MetadataError) {
+    throw err;
+  }
+
+  const cause = (err as { cause?: Error & { code?: string } })?.cause;
+  if (cause instanceof MetadataError) {
+    throw cause;
+  }
+
+  const isAbort =
+    (err instanceof Error && err.name === 'AbortError') ||
+    (cause instanceof Error && cause.name === 'AbortError');
+  if (isAbort) {
+    throw new TimeoutError(`Fetching "${resolvedUrlString}" timed out after ${timeoutMs}ms.`);
+  }
+
+  const errCode =
+    (cause as NodeJS.ErrnoException | undefined)?.code ||
+    (err as NodeJS.ErrnoException | undefined)?.code ||
+    '';
+
+  if (errCode === 'ENOTFOUND' || errCode === 'EAI_AGAIN') {
+    throw new InvalidURLError('Hostname could not be resolved.');
+  }
+
+  if (isTlsErrorCode(errCode)) {
+    console.warn('[SafeFetch] Upstream TLS error:', {
+      code: errCode,
+      message: err instanceof Error ? err.message : String(err),
+    });
+    throw new NetworkError('Upstream TLS certificate verification failed.');
+  }
+
+  if (NETWORK_ERROR_CODES.has(errCode) || err instanceof TypeError) {
+    console.warn('[SafeFetch] Upstream network error:', {
+      code: errCode || 'FETCH_ERROR',
+      message: err instanceof Error ? err.message : String(err),
+    });
+    throw new NetworkError('Upstream server connection failed.');
+  }
+
+  console.warn('[SafeFetch] Unexpected transport error:', {
+    code: errCode || 'UNKNOWN',
+    message: err instanceof Error ? err.message : String(err),
+  });
+  throw new NetworkError('Upstream network request failed.');
+}
+
+async function readBodyWithSizeCap(
+  body: ReadableStream<Uint8Array>,
+  maxBodySizeBytes: number,
+  getAbortReason: () => 'timeout' | 'cancelled' | null,
+  externalSignal?: AbortSignal
+): Promise<Uint8Array> {
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let receivedBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      if (value) {
+        receivedBytes += value.length;
+        if (receivedBytes > maxBodySizeBytes) {
+          await reader.cancel('Size limit exceeded');
+          throw new SizeLimitError(
+            `Response payload exceeded maximum allowed limit of ${maxBodySizeBytes} bytes.`
+          );
+        }
+        chunks.push(value);
+      }
+    }
+  } catch (streamErr) {
+    if (streamErr instanceof MetadataError) {
+      throw streamErr;
+    }
+    if (getAbortReason() === 'cancelled' || externalSignal?.aborted) {
+      throw new CancelledError('The metadata extraction request was cancelled.');
+    }
+    if (
+      (streamErr instanceof Error && streamErr.name === 'AbortError') ||
+      (streamErr as { name?: string })?.name === 'AbortError'
+    ) {
+      throw new TimeoutError('Streaming response body timed out.');
+    }
+    throw new NetworkError('Failed while reading upstream response stream.');
+  }
+
+  const totalBuffer = new Uint8Array(receivedBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    totalBuffer.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return totalBuffer;
+}
 
 /**
  * Creates an Undici connector that intercepts DNS resolution at the exact moment
@@ -165,29 +342,50 @@ export async function safeFetch(
   targetUrl: string,
   options: SafeFetchOptions = {}
 ): Promise<SafeFetchResult> {
+  if (options.signal?.aborted) {
+    throw new CancelledError('The metadata extraction request was cancelled.');
+  }
+
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
   const maxBodySizeBytes = options.maxBodySizeBytes ?? DEFAULT_MAX_BODY_SIZE_BYTES;
   const userAgent = options.userAgent ?? DEFAULT_USER_AGENT;
+  const fetchFn: FetchLike =
+    options.fetchImpl ?? (undiciFetch as unknown as FetchLike);
 
   let currentUrl = targetUrl;
   let redirectCount = 0;
   const startTime = Date.now();
 
   while (true) {
+    if (options.signal?.aborted) {
+      throw new CancelledError('The metadata extraction request was cancelled.');
+    }
+
     // 1. Validate URL structure on every hop (scheme, ports, credentials, dangerous hostnames)
     const validatedUrl = validateUrlStructure(currentUrl);
     const resolvedUrlString = validatedUrl.href;
 
-    // 2. Compute remaining time budget across all hops
-    const elapsed = Date.now() - startTime;
-    const remainingTimeout = timeoutMs - elapsed;
+    // 2. Compute remaining time budget across all hops and shared deadline
+    const remainingTimeout = computeRemainingTimeoutMs(
+      startTime,
+      timeoutMs,
+      options.deadlineAt
+    );
     if (remainingTimeout <= 0) {
       throw new TimeoutError(`Request exceeded total timeout threshold of ${timeoutMs}ms.`);
     }
 
     const abortController = new AbortController();
+    let abortReason: 'timeout' | 'cancelled' | null = null;
+    const onExternalAbort = () => {
+      abortReason = 'cancelled';
+      abortController.abort();
+    };
+    options.signal?.addEventListener('abort', onExternalAbort, { once: true });
+
     const timer = setTimeout(() => {
+      abortReason = 'timeout';
       abortController.abort();
     }, remainingTimeout);
 
@@ -195,7 +393,7 @@ export async function safeFetch(
       // 3. Connect via safeAgent (with connection-level IP pinning and DNS SSRF defense)
       let response: Response;
       try {
-        response = (await undiciFetch(resolvedUrlString, {
+        response = await fetchFn(resolvedUrlString, {
           method: 'GET',
           headers: {
             'User-Agent': userAgent,
@@ -207,25 +405,9 @@ export async function safeFetch(
           redirect: 'manual',
           signal: abortController.signal,
           dispatcher: safeAgent,
-        })) as unknown as Response;
+        });
       } catch (err: unknown) {
-        if (err instanceof Error && err.name === 'AbortError') {
-          throw new TimeoutError(`Fetching "${resolvedUrlString}" timed out after ${timeoutMs}ms.`);
-        }
-
-        // Unwrap Undici error cause if present (e.g. SSRFError thrown inside connector)
-        const cause = (err as { cause?: Error })?.cause;
-        if (cause instanceof MetadataError) {
-          throw cause;
-        }
-        if (cause instanceof Error && cause.name === 'AbortError') {
-          throw new TimeoutError(`Fetching "${resolvedUrlString}" timed out after ${timeoutMs}ms.`);
-        }
-        if ((cause as NodeJS.ErrnoException)?.code === 'ENOTFOUND') {
-          throw new InvalidURLError(`Hostname "${validatedUrl.hostname}" could not be resolved.`);
-        }
-
-        throw err;
+        classifyFetchError(err, resolvedUrlString, timeoutMs, abortReason, options.signal);
       }
 
       // 4. Handle Redirects (301, 302, 303, 307, 308)
@@ -237,6 +419,9 @@ export async function safeFetch(
         response.status === 308;
 
       if (isRedirect) {
+        const location = response.headers.get('location');
+        await cancelResponseBody(response);
+
         redirectCount++;
         if (redirectCount > maxRedirects) {
           throw new RedirectLimitError(
@@ -244,7 +429,6 @@ export async function safeFetch(
           );
         }
 
-        const location = response.headers.get('location');
         if (!location) {
           throw new HTTPError(
             `Redirect status ${response.status} returned without Location header.`,
@@ -266,6 +450,7 @@ export async function safeFetch(
 
       // 5. Validate HTTP Status
       if (!response.ok) {
+        await cancelResponseBody(response);
         throw new HTTPError(
           `Remote server responded with HTTP status ${response.status} (${response.statusText}).`,
           response.status
@@ -275,6 +460,7 @@ export async function safeFetch(
       // 6. Enforce Content-Type
       const contentType = response.headers.get('content-type');
       if (!isValidHtmlContentType(contentType)) {
+        await cancelResponseBody(response);
         throw new ContentTypeError(
           `Server returned unsupported Content-Type "${contentType || 'unknown'}". Only HTML documents are supported.`
         );
@@ -285,6 +471,7 @@ export async function safeFetch(
       if (contentLength) {
         const parsedLength = parseInt(contentLength, 10);
         if (!isNaN(parsedLength) && parsedLength > maxBodySizeBytes) {
+          await cancelResponseBody(response);
           throw new SizeLimitError(
             `Response Content-Length (${parsedLength} bytes) exceeds maximum limit of ${maxBodySizeBytes} bytes.`
           );
@@ -303,46 +490,12 @@ export async function safeFetch(
         };
       }
 
-      const reader = body.getReader();
-      const chunks: Uint8Array[] = [];
-      let receivedBytes = 0;
-
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          if (value) {
-            receivedBytes += value.length;
-            if (receivedBytes > maxBodySizeBytes) {
-              await reader.cancel('Size limit exceeded');
-              throw new SizeLimitError(
-                `Response payload exceeded maximum allowed limit of ${maxBodySizeBytes} bytes.`
-              );
-            }
-            chunks.push(value);
-          }
-        }
-      } catch (streamErr) {
-        if (streamErr instanceof SizeLimitError) {
-          throw streamErr;
-        }
-        if (
-          (streamErr instanceof Error && streamErr.name === 'AbortError') ||
-          (streamErr as { name?: string })?.name === 'AbortError'
-        ) {
-          throw new TimeoutError(`Streaming response body timed out.`);
-        }
-        throw streamErr;
-      }
-
-      // Concatenate chunks and decode
-      const totalBuffer = new Uint8Array(receivedBytes);
-      let offset = 0;
-      for (const chunk of chunks) {
-        totalBuffer.set(chunk, offset);
-        offset += chunk.length;
-      }
+      const totalBuffer = await readBodyWithSizeCap(
+        body,
+        maxBodySizeBytes,
+        () => abortReason,
+        options.signal
+      );
 
       const decoder = new TextDecoder('utf-8', { fatal: false });
       const html = decoder.decode(totalBuffer);
@@ -355,8 +508,8 @@ export async function safeFetch(
         redirectCount,
       };
     } finally {
-      // NOTE: Timer is cleared here in the outer finally, covering both connection and body read
       clearTimeout(timer);
+      options.signal?.removeEventListener('abort', onExternalAbort);
     }
   }
 }
@@ -364,6 +517,10 @@ export async function safeFetch(
 export interface SafeFetchJsonOptions {
   /** Maximum time allowed in ms (default: 6000) */
   timeoutMs?: number;
+  /** Absolute epoch deadline (ms) shared across multi-hop/multi-provider extraction */
+  deadlineAt?: number;
+  /** External cancellation signal */
+  signal?: AbortSignal;
   /** Maximum number of redirects allowed (default: 5) */
   maxRedirects?: number;
   /** Maximum body size allowed in bytes (default: 524,288 = 512KB) */
@@ -372,6 +529,8 @@ export interface SafeFetchJsonOptions {
   userAgent?: string;
   /** Custom request headers */
   headers?: Record<string, string>;
+  /** Optional fetch implementation override (for deterministic unit tests) */
+  fetchImpl?: FetchLike;
 }
 
 export interface SafeFetchJsonResult<T> {
@@ -409,30 +568,51 @@ export async function safeFetchJson<T>(
   targetUrl: string,
   options: SafeFetchJsonOptions = {}
 ): Promise<SafeFetchJsonResult<T>> {
+  if (options.signal?.aborted) {
+    throw new CancelledError('The metadata extraction request was cancelled.');
+  }
+
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
   const maxBodySizeBytes =
     options.maxBodySizeBytes ?? DEFAULT_JSON_MAX_BODY_SIZE_BYTES;
   const userAgent = options.userAgent ?? DEFAULT_USER_AGENT;
+  const fetchFn: FetchLike =
+    options.fetchImpl ?? (undiciFetch as unknown as FetchLike);
 
   let currentUrl = targetUrl;
   let redirectCount = 0;
   const startTime = Date.now();
 
   while (true) {
+    if (options.signal?.aborted) {
+      throw new CancelledError('The metadata extraction request was cancelled.');
+    }
+
     // 1. Validate URL structure on every hop
     const validatedUrl = validateUrlStructure(currentUrl);
     const resolvedUrlString = validatedUrl.href;
 
     // 2. Compute remaining time budget
-    const elapsed = Date.now() - startTime;
-    const remainingTimeout = timeoutMs - elapsed;
+    const remainingTimeout = computeRemainingTimeoutMs(
+      startTime,
+      timeoutMs,
+      options.deadlineAt
+    );
     if (remainingTimeout <= 0) {
       throw new TimeoutError(`Request exceeded total timeout threshold of ${timeoutMs}ms.`);
     }
 
     const abortController = new AbortController();
+    let abortReason: 'timeout' | 'cancelled' | null = null;
+    const onExternalAbort = () => {
+      abortReason = 'cancelled';
+      abortController.abort();
+    };
+    options.signal?.addEventListener('abort', onExternalAbort, { once: true });
+
     const timer = setTimeout(() => {
+      abortReason = 'timeout';
       abortController.abort();
     }, remainingTimeout);
 
@@ -448,30 +628,15 @@ export async function safeFetchJson<T>(
 
       let response: Response;
       try {
-        response = (await undiciFetch(resolvedUrlString, {
+        response = await fetchFn(resolvedUrlString, {
           method: 'GET',
           headers: requestHeaders,
           redirect: 'manual',
           signal: abortController.signal,
           dispatcher: safeAgent,
-        })) as unknown as Response;
+        });
       } catch (err: unknown) {
-        if (err instanceof Error && err.name === 'AbortError') {
-          throw new TimeoutError(`Fetching "${resolvedUrlString}" timed out after ${timeoutMs}ms.`);
-        }
-
-        const cause = (err as { cause?: Error })?.cause;
-        if (cause instanceof MetadataError) {
-          throw cause;
-        }
-        if (cause instanceof Error && cause.name === 'AbortError') {
-          throw new TimeoutError(`Fetching "${resolvedUrlString}" timed out after ${timeoutMs}ms.`);
-        }
-        if ((cause as NodeJS.ErrnoException)?.code === 'ENOTFOUND') {
-          throw new InvalidURLError(`Hostname "${validatedUrl.hostname}" could not be resolved.`);
-        }
-
-        throw err;
+        classifyFetchError(err, resolvedUrlString, timeoutMs, abortReason, options.signal);
       }
 
       // 4. Handle Redirects (301, 302, 303, 307, 308)
@@ -483,6 +648,9 @@ export async function safeFetchJson<T>(
         response.status === 308;
 
       if (isRedirect) {
+        const location = response.headers.get('location');
+        await cancelResponseBody(response);
+
         redirectCount++;
         if (redirectCount > maxRedirects) {
           throw new RedirectLimitError(
@@ -490,7 +658,6 @@ export async function safeFetchJson<T>(
           );
         }
 
-        const location = response.headers.get('location');
         if (!location) {
           throw new HTTPError(
             `Redirect status ${response.status} returned without Location header.`,
@@ -512,6 +679,7 @@ export async function safeFetchJson<T>(
 
       // 5. Validate HTTP Status
       if (!response.ok) {
+        await cancelResponseBody(response);
         throw new HTTPError(
           `Remote API responded with HTTP status ${response.status} (${response.statusText}).`,
           response.status
@@ -521,6 +689,7 @@ export async function safeFetchJson<T>(
       // 6. Enforce Content-Type
       const contentType = response.headers.get('content-type');
       if (!isValidJsonContentType(contentType)) {
+        await cancelResponseBody(response);
         throw new ContentTypeError(
           `API returned unsupported Content-Type "${contentType || 'unknown'}". Only JSON responses are supported.`
         );
@@ -531,6 +700,7 @@ export async function safeFetchJson<T>(
       if (contentLength) {
         const parsedLength = parseInt(contentLength, 10);
         if (!isNaN(parsedLength) && parsedLength > maxBodySizeBytes) {
+          await cancelResponseBody(response);
           throw new SizeLimitError(
             `API response Content-Length (${parsedLength} bytes) exceeds maximum limit of ${maxBodySizeBytes} bytes.`
           );
@@ -543,45 +713,12 @@ export async function safeFetchJson<T>(
         throw new MetadataError('API returned empty response body', 'PARSING_ERROR', 422);
       }
 
-      const reader = body.getReader();
-      const chunks: Uint8Array[] = [];
-      let receivedBytes = 0;
-
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          if (value) {
-            receivedBytes += value.length;
-            if (receivedBytes > maxBodySizeBytes) {
-              await reader.cancel('Size limit exceeded');
-              throw new SizeLimitError(
-                `API response payload exceeded maximum allowed limit of ${maxBodySizeBytes} bytes.`
-              );
-            }
-            chunks.push(value);
-          }
-        }
-      } catch (streamErr) {
-        if (streamErr instanceof SizeLimitError) {
-          throw streamErr;
-        }
-        if (
-          (streamErr instanceof Error && streamErr.name === 'AbortError') ||
-          (streamErr as { name?: string })?.name === 'AbortError'
-        ) {
-          throw new TimeoutError(`Streaming API response body timed out.`);
-        }
-        throw streamErr;
-      }
-
-      const totalBuffer = new Uint8Array(receivedBytes);
-      let offset = 0;
-      for (const chunk of chunks) {
-        totalBuffer.set(chunk, offset);
-        offset += chunk.length;
-      }
+      const totalBuffer = await readBodyWithSizeCap(
+        body,
+        maxBodySizeBytes,
+        () => abortReason,
+        options.signal
+      );
 
       const decoder = new TextDecoder('utf-8', { fatal: false });
       const rawText = decoder.decode(totalBuffer);
@@ -605,6 +742,7 @@ export async function safeFetchJson<T>(
       };
     } finally {
       clearTimeout(timer);
+      options.signal?.removeEventListener('abort', onExternalAbort);
     }
   }
 }

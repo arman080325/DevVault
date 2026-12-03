@@ -9,6 +9,8 @@ export type MetadataErrorCode =
   | 'INVALID_URL'
   | 'SSRF_DETECTED'
   | 'TIMEOUT'
+  | 'CANCELLED'
+  | 'NETWORK_ERROR'
   | 'CONTENT_TYPE_REJECTED'
   | 'SIZE_LIMIT_EXCEEDED'
   | 'REDIRECT_LIMIT_EXCEEDED'
@@ -64,6 +66,20 @@ export class SSRFError extends MetadataError {
 export class TimeoutError extends MetadataError {
   constructor(message: string = 'The request to fetch page metadata timed out.') {
     super(message, 'TIMEOUT', 504);
+  }
+}
+
+/** Thrown when the caller or client aborts/cancels the metadata request */
+export class CancelledError extends MetadataError {
+  constructor(message: string = 'The metadata extraction request was cancelled.') {
+    super(message, 'CANCELLED', 499);
+  }
+}
+
+/** Thrown on sanitized upstream network/TLS connectivity failures */
+export class NetworkError extends MetadataError {
+  constructor(message: string = 'Unable to connect to the upstream server.') {
+    super(message, 'NETWORK_ERROR', 502);
   }
 }
 

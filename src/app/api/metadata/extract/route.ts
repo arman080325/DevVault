@@ -1,10 +1,11 @@
 /**
  * DevVault — Metadata Extraction API Route
- * 
+ *
  * POST /api/metadata/extract
- * 
+ *
  * Protected endpoint for authenticated metadata extraction with SSRF defense,
- * Zod validation, sliding-window rate limiting, and structured error responses.
+ * Zod validation, runtime-isolated rate limiting, global deadline propagation,
+ * and sanitized error responses.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -14,62 +15,50 @@ import {
   metadataExtractor,
   metadataRateLimiter,
 } from '@/lib/metadata';
+import { authenticateMetadataRequest } from '@/lib/metadata/auth-config';
 import { createServerSupabase } from '@/lib/supabase/server';
 
+export const runtime = 'nodejs';
+export const maxDuration = 10;
+
 const ExtractRequestSchema = z.object({
-  url: z.string({
-    required_error: 'URL is required.',
-    invalid_type_error: 'URL must be a string.',
-  }).url('The provided string is not a valid URL format.'),
+  url: z
+    .string({
+      required_error: 'URL is required.',
+      invalid_type_error: 'URL must be a string.',
+    })
+    .url('The provided string is not a valid URL format.'),
   skipCache: z.boolean().optional().default(false),
 });
 
 export async function POST(req: NextRequest) {
   try {
-    // 1. Authenticate Request
-    const authHeader = req.headers.get('authorization') || '';
-    const isBearer = authHeader.toLowerCase().startsWith('bearer ');
-    const bearerToken = isBearer ? authHeader.substring(7).trim() : null;
+    // 1. Authenticate Request (server-side decision; fails closed on missing config)
+    const authResult = await authenticateMetadataRequest(
+      req.headers.get('authorization'),
+      () => createServerSupabase()
+    );
 
-    let userId: string | null = null;
-
-    // Check development/testing bypass in non-production
-    if (
-      process.env.NODE_ENV !== 'production' &&
-      bearerToken === 'devvault-test-token'
-    ) {
-      userId = 'dev-test-user-0000-0000-000000000000';
-    } else {
-      const supabase = await createServerSupabase();
-
-      if (supabase) {
-        if (bearerToken) {
-          const { data: { user } } = await supabase.auth.getUser(bearerToken);
-          userId = user?.id ?? null;
-        } else {
-          const { data: { user } } = await supabase.auth.getUser();
-          userId = user?.id ?? null;
-        }
-      }
-    }
-
-    if (!userId) {
+    if (!authResult.ok) {
       return NextResponse.json(
         {
-          error: 'Unauthorized',
-          code: 'UNAUTHORIZED',
-          message: 'Authentication required. Please log in or provide a valid session token.',
+          error: authResult.statusCode === 503 ? 'Service Unavailable' : 'Unauthorized',
+          code: authResult.code,
+          message: authResult.message,
         },
-        { status: 401 }
+        { status: authResult.statusCode }
       );
     }
 
+    const userId = authResult.userId;
+
     // 2. Sliding Window Rate Limiting (30 req / 60 sec per user)
-    const rateLimit = metadataRateLimiter.check(userId);
+    const rateLimit = await metadataRateLimiter.check(userId);
     const rateLimitHeaders: Record<string, string> = {
       'X-RateLimit-Limit': String(rateLimit.totalLimit),
       'X-RateLimit-Remaining': String(rateLimit.remaining),
       'X-RateLimit-Reset': String(Math.ceil((Date.now() + rateLimit.resetMs) / 1000)),
+      'X-RateLimit-Scope': rateLimit.enforcementMode,
     };
 
     if (rateLimit.limited) {
@@ -118,10 +107,11 @@ export async function POST(req: NextRequest) {
 
     const { url, skipCache } = parseResult.data;
 
-    // 4. Extract Metadata
+    // 4. Extract Metadata with shared request signal and global deadline
     const metadata = await metadataExtractor.extract(url, {
       skipCache,
       userId,
+      signal: req.signal,
     });
 
     return NextResponse.json(
@@ -135,7 +125,7 @@ export async function POST(req: NextRequest) {
       }
     );
   } catch (err: unknown) {
-    // 5. Handle Known Metadata and SSRF Errors
+    // 5. Handle Known Sanitized Metadata, Network, Timeout, Cancel, and SSRF Errors
     if (err instanceof MetadataError) {
       return NextResponse.json(
         {
@@ -147,7 +137,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 6. Generic Internal Server Error (Never leak stack traces)
+    // 6. Generic Internal Server Error (Never leak stack traces or internal network details)
     console.error('[API /api/metadata/extract] Unhandled error:', err);
     return NextResponse.json(
       {
