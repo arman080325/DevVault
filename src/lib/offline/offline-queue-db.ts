@@ -1,49 +1,152 @@
 import { FigmaResource } from "@/data/figmaResources";
 
-export type QueueStatus = "pending" | "syncing" | "failed" | "completed";
+export type QueueStatus =
+  | "pending"
+  | "processing"
+  | "syncing" // Backward-compatible alias for "processing"
+  | "failed_retryable"
+  | "failed_permanent"
+  | "failed" // Backward-compatible alias for "failed_permanent"
+  | "completed"
+  | "conflict";
+
+export type CanonicalQueueStatus =
+  | "pending"
+  | "processing"
+  | "failed_retryable"
+  | "failed_permanent"
+  | "completed"
+  | "conflict";
+
+export type QueueOperationType =
+  | "resource_create"
+  | "resource_update"
+  | "resource_delete"
+  | "collection_create"
+  | "collection_update"
+  | "collection_delete"
+  | "collection_link";
+
+export interface QueueStatusSummary {
+  pending: number;
+  processing: number;
+  failedRetryable: number;
+  failedPermanent: number;
+  completed: number;
+  conflict: number;
+  activePendingTotal: number;
+  failedTotal: number;
+}
+
+export interface StorageHealthStatus {
+  mode: "indexeddb" | "memory-fallback" | "unsupported";
+  isDurable: boolean;
+  lastError: string | null;
+  retryAfterMs: number | null;
+  blocked: boolean;
+}
 
 export interface QueueRecord {
   queueId: string;
+  operationId: string;
+  operationType: QueueOperationType;
   idempotencyKey: string;
   ownerUserId: string; // Specific user ID or "guest"
+  sequence: number;
+  dependsOnKeys?: string[];
   resourcePayload: Partial<FigmaResource> & {
     remoteId?: string;
     title: string;
     url?: string;
   };
+  mutationPayload?: Record<string, any>;
   status: QueueStatus;
   attemptCount: number;
   createdAt: string; // ISO
   updatedAt: string; // ISO
   lastError: string | null;
   nextRetryAt: number | null; // Timestamp ms
+  leaseOwnerId?: string | null;
+  leaseToken?: string | null;
+  leaseAcquiredAt?: number | null;
   leaseExpiresAt?: number | null; // For crash recovery
 }
 
 export interface EnqueuePayload {
   idempotencyKey: string;
   ownerUserId: string;
+  operationType?: QueueOperationType;
+  operationId?: string;
+  dependsOnKeys?: string[];
   resourcePayload: Partial<FigmaResource> & {
     remoteId?: string;
     title: string;
     url?: string;
   };
+  mutationPayload?: Record<string, any>;
   status?: QueueStatus;
   lastError?: string | null;
   nextRetryAt?: number | null;
   leaseExpiresAt?: number | null;
 }
 
+export interface LeaseAcquisitionResult {
+  acquired: boolean;
+  reason?: "not_found" | "completed" | "leased_by_other" | "already_permanent";
+  record?: QueueRecord;
+  leaseToken?: string;
+  currentOwner?: string | null;
+}
+
+export interface LeaseAckResult {
+  ok: boolean;
+  reason?: "not_found" | "lease_lost";
+  record?: QueueRecord | null;
+}
+
 const DB_NAME = "devvault_pwa_db";
 const DB_VERSION = 1;
 const STORE_NAME = "capture_queue";
+const OPEN_RETRY_COOLDOWN_MS = 2000;
 
-// In-memory fallback if IndexedDB is blocked or unsupported
+/**
+ * Generates an RFC 4122 v4 UUID safely across browser & Node environments.
+ */
+export function generateStableUuid(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+export function normalizeQueueStatus(status: QueueStatus): CanonicalQueueStatus {
+  if (status === "syncing" || status === "processing") return "processing";
+  if (status === "failed" || status === "failed_permanent") return "failed_permanent";
+  if (status === "failed_retryable") return "failed_retryable";
+  if (status === "completed") return "completed";
+  if (status === "conflict") return "conflict";
+  return "pending";
+}
+
+// In-memory fallback when IndexedDB is unsupported or temporarily unavailable
 const memoryStore = new Map<string, QueueRecord>();
-let hasIndexedDBFailed = false;
+let manualDegradedMode = false;
+let lastFailureAt: number | null = null;
+let lastFailureMessage: string | null = null;
+let lastOpenBlocked = false;
+let inFlightOpenPromise: Promise<IDBDatabase> | null = null;
+let sequenceCounter = 0;
 
-function isIndexedDBAvailable(): boolean {
-  if (hasIndexedDBFailed) return false;
+function nextSequence(): number {
+  sequenceCounter = Math.max(Date.now() * 1000, sequenceCounter + 1);
+  return sequenceCounter;
+}
+
+function isEnvironmentIndexedDBSupported(): boolean {
   try {
     return (
       typeof window !== "undefined" &&
@@ -55,71 +158,314 @@ function isIndexedDBAvailable(): boolean {
   }
 }
 
+function isInTemporaryCooldown(): boolean {
+  if (lastFailureAt === null) return false;
+  return Date.now() - lastFailureAt < OPEN_RETRY_COOLDOWN_MS;
+}
+
+function isIndexedDBAvailable(): boolean {
+  if (manualDegradedMode) return false;
+  if (!isEnvironmentIndexedDBSupported()) return false;
+  if (isInTemporaryCooldown()) return false;
+  return true;
+}
+
+function recordTemporaryFailure(err: unknown, blocked = false): void {
+  lastFailureAt = Date.now();
+  lastFailureMessage = err instanceof Error ? err.message : String(err);
+  lastOpenBlocked = blocked;
+}
+
+function clearFailureState(): void {
+  lastFailureAt = null;
+  lastFailureMessage = null;
+  lastOpenBlocked = false;
+}
+
+/**
+ * Opens IndexedDB with single-flight deduplication, blocked/versionchange handling,
+ * non-destructive upgrades, and recoverable temporary failure tracking.
+ */
 function openDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    if (!isIndexedDBAvailable()) {
-      reject(new Error("IndexedDB is not available in this environment."));
-      return;
+  if (!isEnvironmentIndexedDBSupported()) {
+    return Promise.reject(new Error("IndexedDB is not supported in this environment."));
+  }
+  if (manualDegradedMode) {
+    return Promise.reject(new Error("IndexedDB is currently in degraded fallback mode."));
+  }
+  if (isInTemporaryCooldown()) {
+    return Promise.reject(
+      new Error(lastFailureMessage || "IndexedDB temporarily in recovery cooldown.")
+    );
+  }
+  if (inFlightOpenPromise) {
+    return inFlightOpenPromise;
+  }
+
+  inFlightOpenPromise = new Promise<IDBDatabase>((resolve, reject) => {
+    let settled = false;
+    const settleReject = (err: Error, blocked = false) => {
+      if (settled) return;
+      settled = true;
+      inFlightOpenPromise = null;
+      recordTemporaryFailure(err, blocked);
+      reject(err);
+    };
+
+    try {
+      const request = window.indexedDB.open(DB_NAME, DB_VERSION);
+
+      request.onupgradeneeded = (event) => {
+        const db = (event.target as IDBOpenDBRequest).result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          const store = db.createObjectStore(STORE_NAME, { keyPath: "queueId" });
+          store.createIndex("ownerUserId", "ownerUserId", { unique: false });
+          store.createIndex("status", "status", { unique: false });
+          store.createIndex("createdAt", "createdAt", { unique: false });
+          store.createIndex("idempotencyKey", "idempotencyKey", { unique: false });
+        }
+      };
+
+      request.onblocked = () => {
+        settleReject(
+          new Error("IndexedDB open blocked by another tab holding an older connection."),
+          true
+        );
+      };
+
+      request.onsuccess = () => {
+        if (settled) {
+          try {
+            request.result.close();
+          } catch {}
+          return;
+        }
+        settled = true;
+        inFlightOpenPromise = null;
+        clearFailureState();
+
+        const db = request.result;
+        // Close gracefully if another tab requests a schema upgrade
+        db.onversionchange = () => {
+          try {
+            db.close();
+          } catch {}
+        };
+        resolve(db);
+      };
+
+      request.onerror = () => {
+        settleReject(request.error || new Error("Failed to open IndexedDB"));
+      };
+    } catch (err) {
+      settleReject(err instanceof Error ? err : new Error(String(err)));
     }
-
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-
-    request.onupgradeneeded = (event) => {
-      const db = (event.target as IDBOpenDBRequest).result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        const store = db.createObjectStore(STORE_NAME, { keyPath: "queueId" });
-        store.createIndex("ownerUserId", "ownerUserId", { unique: false });
-        store.createIndex("status", "status", { unique: false });
-        store.createIndex("createdAt", "createdAt", { unique: false });
-        store.createIndex("idempotencyKey", "idempotencyKey", { unique: false });
-      }
-    };
-
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => {
-      hasIndexedDBFailed = true;
-      reject(request.error || new Error("Failed to open IndexedDB"));
-    };
   });
+
+  return inFlightOpenPromise;
+}
+
+/**
+ * Executes an IndexedDB transaction safely: resolves ONLY upon `tx.oncomplete`
+ * and rejects cleanly on `tx.onerror` or `tx.onabort`, always closing the DB handle.
+ */
+async function runTransaction<T>(
+  mode: IDBTransactionMode,
+  executor: (
+    store: IDBObjectStore,
+    setResult: (val: T) => void
+  ) => void
+): Promise<T> {
+  const db = await openDB();
+  return new Promise<T>((resolve, reject) => {
+    let result!: T;
+    let settled = false;
+
+    const closeSafe = () => {
+      try {
+        db.close();
+      } catch {}
+    };
+
+    try {
+      const tx = db.transaction(STORE_NAME, mode);
+      const store = tx.objectStore(STORE_NAME);
+
+      tx.oncomplete = () => {
+        closeSafe();
+        if (!settled) {
+          settled = true;
+          resolve(result);
+        }
+      };
+
+      tx.onerror = () => {
+        closeSafe();
+        if (!settled) {
+          settled = true;
+          const err = tx.error || new Error("IndexedDB transaction failed");
+          recordTemporaryFailure(err, false);
+          reject(err);
+        }
+      };
+
+      tx.onabort = () => {
+        closeSafe();
+        if (!settled) {
+          settled = true;
+          const err = tx.error || new Error("IndexedDB transaction aborted");
+          recordTemporaryFailure(err, false);
+          reject(err);
+        }
+      };
+
+      executor(store, (val: T) => {
+        result = val;
+      });
+    } catch (err) {
+      closeSafe();
+      if (!settled) {
+        settled = true;
+        const wrapped = err instanceof Error ? err : new Error(String(err));
+        recordTemporaryFailure(wrapped, false);
+        reject(wrapped);
+      }
+    }
+  });
+}
+
+function mergeRecords(idbRecords: QueueRecord[], memRecords: QueueRecord[]): QueueRecord[] {
+  const byId = new Map<string, QueueRecord>();
+  for (const r of memRecords) {
+    byId.set(r.queueId, r);
+  }
+  for (const r of idbRecords) {
+    const existing = byId.get(r.queueId);
+    if (!existing || new Date(r.updatedAt).getTime() >= new Date(existing.updatedAt).getTime()) {
+      byId.set(r.queueId, r);
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
+}
+
+function summarizeRecords(records: QueueRecord[]): QueueStatusSummary {
+  const summary: QueueStatusSummary = {
+    pending: 0,
+    processing: 0,
+    failedRetryable: 0,
+    failedPermanent: 0,
+    completed: 0,
+    conflict: 0,
+    activePendingTotal: 0,
+    failedTotal: 0,
+  };
+
+  for (const r of records) {
+    const norm = normalizeQueueStatus(r.status);
+    if (norm === "pending") summary.pending++;
+    else if (norm === "processing") summary.processing++;
+    else if (norm === "failed_retryable") summary.failedRetryable++;
+    else if (norm === "failed_permanent") summary.failedPermanent++;
+    else if (norm === "completed") summary.completed++;
+    else if (norm === "conflict") summary.conflict++;
+  }
+
+  summary.activePendingTotal = summary.pending + summary.processing + summary.failedRetryable;
+  summary.failedTotal = summary.failedRetryable + summary.failedPermanent;
+  return summary;
 }
 
 export const offlineQueueDB = {
   /**
    * Returns whether durable IndexedDB storage is available and active.
-   * If false, operations fall back to temporary in-memory store (will not survive refresh).
    */
   isDurable(): boolean {
     return isIndexedDBAvailable();
   },
 
   /**
-   * Allows marking IndexedDB as degraded/failed for testing or runtime recovery.
+   * Returns detailed storage health diagnostics (distinguishing unsupported vs temporary fallback).
    */
-  setDegradedMode(degraded: boolean): void {
-    hasIndexedDBFailed = degraded;
+  getStorageHealth(): StorageHealthStatus {
+    if (!isEnvironmentIndexedDBSupported()) {
+      return {
+        mode: "unsupported",
+        isDurable: false,
+        lastError: "IndexedDB API is unavailable in this environment",
+        retryAfterMs: null,
+        blocked: false,
+      };
+    }
+
+    if (manualDegradedMode || isInTemporaryCooldown()) {
+      const remaining =
+        lastFailureAt !== null
+          ? Math.max(0, OPEN_RETRY_COOLDOWN_MS - (Date.now() - lastFailureAt))
+          : null;
+      return {
+        mode: "memory-fallback",
+        isDurable: false,
+        lastError: lastFailureMessage,
+        retryAfterMs: manualDegradedMode ? null : remaining,
+        blocked: lastOpenBlocked,
+      };
+    }
+
+    return {
+      mode: "indexeddb",
+      isDurable: true,
+      lastError: null,
+      retryAfterMs: null,
+      blocked: false,
+    };
   },
 
   /**
-   * Enqueues a new resource capture operation with durable IndexedDB persistence.
+   * Allows resetting temporary failure cooldown so callers or tests can verify recovery.
+   */
+  resetRecoveryState(): void {
+    manualDegradedMode = false;
+    clearFailureState();
+    inFlightOpenPromise = null;
+  },
+
+  /**
+   * Allows marking IndexedDB as degraded/failed for testing or manual override.
+   */
+  setDegradedMode(degraded: boolean): void {
+    manualDegradedMode = degraded;
+    if (!degraded) {
+      clearFailureState();
+    }
+  },
+
+  /**
+   * Enqueues a durable offline mutation preserving stable UUID identity.
    */
   async enqueue(payload: EnqueuePayload): Promise<QueueRecord> {
     const now = new Date().toISOString();
-    const queueId =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `queue_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const queueId = generateStableUuid();
+    const operationId = payload.operationId || queueId;
 
     const record: QueueRecord = {
       queueId,
+      operationId,
+      operationType: payload.operationType || "resource_create",
       idempotencyKey: payload.idempotencyKey,
       ownerUserId: payload.ownerUserId,
+      sequence: nextSequence(),
+      dependsOnKeys: payload.dependsOnKeys,
       resourcePayload: payload.resourcePayload,
+      mutationPayload: payload.mutationPayload,
       status: payload.status || "pending",
       attemptCount: 0,
       createdAt: now,
       updatedAt: now,
       lastError: payload.lastError || null,
       nextRetryAt: payload.nextRetryAt || null,
+      leaseOwnerId: null,
+      leaseToken: null,
+      leaseAcquiredAt: null,
       leaseExpiresAt: payload.leaseExpiresAt || null,
     };
 
@@ -129,79 +475,288 @@ export const offlineQueueDB = {
     }
 
     try {
-      const db = await openDB();
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, "readwrite");
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.put(record);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error || new Error("IndexedDB put failed"));
-        tx.oncomplete = () => db.close();
+      await runTransaction<void>("readwrite", (store) => {
+        store.put(record);
       });
       return record;
     } catch (err) {
-      console.warn("[OfflineQueueDB] IndexedDB error, using memory fallback:", err);
+      console.warn("[OfflineQueueDB] IndexedDB enqueue failed, using memory fallback:", err);
       memoryStore.set(queueId, record);
       return record;
     }
   },
 
   /**
-   * Retrieves all records owned by a specific account (or guest) in pending/syncing/failed states.
+   * Retrieves all non-completed records owned by `userId`, merging memory fallback
+   * and IndexedDB so items written during temporary fallback are never lost.
    */
   async getPendingForUser(userId: string): Promise<QueueRecord[]> {
-    if (!isIndexedDBAvailable()) {
-      return Array.from(memoryStore.values()).filter(
-        (r) => r.ownerUserId === userId && r.status !== "completed"
-      );
-    }
-
-    try {
-      const db = await openDB();
-      return await new Promise<QueueRecord[]>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, "readonly");
-        const store = tx.objectStore(STORE_NAME);
-        const index = store.index("ownerUserId");
-        const req = index.getAll(IDBKeyRange.only(userId));
-
-        req.onsuccess = () => {
-          const results = (req.result as QueueRecord[]).filter(
-            (r) => r.status !== "completed"
-          );
-          resolve(results);
-        };
-        req.onerror = () => reject(req.error || new Error("IndexedDB getAll failed"));
-        tx.oncomplete = () => db.close();
-      });
-    } catch (err) {
-      console.warn("[OfflineQueueDB] Error querying pending records:", err);
-      return Array.from(memoryStore.values()).filter(
-        (r) => r.ownerUserId === userId && r.status !== "completed"
-      );
-    }
+    const all = await this.getAllForUser(userId);
+    return all.filter((r) => normalizeQueueStatus(r.status) !== "completed");
   },
 
   /**
    * Retrieves all records (including completed) for a given account.
    */
   async getAllForUser(userId: string): Promise<QueueRecord[]> {
+    const memRecords = Array.from(memoryStore.values()).filter((r) => r.ownerUserId === userId);
     if (!isIndexedDBAvailable()) {
-      return Array.from(memoryStore.values()).filter((r) => r.ownerUserId === userId);
+      return memRecords.sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
     }
 
     try {
-      const db = await openDB();
-      return await new Promise<QueueRecord[]>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, "readonly");
-        const store = tx.objectStore(STORE_NAME);
+      const idbRecords = await runTransaction<QueueRecord[]>("readonly", (store, setResult) => {
         const index = store.index("ownerUserId");
         const req = index.getAll(IDBKeyRange.only(userId));
-        req.onsuccess = () => resolve(req.result as QueueRecord[]);
-        req.onerror = () => reject(req.error || new Error("IndexedDB getAll failed"));
-        tx.oncomplete = () => db.close();
+        req.onsuccess = () => {
+          setResult((req.result as QueueRecord[]) || []);
+        };
+      });
+      return mergeRecords(idbRecords, memRecords);
+    } catch (err) {
+      console.warn("[OfflineQueueDB] getAllForUser fallback:", err);
+      return memRecords.sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
+    }
+  },
+
+  /**
+   * Computes non-overlapping queue status counts for a given account.
+   */
+  async getQueueSummary(userId: string): Promise<QueueStatusSummary> {
+    if (!userId || userId === "guest") {
+      return summarizeRecords([]);
+    }
+    const all = await this.getAllForUser(userId);
+    return summarizeRecords(all);
+  },
+
+  /**
+   * Atomic cross-tab lease acquisition inside a single IndexedDB readwrite transaction.
+   * Ensures only one tab can acquire a non-expired lease for a queue item.
+   */
+  async acquireLease(
+    queueId: string,
+    ownerTabId: string,
+    leaseDurationMs = 45000
+  ): Promise<LeaseAcquisitionResult> {
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+
+    const tryAcquireOnRecord = (existing: QueueRecord | undefined): LeaseAcquisitionResult => {
+      if (!existing) return { acquired: false, reason: "not_found" };
+      const norm = normalizeQueueStatus(existing.status);
+      if (norm === "completed") return { acquired: false, reason: "completed" };
+      if (norm === "failed_permanent" || norm === "conflict") {
+        return { acquired: false, reason: "already_permanent" };
+      }
+
+      const activeForeignLease =
+        existing.leaseOwnerId &&
+        existing.leaseOwnerId !== ownerTabId &&
+        existing.leaseExpiresAt &&
+        existing.leaseExpiresAt > now;
+
+      if (activeForeignLease) {
+        return {
+          acquired: false,
+          reason: "leased_by_other",
+          currentOwner: existing.leaseOwnerId,
+        };
+      }
+
+      const leaseToken = generateStableUuid();
+      const updated: QueueRecord = {
+        ...existing,
+        status: "processing",
+        attemptCount: existing.attemptCount + 1,
+        leaseOwnerId: ownerTabId,
+        leaseToken,
+        leaseAcquiredAt: now,
+        leaseExpiresAt: now + leaseDurationMs,
+        updatedAt: nowIso,
+      };
+      return { acquired: true, record: updated, leaseToken };
+    };
+
+    if (!isIndexedDBAvailable()) {
+      const res = tryAcquireOnRecord(memoryStore.get(queueId));
+      if (res.acquired && res.record) {
+        memoryStore.set(queueId, res.record);
+      }
+      return res;
+    }
+
+    try {
+      return await runTransaction<LeaseAcquisitionResult>("readwrite", (store, setResult) => {
+        const getReq = store.get(queueId);
+        getReq.onsuccess = () => {
+          const existing = (getReq.result as QueueRecord | undefined) || memoryStore.get(queueId);
+          const res = tryAcquireOnRecord(existing);
+          if (res.acquired && res.record) {
+            store.put(res.record);
+            if (memoryStore.has(queueId)) memoryStore.set(queueId, res.record);
+          }
+          setResult(res);
+        };
       });
     } catch (err) {
-      return Array.from(memoryStore.values()).filter((r) => r.ownerUserId === userId);
+      console.warn("[OfflineQueueDB] acquireLease fallback:", err);
+      const res = tryAcquireOnRecord(memoryStore.get(queueId));
+      if (res.acquired && res.record) {
+        memoryStore.set(queueId, res.record);
+      }
+      return res;
+    }
+  },
+
+  /**
+   * Renews an active lease ONLY if `ownerTabId` and `leaseToken` still own it.
+   */
+  async renewLease(
+    queueId: string,
+    ownerTabId: string,
+    leaseToken: string,
+    extendMs = 45000
+  ): Promise<boolean> {
+    const now = Date.now();
+    const applyRenewal = (existing: QueueRecord | undefined): QueueRecord | null => {
+      if (
+        !existing ||
+        existing.leaseOwnerId !== ownerTabId ||
+        existing.leaseToken !== leaseToken ||
+        (existing.leaseExpiresAt && existing.leaseExpiresAt <= now)
+      ) {
+        return null;
+      }
+      return {
+        ...existing,
+        leaseExpiresAt: now + extendMs,
+        updatedAt: new Date(now).toISOString(),
+      };
+    };
+
+    if (!isIndexedDBAvailable()) {
+      const updated = applyRenewal(memoryStore.get(queueId));
+      if (!updated) return false;
+      memoryStore.set(queueId, updated);
+      return true;
+    }
+
+    try {
+      return await runTransaction<boolean>("readwrite", (store, setResult) => {
+        const getReq = store.get(queueId);
+        getReq.onsuccess = () => {
+          const updated = applyRenewal(
+            (getReq.result as QueueRecord | undefined) || memoryStore.get(queueId)
+          );
+          if (!updated) {
+            setResult(false);
+            return;
+          }
+          store.put(updated);
+          if (memoryStore.has(queueId)) memoryStore.set(queueId, updated);
+          setResult(true);
+        };
+      });
+    } catch {
+      return false;
+    }
+  },
+
+  /**
+   * Ownership-verified lease acknowledgement/release.
+   * Prevents a stale tab whose lease expired from deleting or overwriting another tab's record.
+   */
+  async acknowledgeLease(
+    queueId: string,
+    ownerTabId: string,
+    leaseToken: string,
+    outcome:
+      | { action: "complete"; deleteAfterComplete?: boolean }
+      | {
+          action: "release";
+          status: Exclude<CanonicalQueueStatus, "processing">;
+          lastError?: string | null;
+          nextRetryAt?: number | null;
+          decrementAttemptOnAuthPause?: boolean;
+        }
+  ): Promise<LeaseAckResult> {
+    const nowIso = new Date().toISOString();
+
+    const applyOutcome = (
+      existing: QueueRecord | undefined
+    ): { ok: boolean; reason?: "not_found" | "lease_lost"; updated?: QueueRecord; shouldDelete?: boolean } => {
+      if (!existing) return { ok: false, reason: "not_found" };
+      if (existing.leaseOwnerId !== ownerTabId || existing.leaseToken !== leaseToken) {
+        return { ok: false, reason: "lease_lost" };
+      }
+
+      if (outcome.action === "complete") {
+        const updated: QueueRecord = {
+          ...existing,
+          status: "completed",
+          leaseOwnerId: null,
+          leaseToken: null,
+          leaseAcquiredAt: null,
+          leaseExpiresAt: null,
+          lastError: null,
+          nextRetryAt: null,
+          updatedAt: nowIso,
+        };
+        return { ok: true, updated, shouldDelete: outcome.deleteAfterComplete !== false };
+      }
+
+      const updated: QueueRecord = {
+        ...existing,
+        status: outcome.status,
+        attemptCount: outcome.decrementAttemptOnAuthPause
+          ? Math.max(0, existing.attemptCount - 1)
+          : existing.attemptCount,
+        leaseOwnerId: null,
+        leaseToken: null,
+        leaseAcquiredAt: null,
+        leaseExpiresAt: null,
+        lastError: outcome.lastError ?? existing.lastError,
+        nextRetryAt: outcome.nextRetryAt ?? null,
+        updatedAt: nowIso,
+      };
+      return { ok: true, updated, shouldDelete: false };
+    };
+
+    if (!isIndexedDBAvailable()) {
+      const res = applyOutcome(memoryStore.get(queueId));
+      if (!res.ok) return { ok: false, reason: res.reason };
+      if (res.shouldDelete) memoryStore.delete(queueId);
+      else if (res.updated) memoryStore.set(queueId, res.updated);
+      return { ok: true, record: res.updated || null };
+    }
+
+    try {
+      return await runTransaction<LeaseAckResult>("readwrite", (store, setResult) => {
+        const getReq = store.get(queueId);
+        getReq.onsuccess = () => {
+          const existing = (getReq.result as QueueRecord | undefined) || memoryStore.get(queueId);
+          const res = applyOutcome(existing);
+          if (!res.ok) {
+            setResult({ ok: false, reason: res.reason });
+            return;
+          }
+          if (res.shouldDelete) {
+            store.delete(queueId);
+            memoryStore.delete(queueId);
+          } else if (res.updated) {
+            store.put(res.updated);
+            if (memoryStore.has(queueId)) memoryStore.set(queueId, res.updated);
+          }
+          setResult({ ok: true, record: res.updated || null });
+        };
+      });
+    } catch {
+      const res = applyOutcome(memoryStore.get(queueId));
+      if (!res.ok) return { ok: false, reason: res.reason };
+      if (res.shouldDelete) memoryStore.delete(queueId);
+      else if (res.updated) memoryStore.set(queueId, res.updated);
+      return { ok: true, record: res.updated || null };
     }
   },
 
@@ -227,16 +782,12 @@ export const offlineQueueDB = {
     }
 
     try {
-      const db = await openDB();
-      return await new Promise<QueueRecord | null>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, "readwrite");
-        const store = tx.objectStore(STORE_NAME);
+      return await runTransaction<QueueRecord | null>("readwrite", (store, setResult) => {
         const getReq = store.get(queueId);
-
         getReq.onsuccess = () => {
-          const existing = getReq.result as QueueRecord | undefined;
+          const existing = (getReq.result as QueueRecord | undefined) || memoryStore.get(queueId);
           if (!existing) {
-            resolve(null);
+            setResult(null);
             return;
           }
 
@@ -245,13 +796,10 @@ export const offlineQueueDB = {
             ...updates,
             updatedAt: now,
           };
-
-          const putReq = store.put(updated);
-          putReq.onsuccess = () => resolve(updated);
-          putReq.onerror = () => reject(putReq.error || new Error("Failed to update record"));
+          store.put(updated);
+          if (memoryStore.has(queueId)) memoryStore.set(queueId, updated);
+          setResult(updated);
         };
-        getReq.onerror = () => reject(getReq.error || new Error("Failed to read record"));
-        tx.oncomplete = () => db.close();
       });
     } catch (err) {
       console.warn("[OfflineQueueDB] updateRecord error:", err);
@@ -268,6 +816,23 @@ export const offlineQueueDB = {
   },
 
   /**
+   * Manually resets a failed record back to "pending" for user-triggered retry,
+   * preserving its stable operationId and idempotencyKey.
+   */
+  async retryRecord(queueId: string): Promise<QueueRecord | null> {
+    return this.updateRecord(queueId, {
+      status: "pending",
+      attemptCount: 0,
+      lastError: null,
+      nextRetryAt: null,
+      leaseOwnerId: null,
+      leaseToken: null,
+      leaseAcquiredAt: null,
+      leaseExpiresAt: null,
+    });
+  },
+
+  /**
    * Deletes a record from the queue once persistence is definitively confirmed.
    */
   async deleteRecord(queueId: string): Promise<void> {
@@ -276,14 +841,8 @@ export const offlineQueueDB = {
     if (!isIndexedDBAvailable()) return;
 
     try {
-      const db = await openDB();
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, "readwrite");
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.delete(queueId);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error || new Error("Failed to delete record"));
-        tx.oncomplete = () => db.close();
+      await runTransaction<void>("readwrite", (store) => {
+        store.delete(queueId);
       });
     } catch (err) {
       console.warn("[OfflineQueueDB] deleteRecord error:", err);
@@ -291,23 +850,26 @@ export const offlineQueueDB = {
   },
 
   /**
-   * Crash Recovery: Recovers records stuck in "syncing" due to browser reload/crash.
-   * If a record's lease has expired (> 60s), resets status to "pending".
+   * Crash Recovery: Recovers records stuck in "processing"/"syncing" whose leases expired.
+   * Preserves idempotencyKey and operationId across recovery.
    */
   async recoverStaleSyncingRecords(staleThresholdMs = 60000): Promise<number> {
     const now = Date.now();
     let recoveredCount = 0;
 
-    // Memory store recovery
     for (const [id, r] of memoryStore.entries()) {
-      if (
-        r.status === "syncing" &&
-        r.leaseExpiresAt &&
-        r.leaseExpiresAt < now
-      ) {
+      const norm = normalizeQueueStatus(r.status);
+      const expired =
+        !r.leaseExpiresAt ||
+        r.leaseExpiresAt < now ||
+        (r.leaseAcquiredAt && now - r.leaseAcquiredAt > staleThresholdMs);
+      if (norm === "processing" && expired) {
         memoryStore.set(id, {
           ...r,
           status: "pending",
+          leaseOwnerId: null,
+          leaseToken: null,
+          leaseAcquiredAt: null,
           leaseExpiresAt: null,
           updatedAt: new Date().toISOString(),
         });
@@ -318,29 +880,33 @@ export const offlineQueueDB = {
     if (!isIndexedDBAvailable()) return recoveredCount;
 
     try {
-      const db = await openDB();
-      return await new Promise<number>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, "readwrite");
-        const store = tx.objectStore(STORE_NAME);
-        const index = store.index("status");
-        const req = index.getAll(IDBKeyRange.only("syncing"));
-
+      return await runTransaction<number>("readwrite", (store, setResult) => {
+        const req = store.getAll();
         req.onsuccess = () => {
-          const syncingRecords = req.result as QueueRecord[];
-          for (const rec of syncingRecords) {
-            const leaseExpired = !rec.leaseExpiresAt || rec.leaseExpiresAt < now;
-            if (leaseExpired) {
-              rec.status = "pending";
-              rec.leaseExpiresAt = null;
-              rec.updatedAt = new Date().toISOString();
-              store.put(rec);
-              recoveredCount++;
+          const allRecords = (req.result as QueueRecord[]) || [];
+          let idbRecovered = 0;
+          for (const rec of allRecords) {
+            const norm = normalizeQueueStatus(rec.status);
+            const expired =
+              !rec.leaseExpiresAt ||
+              rec.leaseExpiresAt < now ||
+              (rec.leaseAcquiredAt && now - rec.leaseAcquiredAt > staleThresholdMs);
+            if (norm === "processing" && expired) {
+              const recovered: QueueRecord = {
+                ...rec,
+                status: "pending",
+                leaseOwnerId: null,
+                leaseToken: null,
+                leaseAcquiredAt: null,
+                leaseExpiresAt: null,
+                updatedAt: new Date().toISOString(),
+              };
+              store.put(recovered);
+              idbRecovered++;
             }
           }
-          resolve(recoveredCount);
+          setResult(Math.max(recoveredCount, idbRecovered));
         };
-        req.onerror = () => reject(req.error || new Error("Failed to scan syncing records"));
-        tx.oncomplete = () => db.close();
       });
     } catch (err) {
       console.warn("[OfflineQueueDB] recoverStaleSyncingRecords error:", err);
@@ -354,7 +920,7 @@ export const offlineQueueDB = {
   async clearCompleted(userId: string): Promise<number> {
     let deletedCount = 0;
     for (const [id, r] of memoryStore.entries()) {
-      if (r.ownerUserId === userId && r.status === "completed") {
+      if (r.ownerUserId === userId && normalizeQueueStatus(r.status) === "completed") {
         memoryStore.delete(id);
         deletedCount++;
       }
@@ -363,25 +929,20 @@ export const offlineQueueDB = {
     if (!isIndexedDBAvailable()) return deletedCount;
 
     try {
-      const db = await openDB();
-      return await new Promise<number>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, "readwrite");
-        const store = tx.objectStore(STORE_NAME);
+      return await runTransaction<number>("readwrite", (store, setResult) => {
         const index = store.index("ownerUserId");
         const req = index.getAll(IDBKeyRange.only(userId));
-
         req.onsuccess = () => {
-          const records = req.result as QueueRecord[];
+          const records = (req.result as QueueRecord[]) || [];
+          let idbDeleted = 0;
           for (const rec of records) {
-            if (rec.status === "completed") {
+            if (normalizeQueueStatus(rec.status) === "completed") {
               store.delete(rec.queueId);
-              deletedCount++;
+              idbDeleted++;
             }
           }
-          resolve(deletedCount);
+          setResult(Math.max(deletedCount, idbDeleted));
         };
-        req.onerror = () => reject(req.error || new Error("Failed to clear completed"));
-        tx.oncomplete = () => db.close();
       });
     } catch {
       return deletedCount;
@@ -404,23 +965,18 @@ export const offlineQueueDB = {
     if (!isIndexedDBAvailable()) return deletedCount;
 
     try {
-      const db = await openDB();
-      return await new Promise<number>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, "readwrite");
-        const store = tx.objectStore(STORE_NAME);
+      return await runTransaction<number>("readwrite", (store, setResult) => {
         const index = store.index("ownerUserId");
         const req = index.getAll(IDBKeyRange.only(targetUserId));
-
         req.onsuccess = () => {
-          const records = req.result as QueueRecord[];
+          const records = (req.result as QueueRecord[]) || [];
+          let idbDeleted = 0;
           for (const rec of records) {
             store.delete(rec.queueId);
-            deletedCount++;
+            idbDeleted++;
           }
-          resolve(deletedCount);
+          setResult(Math.max(deletedCount, idbDeleted));
         };
-        req.onerror = () => reject(req.error || new Error("Failed to clear queue for user"));
-        tx.oncomplete = () => db.close();
       });
     } catch {
       return deletedCount;
@@ -435,17 +991,11 @@ export const offlineQueueDB = {
     if (!isIndexedDBAvailable()) return;
 
     try {
-      const db = await openDB();
-      return await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, "readwrite");
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.clear();
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error || new Error("Failed to clear store"));
-        tx.oncomplete = () => db.close();
+      await runTransaction<void>("readwrite", (store) => {
+        store.clear();
       });
     } catch {
-      // Ignored in offline degradation
+      // Non-fatal in offline fallback mode
     }
   },
 };
