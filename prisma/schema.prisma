@@ -1,3 +1,8 @@
+// DEPRECATED / OBSOLETE ARTIFACT (DM-04):
+// Prisma is NOT used as an active persistence layer in DevVault.
+// Authoritative schema and enum constraints live in `supabase/migrations/*.sql`.
+// Do not import `@prisma/client` or reintroduce Prisma without explicit architectural approval.
+
 datasource db {
   provider  = "postgresql"
   url       = env("DATABASE_URL")

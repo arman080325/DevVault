@@ -7,20 +7,46 @@ export type PlatformType =
   | "DESIGN"
   | "TOOL";
 
-export type ResourceStatus =
+export type CanonicalResourceStatus = "To explore" | "Exploring" | "Completed";
+
+/** @deprecated Legacy Prisma-era statuses preserved only for unused mock/card compatibility and import normalization. */
+export type LegacyResourceStatus =
   | "INBOX"
   | "SAVED"
   | "EXPLORING"
   | "COMPLETED"
-  | "ARCHIVED";
+  | "ARCHIVED"
+  | "In progress";
+
+export type ResourceStatus = CanonicalResourceStatus | LegacyResourceStatus;
+
+/**
+ * Maps canonical and legacy status strings to the authoritative PostgreSQL
+ * CHECK constraint values: 'To explore' | 'Exploring' | 'Completed'.
+ */
+export function normalizeResourceStatus(raw?: string | null): CanonicalResourceStatus {
+  if (!raw || typeof raw !== "string") return "To explore";
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "completed") return "Completed";
+  if (normalized === "exploring" || normalized === "in progress") return "Exploring";
+  return "To explore";
+}
+
+export const CANONICAL_RESOURCE_CATEGORIES = [
+  "Frontend",
+  "Backend",
+  "Cybersecurity",
+  "Databases",
+  "DevOps & Cloud",
+  "UI/UX & Design",
+  "Tools",
+  "Animation",
+  "Other",
+] as const;
 
 export type ResourceCategory =
-  | "Frontend"
-  | "Backend"
-  | "DevOps & Cloud"
-  | "Cybersecurity"
-  | "UI/UX & Design"
-  | "Databases"
+  | (typeof CANONICAL_RESOURCE_CATEGORIES)[number]
+  | "General"
   | "AI & Machine Learning"
   | "Career & Roadmaps";
 

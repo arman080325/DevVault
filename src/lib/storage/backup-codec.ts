@@ -2,6 +2,7 @@ import { CollectionItem, FigmaResource } from "@/data/figmaResources";
 import { UserProfileData, isValidUuid } from "@/lib/storage/partitioned-storage";
 import { generateStableUuid } from "@/lib/offline/offline-queue-db";
 import { formatDisplayDate, normalizeUrl } from "@/services/resource-service";
+import { normalizeResourceStatus } from "@/types/resource";
 
 export const CURRENT_BACKUP_SCHEMA_VERSION = 1;
 
@@ -176,12 +177,9 @@ export function parseAndNormalizeVaultBackup(
         ? item.source.trim()
         : domain || "Web";
 
-    const status: FigmaResource["status"] =
-      item.status === "Completed"
-        ? "Completed"
-        : item.status === "Exploring" || item.status === "In progress"
-        ? "Exploring"
-        : "To explore";
+    const status: FigmaResource["status"] = normalizeResourceStatus(
+      typeof item.status === "string" ? item.status : undefined
+    );
 
     const progress =
       typeof item.progress === "number" && Number.isFinite(item.progress)

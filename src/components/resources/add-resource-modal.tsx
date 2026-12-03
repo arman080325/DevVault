@@ -24,7 +24,12 @@ import {
   ResourceSchema,
   detectPlatformFromUrl,
 } from "@/lib/validation";
-import { PlatformType, ResourceCategory, ResourceItem } from "@/types/resource";
+import {
+  CANONICAL_RESOURCE_CATEGORIES,
+  PlatformType,
+  ResourceCategory,
+  ResourceItem,
+} from "@/types/resource";
 
 interface AddResourceModalProps {
   isOpen: boolean;
@@ -32,16 +37,7 @@ interface AddResourceModalProps {
   onAddResource: (newResource: ResourceItem) => void;
 }
 
-const CATEGORIES: ResourceCategory[] = [
-  "Frontend",
-  "Backend",
-  "DevOps & Cloud",
-  "Cybersecurity",
-  "UI/UX & Design",
-  "Databases",
-  "AI & Machine Learning",
-  "Career & Roadmaps",
-];
+const CATEGORIES: ResourceCategory[] = [...CANONICAL_RESOURCE_CATEGORIES];
 
 const PLATFORMS: { label: string; value: PlatformType }[] = [
   { label: "GitHub", value: "GITHUB" },
@@ -53,6 +49,10 @@ const PLATFORMS: { label: string; value: PlatformType }[] = [
   { label: "Tool", value: "TOOL" },
 ];
 
+/**
+ * @deprecated Legacy capture modal superseded by QuickCaptureModal.
+ * Kept aligned with canonical ResourceStatus and category vocabularies.
+ */
 export function AddResourceModal({
   isOpen,
   onClose,
@@ -77,7 +77,7 @@ export function AddResourceModal({
       category: "Frontend",
       tags: "",
       author: "",
-      status: "SAVED",
+      status: "To explore",
       isPinned: false,
       isFavorite: false,
     },

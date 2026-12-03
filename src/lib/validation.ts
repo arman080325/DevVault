@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PlatformType, ResourceCategory, ResourceStatus } from "@/types/resource";
+import { PlatformType, normalizeResourceStatus } from "@/types/resource";
 
 export const ResourceSchema = z.object({
   url: z.string().url({ message: "Please enter a valid HTTP or HTTPS URL" }),
@@ -28,17 +28,24 @@ export const ResourceSchema = z.object({
     [
       "Frontend",
       "Backend",
-      "DevOps & Cloud",
       "Cybersecurity",
-      "UI/UX & Design",
       "Databases",
+      "DevOps & Cloud",
+      "UI/UX & Design",
+      "Tools",
+      "Animation",
+      "Other",
+      "General",
       "AI & Machine Learning",
       "Career & Roadmaps",
     ] as const,
     { message: "Please select a category" }
   ),
   tags: z.string().optional().or(z.literal("")),
-  status: z.enum(["INBOX", "SAVED", "EXPLORING", "COMPLETED", "ARCHIVED"] as const).default("SAVED"),
+  status: z.preprocess(
+    (val) => (typeof val === "string" ? normalizeResourceStatus(val) : "To explore"),
+    z.enum(["To explore", "Exploring", "Completed"] as const)
+  ),
   isPinned: z.boolean().default(false),
   isFavorite: z.boolean().default(false),
   author: z.string().optional().or(z.literal("")),

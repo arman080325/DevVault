@@ -267,12 +267,16 @@ export function LibraryView({
   // Derive unique categories
   const availableCategories = useMemo(() => {
     const catSet = new Set<string>([
-      "Development",
-      "Design",
-      "Product",
-      "Architecture",
-      "Engineering",
+      "Frontend",
+      "Backend",
+      "Cybersecurity",
+      "Databases",
+      "DevOps & Cloud",
+      "UI/UX & Design",
       "Tools",
+      "Animation",
+      "Other",
+      "General",
     ]);
     resources.forEach((r) => {
       if (r.category && r.category.trim()) catSet.add(r.category.trim());
