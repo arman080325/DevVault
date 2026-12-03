@@ -23,6 +23,7 @@ export interface FigmaResource {
   createdAt?: string;
   updatedAt?: string;
   isPendingSync?: boolean;
+  isMemoryOnlyPending?: boolean;
 }
 
 export type AdvancedSortOption =

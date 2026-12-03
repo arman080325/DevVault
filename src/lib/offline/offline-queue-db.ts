@@ -27,6 +27,8 @@ export type QueueOperationType =
   | "collection_delete"
   | "collection_link";
 
+export type QueuePersistenceMode = "indexeddb" | "memory-fallback";
+
 export interface QueueStatusSummary {
   pending: number;
   processing: number;
@@ -70,6 +72,13 @@ export interface QueueRecord {
   leaseToken?: string | null;
   leaseAcquiredAt?: number | null;
   leaseExpiresAt?: number | null; // For crash recovery
+  durable?: boolean;
+  persistenceMode?: QueuePersistenceMode;
+}
+
+export interface EnqueueResult extends QueueRecord {
+  durable: boolean;
+  persistenceMode: QueuePersistenceMode;
 }
 
 export interface EnqueuePayload {
@@ -92,7 +101,13 @@ export interface EnqueuePayload {
 
 export interface LeaseAcquisitionResult {
   acquired: boolean;
-  reason?: "not_found" | "completed" | "leased_by_other" | "already_permanent";
+  reason?:
+    | "not_found"
+    | "completed"
+    | "leased_by_other"
+    | "already_permanent"
+    | "storage_unavailable"
+    | "lease_storage_error";
   record?: QueueRecord;
   leaseToken?: string;
   currentOwner?: string | null;
@@ -100,7 +115,11 @@ export interface LeaseAcquisitionResult {
 
 export interface LeaseAckResult {
   ok: boolean;
-  reason?: "not_found" | "lease_lost";
+  reason?:
+    | "not_found"
+    | "lease_lost"
+    | "storage_unavailable"
+    | "lease_storage_error";
   record?: QueueRecord | null;
 }
 
@@ -134,6 +153,7 @@ export function normalizeQueueStatus(status: QueueStatus): CanonicalQueueStatus 
 
 // In-memory fallback when IndexedDB is unsupported or temporarily unavailable
 const memoryStore = new Map<string, QueueRecord>();
+const degradedWriteListeners = new Set<(result: EnqueueResult) => void>();
 let manualDegradedMode = false;
 let lastFailureAt: number | null = null;
 let lastFailureMessage: string | null = null;
@@ -439,15 +459,77 @@ export const offlineQueueDB = {
     }
   },
 
+  onDegradedWrite(listener: (result: EnqueueResult) => void): () => void {
+    degradedWriteListeners.add(listener);
+    return () => degradedWriteListeners.delete(listener);
+  },
+
+  /**
+   * Promotes any memory-fallback records into shared IndexedDB once storage recovers,
+   * preserving their exact queueId, operationId, and idempotencyKey.
+   * Never discards memory records if the IndexedDB transaction fails.
+   */
+  async promoteMemoryFallbackToIDB(): Promise<number> {
+    if (memoryStore.size === 0 || !isIndexedDBAvailable()) {
+      return 0;
+    }
+
+    const entries = Array.from(memoryStore.values());
+    try {
+      const promotedIds = await runTransaction<string[]>("readwrite", (store, setResult) => {
+        const idsToDelete: string[] = [];
+        let remaining = entries.length;
+        if (remaining === 0) {
+          setResult([]);
+          return;
+        }
+
+        for (const memRec of entries) {
+          const getReq = store.get(memRec.queueId);
+          getReq.onsuccess = () => {
+            if (!getReq.result) {
+              const durableRecord: QueueRecord = {
+                ...memRec,
+                durable: true,
+                persistenceMode: "indexeddb",
+              };
+              store.put(durableRecord);
+            }
+            idsToDelete.push(memRec.queueId);
+            remaining -= 1;
+            if (remaining === 0) {
+              setResult(idsToDelete);
+            }
+          };
+          getReq.onerror = () => {
+            remaining -= 1;
+            if (remaining === 0) {
+              setResult(idsToDelete);
+            }
+          };
+        }
+      });
+
+      for (const id of promotedIds) {
+        memoryStore.delete(id);
+      }
+      return promotedIds.length;
+    } catch {
+      return 0;
+    }
+  },
+
   /**
    * Enqueues a durable offline mutation preserving stable UUID identity.
+   * Explicitly returns `durable` and `persistenceMode` so callers know whether
+   * the operation is persisted in IndexedDB or only in volatile tab memory.
    */
-  async enqueue(payload: EnqueuePayload): Promise<QueueRecord> {
+  async enqueue(payload: EnqueuePayload): Promise<EnqueueResult> {
     const now = new Date().toISOString();
     const queueId = generateStableUuid();
     const operationId = payload.operationId || queueId;
 
-    const record: QueueRecord = {
+    const baseRecord: QueueRecord = {
       queueId,
       operationId,
       operationType: payload.operationType || "resource_create",
@@ -470,19 +552,45 @@ export const offlineQueueDB = {
     };
 
     if (!isIndexedDBAvailable()) {
-      memoryStore.set(queueId, record);
-      return record;
+      const memResult: EnqueueResult = {
+        ...baseRecord,
+        durable: false,
+        persistenceMode: "memory-fallback",
+      };
+      memoryStore.set(queueId, memResult);
+      degradedWriteListeners.forEach((fn) => {
+        try {
+          fn(memResult);
+        } catch {}
+      });
+      return memResult;
     }
+
+    const idbResult: EnqueueResult = {
+      ...baseRecord,
+      durable: true,
+      persistenceMode: "indexeddb",
+    };
 
     try {
       await runTransaction<void>("readwrite", (store) => {
-        store.put(record);
+        store.put(idbResult);
       });
-      return record;
+      return idbResult;
     } catch (err) {
       console.warn("[OfflineQueueDB] IndexedDB enqueue failed, using memory fallback:", err);
-      memoryStore.set(queueId, record);
-      return record;
+      const memResult: EnqueueResult = {
+        ...baseRecord,
+        durable: false,
+        persistenceMode: "memory-fallback",
+      };
+      memoryStore.set(queueId, memResult);
+      degradedWriteListeners.forEach((fn) => {
+        try {
+          fn(memResult);
+        } catch {}
+      });
+      return memResult;
     }
   },
 
@@ -499,6 +607,10 @@ export const offlineQueueDB = {
    * Retrieves all records (including completed) for a given account.
    */
   async getAllForUser(userId: string): Promise<QueueRecord[]> {
+    if (isIndexedDBAvailable() && memoryStore.size > 0) {
+      await this.promoteMemoryFallbackToIDB();
+    }
+
     const memRecords = Array.from(memoryStore.values()).filter((r) => r.ownerUserId === userId);
     if (!isIndexedDBAvailable()) {
       return memRecords.sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
@@ -532,13 +644,25 @@ export const offlineQueueDB = {
 
   /**
    * Atomic cross-tab lease acquisition inside a single IndexedDB readwrite transaction.
-   * Ensures only one tab can acquire a non-expired lease for a queue item.
+   * Fails closed if IndexedDB is unavailable or the transaction fails; NEVER grants
+   * cross-tab lease ownership from per-tab memory fallback.
    */
   async acquireLease(
     queueId: string,
     ownerTabId: string,
     leaseDurationMs = 45000
   ): Promise<LeaseAcquisitionResult> {
+    if (!isIndexedDBAvailable()) {
+      return { acquired: false, reason: "storage_unavailable" };
+    }
+
+    if (memoryStore.has(queueId)) {
+      await this.promoteMemoryFallbackToIDB();
+      if (!isIndexedDBAvailable()) {
+        return { acquired: false, reason: "storage_unavailable" };
+      }
+    }
+
     const now = Date.now();
     const nowIso = new Date(now).toISOString();
 
@@ -574,43 +698,33 @@ export const offlineQueueDB = {
         leaseAcquiredAt: now,
         leaseExpiresAt: now + leaseDurationMs,
         updatedAt: nowIso,
+        durable: true,
+        persistenceMode: "indexeddb",
       };
       return { acquired: true, record: updated, leaseToken };
     };
-
-    if (!isIndexedDBAvailable()) {
-      const res = tryAcquireOnRecord(memoryStore.get(queueId));
-      if (res.acquired && res.record) {
-        memoryStore.set(queueId, res.record);
-      }
-      return res;
-    }
 
     try {
       return await runTransaction<LeaseAcquisitionResult>("readwrite", (store, setResult) => {
         const getReq = store.get(queueId);
         getReq.onsuccess = () => {
-          const existing = (getReq.result as QueueRecord | undefined) || memoryStore.get(queueId);
+          const existing = getReq.result as QueueRecord | undefined;
           const res = tryAcquireOnRecord(existing);
           if (res.acquired && res.record) {
             store.put(res.record);
-            if (memoryStore.has(queueId)) memoryStore.set(queueId, res.record);
           }
           setResult(res);
         };
       });
     } catch (err) {
-      console.warn("[OfflineQueueDB] acquireLease fallback:", err);
-      const res = tryAcquireOnRecord(memoryStore.get(queueId));
-      if (res.acquired && res.record) {
-        memoryStore.set(queueId, res.record);
-      }
-      return res;
+      console.warn("[OfflineQueueDB] acquireLease failed closed:", err);
+      return { acquired: false, reason: "lease_storage_error" };
     }
   },
 
   /**
-   * Renews an active lease ONLY if `ownerTabId` and `leaseToken` still own it.
+   * Renews an active lease ONLY in shared IndexedDB if `ownerTabId` and `leaseToken` still own it.
+   * Never renews a lease using memory-only fallback.
    */
   async renewLease(
     queueId: string,
@@ -618,6 +732,10 @@ export const offlineQueueDB = {
     leaseToken: string,
     extendMs = 45000
   ): Promise<boolean> {
+    if (!isIndexedDBAvailable()) {
+      return false;
+    }
+
     const now = Date.now();
     const applyRenewal = (existing: QueueRecord | undefined): QueueRecord | null => {
       if (
@@ -635,26 +753,16 @@ export const offlineQueueDB = {
       };
     };
 
-    if (!isIndexedDBAvailable()) {
-      const updated = applyRenewal(memoryStore.get(queueId));
-      if (!updated) return false;
-      memoryStore.set(queueId, updated);
-      return true;
-    }
-
     try {
       return await runTransaction<boolean>("readwrite", (store, setResult) => {
         const getReq = store.get(queueId);
         getReq.onsuccess = () => {
-          const updated = applyRenewal(
-            (getReq.result as QueueRecord | undefined) || memoryStore.get(queueId)
-          );
+          const updated = applyRenewal(getReq.result as QueueRecord | undefined);
           if (!updated) {
             setResult(false);
             return;
           }
           store.put(updated);
-          if (memoryStore.has(queueId)) memoryStore.set(queueId, updated);
           setResult(true);
         };
       });
@@ -664,8 +772,8 @@ export const offlineQueueDB = {
   },
 
   /**
-   * Ownership-verified lease acknowledgement/release.
-   * Prevents a stale tab whose lease expired from deleting or overwriting another tab's record.
+   * Ownership-verified lease acknowledgement/release strictly in shared IndexedDB.
+   * Never acknowledges or releases a lease using memory-only fallback.
    */
   async acknowledgeLease(
     queueId: string,
@@ -681,6 +789,10 @@ export const offlineQueueDB = {
           decrementAttemptOnAuthPause?: boolean;
         }
   ): Promise<LeaseAckResult> {
+    if (!isIndexedDBAvailable()) {
+      return { ok: false, reason: "storage_unavailable" };
+    }
+
     const nowIso = new Date().toISOString();
 
     const applyOutcome = (
@@ -723,19 +835,11 @@ export const offlineQueueDB = {
       return { ok: true, updated, shouldDelete: false };
     };
 
-    if (!isIndexedDBAvailable()) {
-      const res = applyOutcome(memoryStore.get(queueId));
-      if (!res.ok) return { ok: false, reason: res.reason };
-      if (res.shouldDelete) memoryStore.delete(queueId);
-      else if (res.updated) memoryStore.set(queueId, res.updated);
-      return { ok: true, record: res.updated || null };
-    }
-
     try {
       return await runTransaction<LeaseAckResult>("readwrite", (store, setResult) => {
         const getReq = store.get(queueId);
         getReq.onsuccess = () => {
-          const existing = (getReq.result as QueueRecord | undefined) || memoryStore.get(queueId);
+          const existing = getReq.result as QueueRecord | undefined;
           const res = applyOutcome(existing);
           if (!res.ok) {
             setResult({ ok: false, reason: res.reason });
@@ -746,17 +850,12 @@ export const offlineQueueDB = {
             memoryStore.delete(queueId);
           } else if (res.updated) {
             store.put(res.updated);
-            if (memoryStore.has(queueId)) memoryStore.set(queueId, res.updated);
           }
           setResult({ ok: true, record: res.updated || null });
         };
       });
     } catch {
-      const res = applyOutcome(memoryStore.get(queueId));
-      if (!res.ok) return { ok: false, reason: res.reason };
-      if (res.shouldDelete) memoryStore.delete(queueId);
-      else if (res.updated) memoryStore.set(queueId, res.updated);
-      return { ok: true, record: res.updated || null };
+      return { ok: false, reason: "lease_storage_error" };
     }
   },
 
