@@ -11,6 +11,7 @@
 
 import type { PaginatedResult, FigmaResource } from "@/data/figmaResources";
 import type { SearchResourceCriteria } from "@/services/resource-service";
+import { crossTabSync } from "@/lib/sync/cross-tab-sync";
 
 interface CacheEntry<T> {
   key: string;
@@ -145,10 +146,16 @@ export class ResourceQueryCache {
    * Invalidates all cache entries for a specific user (or guest).
    * If userId is omitted or null, invalidates all entries.
    */
-  public invalidateUser(userId?: string | null): void {
+  public invalidateUser(
+    userId?: string | null,
+    options?: { suppressBroadcast?: boolean }
+  ): void {
     if (!userId) {
       this.entries.clear();
       this.inFlightPromises.clear();
+      if (!options?.suppressBroadcast) {
+        crossTabSync.publish("CACHE_INVALIDATED", "guest");
+      }
       return;
     }
 
@@ -159,6 +166,9 @@ export class ResourceQueryCache {
     }
 
     this.inFlightPromises.clear();
+    if (!options?.suppressBroadcast) {
+      crossTabSync.publish("CACHE_INVALIDATED", userId);
+    }
   }
 
   /**

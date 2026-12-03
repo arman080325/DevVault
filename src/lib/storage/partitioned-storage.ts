@@ -20,6 +20,8 @@ import {
   INITIAL_FIGMA_RESOURCES,
   INITIAL_COLLECTIONS,
 } from "@/data/figmaResources";
+import { generateStableUuid } from "@/lib/offline/offline-queue-db";
+import { crossTabSync } from "@/lib/sync/cross-tab-sync";
 
 export type PartitionDataType = "resources" | "collections" | "saved-searches" | "profile";
 
@@ -311,10 +313,7 @@ export function normalizeResource(raw: any): FigmaResource {
     // Legacy fixture numeric ID adapter: convert to string representation
     canonicalId = String(raw.id);
   } else {
-    canonicalId =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `res_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+    canonicalId = generateStableUuid();
   }
 
   const remoteId =
@@ -376,7 +375,11 @@ export function setUserResources(
   }
   quarantineLegacyDataIfNeeded();
   const key = getPartitionKey("resources", userId);
-  return safeSetItem(key, JSON.stringify(resources));
+  const res = safeSetItem(key, JSON.stringify(resources));
+  if (res.ok) {
+    crossTabSync.publish("RESOURCES_MUTATED", userId);
+  }
+  return res;
 }
 
 /**
@@ -422,7 +425,11 @@ export function setUserCollections(
   }
   quarantineLegacyDataIfNeeded();
   const key = getPartitionKey("collections", userId);
-  return safeSetItem(key, JSON.stringify(collections));
+  const res = safeSetItem(key, JSON.stringify(collections));
+  if (res.ok) {
+    crossTabSync.publish("COLLECTIONS_MUTATED", userId);
+  }
+  return res;
 }
 
 /**

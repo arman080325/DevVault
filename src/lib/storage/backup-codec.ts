@@ -1,5 +1,6 @@
 import { CollectionItem, FigmaResource } from "@/data/figmaResources";
 import { UserProfileData, isValidUuid } from "@/lib/storage/partitioned-storage";
+import { generateStableUuid } from "@/lib/offline/offline-queue-db";
 import { formatDisplayDate, normalizeUrl } from "@/services/resource-service";
 
 export const CURRENT_BACKUP_SCHEMA_VERSION = 1;
@@ -36,10 +37,7 @@ const VALID_KINDS: Record<string, FigmaResource["kind"]> = {
 const VALID_TONES: CollectionItem["tone"][] = ["rust", "ink", "sage", "sand", "paper"];
 
 function generateFallbackUuid(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `res_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+  return generateStableUuid();
 }
 
 function isValidHttpUrl(rawUrl: string): boolean {
