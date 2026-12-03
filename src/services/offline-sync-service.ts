@@ -32,6 +32,8 @@ export interface SyncProgressEvent {
   syncedCount: number;
   failedCount: number;
   lastError: string | null;
+  storageDegraded?: boolean;
+  storageWarning?: string | null;
 }
 
 export type SyncListener = (event: SyncProgressEvent) => void;
@@ -78,6 +80,15 @@ class OfflineSyncService {
   private maxAttempts = 5;
   private readonly tabOwnerId = generateStableUuid();
 
+  constructor() {
+    offlineQueueDB.onDegradedWrite((result) => {
+      void this.notifyDegradedQueueWrite(
+        result.ownerUserId,
+        "Offline storage unavailable — changes are held in temporary tab memory only. Keep this tab open until storage recovers."
+      );
+    });
+  }
+
   public getTabOwnerId(): string {
     return this.tabOwnerId;
   }
@@ -110,9 +121,17 @@ class OfflineSyncService {
 
   private async emitSummaryForUser(
     userId: string,
-    opts: { isSyncing: boolean; syncedCount: number; failedCount: number; lastError: string | null }
+    opts: {
+      isSyncing: boolean;
+      syncedCount: number;
+      failedCount: number;
+      lastError: string | null;
+      storageDegraded?: boolean;
+      storageWarning?: string | null;
+    }
   ): Promise<QueueStatusSummary> {
     const summary = await this.getQueueSummary(userId);
+    const storageDegraded = opts.storageDegraded ?? !offlineQueueDB.isDurable();
     this.emit({
       userId,
       isSyncing: opts.isSyncing,
@@ -125,8 +144,25 @@ class OfflineSyncService {
       syncedCount: opts.syncedCount,
       failedCount: opts.failedCount,
       lastError: opts.lastError,
+      storageDegraded,
+      storageWarning: opts.storageWarning ?? null,
     });
     return summary;
+  }
+
+  /**
+   * Notifies UI listeners immediately when a queue write fell back to volatile memory.
+   */
+  async notifyDegradedQueueWrite(userId: string, warningMessage: string): Promise<void> {
+    if (!userId || userId === "guest") return;
+    await this.emitSummaryForUser(userId, {
+      isSyncing: this.isSyncing,
+      syncedCount: 0,
+      failedCount: 0,
+      lastError: warningMessage,
+      storageDegraded: true,
+      storageWarning: warningMessage,
+    });
   }
 
   /**
@@ -211,11 +247,16 @@ class OfflineSyncService {
     let failedCount = 0;
     let skippedCount = 0;
     let lastError: string | null = null;
+    let storageDegraded = false;
+    let storageWarning: string | null = null;
 
     // Maps local collection UUID / lowercase name -> canonical remote collection UUID
     const reconciledCollectionIds = new Map<string, string>();
 
     try {
+      if (!offlineQueueDB.isDurable()) {
+        await offlineQueueDB.promoteMemoryFallbackToIDB();
+      }
       // 1. Recover any expired leases from previous crashed tabs
       await offlineQueueDB.recoverStaleSyncingRecords();
 
@@ -303,9 +344,17 @@ class OfflineSyncService {
           break;
         }
 
-        // Atomic cross-tab lease acquisition
+        // Atomic cross-tab lease acquisition (fails closed if IndexedDB is unavailable)
         const lease = await offlineQueueDB.acquireLease(record.queueId, this.tabOwnerId, 45000);
         if (!lease.acquired || !lease.record || !lease.leaseToken) {
+          if (lease.reason === "storage_unavailable" || lease.reason === "lease_storage_error") {
+            storageDegraded = true;
+            storageWarning =
+              "Offline queue storage is unavailable or degraded. Sync paused to prevent duplicate cross-tab writes.";
+            lastError = storageWarning;
+            skippedCount++;
+            break;
+          }
           skippedCount++;
           continue;
         }
@@ -331,6 +380,14 @@ class OfflineSyncService {
           );
 
           if (!ack.ok) {
+            if (ack.reason === "storage_unavailable" || ack.reason === "lease_storage_error") {
+              storageDegraded = true;
+              storageWarning =
+                "Offline queue storage failed during lease acknowledgement. Item remains pending recovery.";
+              lastError = storageWarning;
+              skippedCount++;
+              break;
+            }
             console.warn(`[OfflineSyncService] Lease lost before acknowledging ${record.queueId}`);
             skippedCount++;
             continue;
@@ -407,6 +464,8 @@ class OfflineSyncService {
         syncedCount,
         failedCount,
         lastError,
+        storageDegraded,
+        storageWarning,
       });
     }
 

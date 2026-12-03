@@ -532,10 +532,14 @@ function DashboardContent() {
       if (event.userId === authUser.id) {
         setPendingSyncCount(event.pendingCount);
         setIsSyncEngineActive(event.isSyncing);
-        if (event.lastError || event.failedPermanentCount > 0) {
+        if (event.lastError || event.failedPermanentCount > 0 || event.storageDegraded) {
           setSyncError(true);
-        } else if (!event.isSyncing && event.failedPermanentCount === 0) {
+        } else if (!event.isSyncing && event.failedPermanentCount === 0 && !event.storageDegraded) {
           setSyncError(false);
+        }
+
+        if (event.storageWarning) {
+          showToast(event.storageWarning);
         }
 
         if (!event.isSyncing && (event.syncedCount > 0 || event.failedCount > 0)) {
@@ -555,7 +559,7 @@ function DashboardContent() {
     return () => {
       unsubscribe();
     };
-  }, [authUser, triggerSearchRefresh]);
+  }, [authUser, triggerSearchRefresh, showToast]);
 
   const syncStatus: "synced" | "local" | "syncing" | "error" | "offline" = React.useMemo(() => {
     if (!isOnline) return "offline";

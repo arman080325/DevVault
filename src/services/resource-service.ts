@@ -1018,7 +1018,7 @@ export const resourceService = {
           }
         }
 
-        await offlineQueueDB.enqueue({
+        const queueResult = await offlineQueueDB.enqueue({
           idempotencyKey: clientUuid,
           operationType: "resource_create",
           dependsOnKeys,
@@ -1026,6 +1026,12 @@ export const resourceService = {
           resourcePayload: created,
           status: "pending",
         });
+        if (queueResult && queueResult.durable === false) {
+          created.isMemoryOnlyPending = true;
+          console.warn(
+            "[ResourceService] IndexedDB unavailable; resource queued in volatile memory only."
+          );
+        }
       } catch (qErr) {
         console.warn("Failed to enqueue offline capture:", qErr);
       }
@@ -1298,7 +1304,7 @@ export const resourceService = {
               q.resourcePayload?.id === id ||
               (targetId && q.resourcePayload?.remoteId === targetId))
         );
-        await offlineQueueDB.enqueue({
+        const queueResult = await offlineQueueDB.enqueue({
           idempotencyKey: generateStableUuid(),
           operationType: "resource_update",
           dependsOnKeys: pendingCreate ? [pendingCreate.idempotencyKey] : undefined,
@@ -1317,13 +1323,25 @@ export const resourceService = {
           },
           status: "pending",
         });
+        const isMemoryOnly = Boolean(queueResult && queueResult.durable === false);
+        if (isMemoryOnly) {
+          console.warn(
+            "[ResourceService] IndexedDB unavailable; resource update queued in volatile memory only."
+          );
+        }
 
         try {
           const nowIso = new Date().toISOString();
           const list = partitionedStorage.getUserResources(userId);
           const updated = list.map((item) =>
             item.id === id || (remoteId && (item.remoteId === remoteId || item.id === remoteId))
-              ? { ...item, ...updates, isPendingSync: true, updatedAt: updates.updatedAt || nowIso }
+              ? {
+                  ...item,
+                  ...updates,
+                  isPendingSync: true,
+                  isMemoryOnlyPending: isMemoryOnly || item.isMemoryOnlyPending,
+                  updatedAt: updates.updatedAt || nowIso,
+                }
               : item
           );
           partitionedStorage.setUserResources(userId, updated);

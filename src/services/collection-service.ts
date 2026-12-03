@@ -115,7 +115,7 @@ export const collectionService = {
       }
 
       if (queuedOffline) {
-        await offlineQueueDB.enqueue({
+        const queueResult = await offlineQueueDB.enqueue({
           idempotencyKey: stableId,
           operationType: "collection_create",
           ownerUserId: userId,
@@ -128,6 +128,11 @@ export const collectionService = {
           },
           status: "pending",
         });
+        if (queueResult && queueResult.durable === false) {
+          console.warn(
+            "[CollectionService] IndexedDB unavailable; collection creation queued in volatile memory only."
+          );
+        }
       }
     }
 
