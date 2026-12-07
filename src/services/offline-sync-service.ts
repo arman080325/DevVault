@@ -1,4 +1,5 @@
 import { getBrowserSupabase } from "@/lib/supabase/client";
+import { emitTelemetry } from "@/lib/observability/telemetry";
 import {
   offlineQueueDB,
   QueueRecord,
@@ -341,6 +342,12 @@ class OfflineSyncService {
         const { data: freshSession } = await supabase.auth.getSession();
         if (freshSession?.session?.user?.id !== userId || !this.isSyncing) {
           console.warn("[OfflineSyncService] Session invalidated during sync loop. Aborting sync batch.");
+          emitTelemetry({
+            event: "offline.sync.auth_paused",
+            level: "warning",
+            operation: "syncAll",
+            metadata: { reason: "session_invalidated" },
+          });
           break;
         }
 
@@ -352,6 +359,13 @@ class OfflineSyncService {
             storageWarning =
               "Offline queue storage is unavailable or degraded. Sync paused to prevent duplicate cross-tab writes.";
             lastError = storageWarning;
+            emitTelemetry({
+              event: "offline.lease.failed",
+              level: "warning",
+              operation: "syncAll",
+              errorCode: lease.reason.toUpperCase(),
+              metadata: { reason: lease.reason, operationType: record.operationType },
+            });
             skippedCount++;
             break;
           }
@@ -403,6 +417,13 @@ class OfflineSyncService {
           const isTransient = !isAuth && isTransientSyncError(itemErr);
 
           if (isAuth) {
+            emitTelemetry({
+              event: "offline.sync.auth_paused",
+              level: "warning",
+              operation: "syncAll",
+              errorCode: "AUTH_REQUIRED",
+              metadata: { operationType: record.operationType },
+            });
             await offlineQueueDB.acknowledgeLease(
               record.queueId,
               this.tabOwnerId,
@@ -441,6 +462,31 @@ class OfflineSyncService {
 
           if (nextStatus === "failed_permanent") {
             failedKeysInBatch.add(record.idempotencyKey);
+            emitTelemetry({
+              event: "offline.sync.dead_letter",
+              level: "error",
+              operation: "syncAll",
+              errorCode: itemErr?.code || "PERMANENT_SYNC_FAILURE",
+              metadata: {
+                operationType: record.operationType,
+                attempt: lease.record.attemptCount,
+                queueStatus: nextStatus,
+                retryable: false,
+              },
+            });
+          } else {
+            emitTelemetry({
+              event: "offline.sync.retry_scheduled",
+              level: "warning",
+              operation: "syncAll",
+              errorCode: itemErr?.code || "TRANSIENT_SYNC_FAILURE",
+              metadata: {
+                operationType: record.operationType,
+                attempt: lease.record.attemptCount,
+                queueStatus: nextStatus,
+                retryable: true,
+              },
+            });
           }
 
           console.warn(
