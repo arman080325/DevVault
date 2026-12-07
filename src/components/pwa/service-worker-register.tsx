@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { emitTelemetry } from "@/lib/observability/telemetry";
 
 export function ServiceWorkerRegister() {
   const [hasUpdate, setHasUpdate] = useState(false);
@@ -57,6 +58,12 @@ export function ServiceWorkerRegister() {
       } catch (err) {
         // Silently log registration error without interrupting user experience
         console.warn("[PWA] Service worker registration failed:", err);
+        emitTelemetry({
+          event: "pwa.sw.registration_failed",
+          level: "warning",
+          operation: "registerServiceWorker",
+          errorCode: err instanceof Error ? err.name : "SW_REGISTER_ERROR",
+        });
       }
     };
 

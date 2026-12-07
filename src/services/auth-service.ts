@@ -1,4 +1,5 @@
 import { getBrowserSupabase, isSupabaseConfigured } from "@/lib/supabase/client";
+import { captureOperationalException } from "@/lib/observability/telemetry";
 import { type ProfileRow } from "@/lib/supabase/types";
 import { type User, type Session } from "@supabase/supabase-js";
 
@@ -39,6 +40,11 @@ export const authService = {
       return data.session;
     } catch (err) {
       console.warn("AuthService.getSession error:", err);
+      captureOperationalException(err, {
+        event: "auth.session.error",
+        operation: "getSession",
+        levelOverride: "warning",
+      });
       return null;
     }
   },
@@ -52,6 +58,11 @@ export const authService = {
       return data.user;
     } catch (err) {
       console.warn("AuthService.getUser error:", err);
+      captureOperationalException(err, {
+        event: "auth.user.error",
+        operation: "getUser",
+        levelOverride: "warning",
+      });
       return null;
     }
   },

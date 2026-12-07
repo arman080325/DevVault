@@ -8,6 +8,7 @@
  * and sanitized error responses.
  */
 
+import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import {
@@ -16,6 +17,11 @@ import {
   metadataRateLimiter,
 } from '@/lib/metadata';
 import { authenticateMetadataRequest } from '@/lib/metadata/auth-config';
+import { hashCorrelationId } from '@/lib/observability/redaction';
+import {
+  captureOperationalException,
+  emitTelemetry,
+} from '@/lib/observability/telemetry';
 import { createServerSupabase } from '@/lib/supabase/server';
 
 export const runtime = 'nodejs';
@@ -31,7 +37,20 @@ const ExtractRequestSchema = z.object({
   skipCache: z.boolean().optional().default(false),
 });
 
+function resolveRequestId(req: NextRequest): string {
+  const incoming = req.headers.get('x-request-id')?.trim();
+  if (incoming && /^[A-Za-z0-9_-]{8,64}$/.test(incoming)) {
+    return incoming;
+  }
+  return crypto.randomUUID();
+}
+
 export async function POST(req: NextRequest) {
+  const startedAt = Date.now();
+  const requestId = resolveRequestId(req);
+  const route = '/api/metadata/extract';
+  let correlationHash: string | undefined;
+
   try {
     // 1. Authenticate Request (server-side decision; fails closed on missing config)
     const authResult = await authenticateMetadataRequest(
@@ -40,21 +59,36 @@ export async function POST(req: NextRequest) {
     );
 
     if (!authResult.ok) {
+      emitTelemetry({
+        event: 'metadata.auth.rejected',
+        level: 'warning',
+        requestId,
+        route,
+        operation: 'authenticate',
+        errorCode: authResult.code,
+        durationMs: Date.now() - startedAt,
+        metadata: { statusCode: authResult.statusCode },
+      });
       return NextResponse.json(
         {
           error: authResult.statusCode === 503 ? 'Service Unavailable' : 'Unauthorized',
           code: authResult.code,
           message: authResult.message,
         },
-        { status: authResult.statusCode }
+        {
+          status: authResult.statusCode,
+          headers: { 'X-Request-Id': requestId },
+        }
       );
     }
 
     const userId = authResult.userId;
+    correlationHash = hashCorrelationId(userId);
 
-    // 2. Sliding Window Rate Limiting (30 req / 60 sec per user)
+    // 2. Sliding Window Rate Limiting (30 req / 60 sec per user; process-local by default)
     const rateLimit = await metadataRateLimiter.check(userId);
     const rateLimitHeaders: Record<string, string> = {
+      'X-Request-Id': requestId,
       'X-RateLimit-Limit': String(rateLimit.totalLimit),
       'X-RateLimit-Remaining': String(rateLimit.remaining),
       'X-RateLimit-Reset': String(Math.ceil((Date.now() + rateLimit.resetMs) / 1000)),
@@ -63,6 +97,16 @@ export async function POST(req: NextRequest) {
 
     if (rateLimit.limited) {
       rateLimitHeaders['Retry-After'] = String(Math.ceil(rateLimit.resetMs / 1000));
+      emitTelemetry({
+        event: 'metadata.rate_limit.exceeded',
+        level: 'warning',
+        requestId,
+        route,
+        operation: 'rate_limit',
+        errorCode: 'RATE_LIMIT_EXCEEDED',
+        durationMs: Date.now() - startedAt,
+        metadata: { statusCode: 429, correlationHash },
+      });
       return NextResponse.json(
         {
           error: 'Too Many Requests',
@@ -81,6 +125,16 @@ export async function POST(req: NextRequest) {
     try {
       bodyJson = await req.json();
     } catch {
+      emitTelemetry({
+        event: 'metadata.request.rejected',
+        level: 'info',
+        requestId,
+        route,
+        operation: 'parse_json',
+        errorCode: 'INVALID_JSON',
+        durationMs: Date.now() - startedAt,
+        metadata: { statusCode: 400, correlationHash },
+      });
       return NextResponse.json(
         {
           error: 'Bad Request',
@@ -94,6 +148,16 @@ export async function POST(req: NextRequest) {
     const parseResult = ExtractRequestSchema.safeParse(bodyJson);
     if (!parseResult.success) {
       const firstError = parseResult.error.errors[0]?.message || 'Invalid request body.';
+      emitTelemetry({
+        event: 'metadata.request.rejected',
+        level: 'info',
+        requestId,
+        route,
+        operation: 'validate_body',
+        errorCode: 'VALIDATION_ERROR',
+        durationMs: Date.now() - startedAt,
+        metadata: { statusCode: 400, correlationHash },
+      });
       return NextResponse.json(
         {
           error: 'Bad Request',
@@ -107,11 +171,34 @@ export async function POST(req: NextRequest) {
 
     const { url, skipCache } = parseResult.data;
 
+    emitTelemetry({
+      event: 'metadata.extraction.started',
+      level: 'info',
+      requestId,
+      route,
+      operation: 'extract',
+      metadata: { targetOrigin: url, correlationHash },
+    });
+
     // 4. Extract Metadata with shared request signal and global deadline
     const metadata = await metadataExtractor.extract(url, {
       skipCache,
       userId,
       signal: req.signal,
+    });
+
+    emitTelemetry({
+      event: 'metadata.extraction.succeeded',
+      level: 'info',
+      requestId,
+      route,
+      operation: 'extract',
+      durationMs: Date.now() - startedAt,
+      metadata: {
+        provider: metadata.platform,
+        targetOrigin: url,
+        correlationHash,
+      },
     });
 
     return NextResponse.json(
@@ -127,25 +214,65 @@ export async function POST(req: NextRequest) {
   } catch (err: unknown) {
     // 5. Handle Known Sanitized Metadata, Network, Timeout, Cancel, and SSRF Errors
     if (err instanceof MetadataError) {
+      const durationMs = Date.now() - startedAt;
+      const event =
+        err.code === 'TIMEOUT'
+          ? 'metadata.deadline.exceeded'
+          : err.code === 'PROVIDER_ERROR' ||
+              err.code === 'NETWORK_ERROR' ||
+              err.code === 'HTTP_ERROR' ||
+              err.code === 'PARSING_ERROR'
+            ? 'metadata.provider.unavailable'
+            : 'metadata.request.rejected';
+
+      emitTelemetry({
+        event,
+        level: err.code === 'CANCELLED' ? 'info' : 'warning',
+        requestId,
+        route,
+        operation: 'extract',
+        errorCode: err.code,
+        durationMs,
+        metadata: {
+          statusCode: err.statusCode,
+          errorName: err.name,
+          correlationHash,
+        },
+      });
+
       return NextResponse.json(
         {
           error: err.name,
           code: err.code,
           message: err.message,
         },
-        { status: err.statusCode }
+        {
+          status: err.statusCode,
+          headers: { 'X-Request-Id': requestId },
+        }
       );
     }
 
     // 6. Generic Internal Server Error (Never leak stack traces or internal network details)
-    console.error('[API /api/metadata/extract] Unhandled error:', err);
+    captureOperationalException(err, {
+      event: 'metadata.server.unexpected_error',
+      requestId,
+      route,
+      operation: 'extract',
+      durationMs: Date.now() - startedAt,
+      metadata: { statusCode: 500, correlationHash },
+    });
+
     return NextResponse.json(
       {
         error: 'Internal Server Error',
         code: 'INTERNAL_ERROR',
         message: 'An unexpected error occurred while processing metadata.',
       },
-      { status: 500 }
+      {
+        status: 500,
+        headers: { 'X-Request-Id': requestId },
+      }
     );
   }
 }

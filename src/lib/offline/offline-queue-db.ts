@@ -1,4 +1,5 @@
 import { FigmaResource } from "@/data/figmaResources";
+import { emitTelemetry } from "@/lib/observability/telemetry";
 
 export type QueueStatus =
   | "pending"
@@ -513,6 +514,14 @@ export const offlineQueueDB = {
       for (const id of promotedIds) {
         memoryStore.delete(id);
       }
+      if (promotedIds.length > 0) {
+        emitTelemetry({
+          event: "offline.storage.idb_recovered",
+          level: "info",
+          operation: "promoteMemoryFallbackToIDB",
+          metadata: { promotedCount: promotedIds.length, storageMode: "indexeddb" },
+        });
+      }
       return promotedIds.length;
     } catch {
       return 0;
@@ -558,6 +567,16 @@ export const offlineQueueDB = {
         persistenceMode: "memory-fallback",
       };
       memoryStore.set(queueId, memResult);
+      emitTelemetry({
+        event: "offline.storage.memory_fallback",
+        level: "warning",
+        operation: "enqueue",
+        metadata: {
+          operationType: payload.operationType,
+          storageMode: "memory-fallback",
+          reason: "indexeddb_unavailable",
+        },
+      });
       degradedWriteListeners.forEach((fn) => {
         try {
           fn(memResult);
@@ -585,6 +604,16 @@ export const offlineQueueDB = {
         persistenceMode: "memory-fallback",
       };
       memoryStore.set(queueId, memResult);
+      emitTelemetry({
+        event: "offline.storage.memory_fallback",
+        level: "warning",
+        operation: "enqueue",
+        metadata: {
+          operationType: payload.operationType,
+          storageMode: "memory-fallback",
+          reason: "indexeddb_unavailable",
+        },
+      });
       degradedWriteListeners.forEach((fn) => {
         try {
           fn(memResult);
@@ -718,6 +747,13 @@ export const offlineQueueDB = {
       });
     } catch (err) {
       console.warn("[OfflineQueueDB] acquireLease failed closed:", err);
+      emitTelemetry({
+        event: "offline.lease.failed",
+        level: "warning",
+        operation: "acquireLease",
+        errorCode: "LEASE_STORAGE_ERROR",
+        metadata: { reason: "lease_storage_error" },
+      });
       return { acquired: false, reason: "lease_storage_error" };
     }
   },
