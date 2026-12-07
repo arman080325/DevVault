@@ -1,4 +1,5 @@
 import { FigmaResource } from "@/data/figmaResources";
+import { storageReliability } from "@/lib/storage/storage-reliability";
 
 export type QueueStatus =
   | "pending"
@@ -465,16 +466,46 @@ export const offlineQueueDB = {
   },
 
   /**
+   * Returns count of volatile memory-fallback records for a given user.
+   */
+  getMemoryFallbackCountForUser(userId?: string | null): number {
+    const target = userId || "guest";
+    let count = 0;
+    for (const r of memoryStore.values()) {
+      if (r.ownerUserId === target) count++;
+    }
+    return count;
+  },
+
+  /**
    * Promotes any memory-fallback records into shared IndexedDB once storage recovers,
    * preserving their exact queueId, operationId, and idempotencyKey.
    * Never discards memory records if the IndexedDB transaction fails.
    */
-  async promoteMemoryFallbackToIDB(): Promise<number> {
-    if (memoryStore.size === 0 || !isIndexedDBAvailable()) {
+  async promoteMemoryFallbackToIDB(targetUserId?: string | null): Promise<number> {
+    if (memoryStore.size === 0) {
       return 0;
     }
 
     const entries = Array.from(memoryStore.values());
+    const affectedOwners = new Set<string>(
+      targetUserId ? [targetUserId] : entries.map((e) => e.ownerUserId || "guest")
+    );
+
+    if (!isIndexedDBAvailable()) {
+      for (const owner of affectedOwners) {
+        const count = this.getMemoryFallbackCountForUser(owner);
+        if (count > 0) {
+          storageReliability.failRecovery(owner, "indexeddb_unavailable", count);
+        }
+      }
+      return 0;
+    }
+
+    for (const owner of affectedOwners) {
+      storageReliability.beginRecovery(owner);
+    }
+
     try {
       const promotedIds = await runTransaction<string[]>("readwrite", (store, setResult) => {
         const idsToDelete: string[] = [];
@@ -513,8 +544,18 @@ export const offlineQueueDB = {
       for (const id of promotedIds) {
         memoryStore.delete(id);
       }
+
+      for (const owner of affectedOwners) {
+        const remainingCount = this.getMemoryFallbackCountForUser(owner);
+        storageReliability.completeRecovery(owner, remainingCount);
+      }
+
       return promotedIds.length;
     } catch {
+      for (const owner of affectedOwners) {
+        const remainingCount = this.getMemoryFallbackCountForUser(owner);
+        storageReliability.failRecovery(owner, "indexeddb_promotion_failed", remainingCount);
+      }
       return 0;
     }
   },
@@ -558,6 +599,11 @@ export const offlineQueueDB = {
         persistenceMode: "memory-fallback",
       };
       memoryStore.set(queueId, memResult);
+      storageReliability.reportMemoryFallback(
+        baseRecord.ownerUserId,
+        this.getMemoryFallbackCountForUser(baseRecord.ownerUserId),
+        { reason: "indexeddb_unavailable" }
+      );
       degradedWriteListeners.forEach((fn) => {
         try {
           fn(memResult);
@@ -585,6 +631,11 @@ export const offlineQueueDB = {
         persistenceMode: "memory-fallback",
       };
       memoryStore.set(queueId, memResult);
+      storageReliability.reportMemoryFallback(
+        baseRecord.ownerUserId,
+        this.getMemoryFallbackCountForUser(baseRecord.ownerUserId),
+        { reason: "indexeddb_unavailable" }
+      );
       degradedWriteListeners.forEach((fn) => {
         try {
           fn(memResult);

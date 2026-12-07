@@ -24,6 +24,7 @@ import { migrationService } from "@/services/migration-service";
 import { offlineSyncService } from "@/services/offline-sync-service";
 import { offlineQueueDB } from "@/lib/offline/offline-queue-db";
 import { partitionedStorage, DEFAULT_GUEST_PROFILE } from "@/lib/storage/partitioned-storage";
+import { storageReliability } from "@/lib/storage/storage-reliability";
 import { crossTabSync } from "@/lib/sync/cross-tab-sync";
 import { resourceCache } from "@/lib/cache/resource-cache";
 import {
@@ -520,6 +521,8 @@ function DashboardContent() {
 
   // Offline Synchronization Queue Subscription
   React.useEffect(() => {
+    storageReliability.setActiveUser(authUser?.id ?? null, authEpochRef.current);
+
     if (!authUser) {
       setPendingSyncCount(0);
       setIsSyncEngineActive(false);
@@ -536,10 +539,6 @@ function DashboardContent() {
           setSyncError(true);
         } else if (!event.isSyncing && event.failedPermanentCount === 0 && !event.storageDegraded) {
           setSyncError(false);
-        }
-
-        if (event.storageWarning) {
-          showToast(event.storageWarning);
         }
 
         if (!event.isSyncing && (event.syncedCount > 0 || event.failedCount > 0)) {

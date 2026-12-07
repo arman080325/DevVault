@@ -7,6 +7,7 @@ import { MobileNav } from "./mobile-nav";
 import { Lightfall } from "@/components/ui/lightfall";
 import { executeThemeTransition } from "@/lib/theme-transition";
 import { SidebarProvider, useSidebar } from "@/components/ui/sidebar";
+import { DegradedStorageBanner } from "@/components/shared/degraded-storage-banner";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -194,6 +195,7 @@ function AppShellContent({
           onSignOut={onSignOut}
           syncStatus={syncStatus}
         />
+        <DegradedStorageBanner />
         <main>{children}</main>
       </div>
       <MobileNav page={page} onPage={onPage} onCapture={onCapture} />

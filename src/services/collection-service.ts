@@ -115,6 +115,7 @@ export const collectionService = {
       }
 
       if (queuedOffline) {
+        createdItem.isPendingSync = true;
         const queueResult = await offlineQueueDB.enqueue({
           idempotencyKey: stableId,
           operationType: "collection_create",
@@ -129,6 +130,7 @@ export const collectionService = {
           status: "pending",
         });
         if (queueResult && queueResult.durable === false) {
+          createdItem.isMemoryOnlyPending = true;
           console.warn(
             "[CollectionService] IndexedDB unavailable; collection creation queued in volatile memory only."
           );
@@ -136,11 +138,15 @@ export const collectionService = {
       }
     }
 
-    try {
-      const existing = partitionedStorage.getUserCollections(userId);
-      const updated = [createdItem, ...existing.filter((c) => c.name !== item.name)];
-      partitionedStorage.setUserCollections(userId, updated);
-    } catch {}
+    const existing = partitionedStorage.getUserCollections(userId);
+    const updated = [createdItem, ...existing.filter((c) => c.name !== item.name)];
+    const writeRes = partitionedStorage.setUserCollections(userId, updated);
+    if (!writeRes.ok && !writeRes.quotaExceeded) {
+      console.warn(
+        "[CollectionService] Collection cache persistence could not be confirmed:",
+        writeRes.errorName
+      );
+    }
 
     return createdItem;
   },
