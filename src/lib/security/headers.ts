@@ -1,0 +1,86 @@
+/**
+ * DevVault — HTTP Security Headers & Content Security Policy
+ *
+ * Built strictly from verified repository origins:
+ * - Self ('self') for app scripts, API routes (/api/metadata/extract, /api/health),
+ *   PWA manifest (/manifest.json), and Service Worker (/sw.js).
+ * - Google Fonts (fonts.googleapis.com, fonts.gstatic.com) imported by src/app/globals.css.
+ * - Supabase (*.supabase.co HTTPS & WSS) for Auth, PostgREST, Storage, and Realtime.
+ * - HTTPS remote images (https:) for user-captured article/GitHub/YouTube/avatar previews.
+ * - 'unsafe-inline' in script-src for synchronous theme initialization in layout.tsx
+ *   and Next.js hydration scripts; 'unsafe-eval' is strictly excluded in production.
+ */
+
+export interface SecurityHeader {
+  key: string;
+  value: string;
+}
+
+export function buildContentSecurityPolicy(isProduction: boolean): string {
+  const scriptSrc = isProduction
+    ? "script-src 'self' 'unsafe-inline'"
+    : "script-src 'self' 'unsafe-inline' 'unsafe-eval'";
+
+  const connectSrc = isProduction
+    ? "connect-src 'self' https://*.supabase.co wss://*.supabase.co"
+    : "connect-src 'self' https://*.supabase.co wss://*.supabase.co ws: wss:";
+
+  const directives = [
+    "default-src 'self'",
+    scriptSrc,
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com data:",
+    "img-src 'self' data: blob: https:",
+    connectSrc,
+    "worker-src 'self'",
+    "manifest-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self' https://*.supabase.co",
+    "frame-ancestors 'none'",
+  ];
+
+  if (isProduction) {
+    directives.push("upgrade-insecure-requests");
+  }
+
+  return directives.join("; ");
+}
+
+export function buildSecurityHeaders(
+  isProduction: boolean = process.env.NODE_ENV === "production"
+): SecurityHeader[] {
+  const headers: SecurityHeader[] = [
+    {
+      key: "Content-Security-Policy",
+      value: buildContentSecurityPolicy(isProduction),
+    },
+    {
+      key: "X-Content-Type-Options",
+      value: "nosniff",
+    },
+    {
+      key: "X-Frame-Options",
+      value: "DENY",
+    },
+    {
+      key: "Referrer-Policy",
+      value: "strict-origin-when-cross-origin",
+    },
+    {
+      key: "Permissions-Policy",
+      value: "camera=(), microphone=(), geolocation=(), interest-cohort=()",
+    },
+  ];
+
+  if (isProduction) {
+    // Deliberately omits includeSubDomains and preload until full domain scope is verified
+    headers.push({
+      key: "Strict-Transport-Security",
+      value: "max-age=31536000",
+    });
+  }
+
+  return headers;
+}
+
