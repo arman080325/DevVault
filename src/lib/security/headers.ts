@@ -16,14 +16,45 @@ export interface SecurityHeader {
   value: string;
 }
 
-export function buildContentSecurityPolicy(isProduction: boolean): string {
+export function resolveSentryIngestOrigin(
+  dsn: string | undefined = process.env.NEXT_PUBLIC_SENTRY_DSN
+): string | null {
+  if (!dsn || typeof dsn !== "string") return null;
+  const trimmed = dsn.trim();
+  if (
+    !trimmed ||
+    trimmed.includes("your-sentry-dsn") ||
+    trimmed.includes("examplePublicKey") ||
+    trimmed === "disabled"
+  ) {
+    return null;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+export function buildContentSecurityPolicy(
+  isProduction: boolean,
+  sentryDsn: string | undefined = process.env.NEXT_PUBLIC_SENTRY_DSN
+): string {
   const scriptSrc = isProduction
     ? "script-src 'self' 'unsafe-inline'"
     : "script-src 'self' 'unsafe-inline' 'unsafe-eval'";
 
-  const connectSrc = isProduction
-    ? "connect-src 'self' https://*.supabase.co wss://*.supabase.co"
-    : "connect-src 'self' https://*.supabase.co wss://*.supabase.co ws: wss:";
+  const sentryOrigin = resolveSentryIngestOrigin(sentryDsn);
+  const baseConnectOrigins = isProduction
+    ? "'self' https://*.supabase.co wss://*.supabase.co"
+    : "'self' https://*.supabase.co wss://*.supabase.co ws: wss:";
+  const connectSrc = sentryOrigin
+    ? `connect-src ${baseConnectOrigins} ${sentryOrigin}`
+    : `connect-src ${baseConnectOrigins}`;
 
   const directives = [
     "default-src 'self'",

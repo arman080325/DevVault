@@ -46,11 +46,13 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
         run: npm run build
 
-      - name: Run deterministic verification suites (Phase 05–09 WS1)
+      - name: Run deterministic verification suites (Phase 05–09)
         run: |
           set -e
           for script in \
             scripts/verify-phase-09-ws1.js \
+            scripts/verify-phase-09-ws2.js \
+            scripts/verify-phase-09-ws3.js \
             scripts/verify-phase-08-ws5.js \
             scripts/verify-phase-08-ws4.js \
             scripts/verify-phase-08-ws3.js \
