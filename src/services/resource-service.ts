@@ -1,4 +1,5 @@
 import { getBrowserSupabase } from "@/lib/supabase/client";
+import { emitTelemetry } from "@/lib/observability/telemetry";
 import { type ResourceRow } from "@/lib/supabase/types";
 import {
   FigmaResource,
@@ -994,8 +995,22 @@ export const resourceService = {
       } catch (err) {
         const classified = classifyDbError(err);
         if (!classified.retryable && classified.category !== "auth") {
+          emitTelemetry({
+            event: "persistence.remote.rejected_non_retryable",
+            level: "error",
+            operation: "createResource",
+            errorCode: classified.code || "NON_RETRYABLE_PERSISTENCE_ERROR",
+            metadata: { category: classified.category, retryable: false },
+          });
           throw toRemotePersistenceError(err, "createResource");
         }
+        emitTelemetry({
+          event: "persistence.remote.failed",
+          level: "warning",
+          operation: "createResource",
+          errorCode: classified.code || "TRANSIENT_PERSISTENCE_ERROR",
+          metadata: { category: classified.category, retryable: classified.retryable },
+        });
         console.warn("createResource transient/auth error, queueing locally:", err);
       }
     }
@@ -1041,10 +1056,11 @@ export const resourceService = {
 
     // Update partitioned local cache for user/guest unless caller handles batch cache persistence (LS-03)
     if (!options?.skipLocalCache) {
-      try {
-        const existing = partitionedStorage.getUserResources(userId);
-        partitionedStorage.setUserResources(userId, [created, ...existing]);
-      } catch {}
+      const existing = partitionedStorage.getUserResources(userId);
+      const writeRes = partitionedStorage.setUserResources(userId, [created, ...existing]);
+      if (!writeRes.ok && !writeRes.quotaExceeded) {
+        console.warn("[ResourceService] Resource cache write could not be confirmed:", writeRes.errorName);
+      }
     }
 
     // Invalidate query cache on mutation

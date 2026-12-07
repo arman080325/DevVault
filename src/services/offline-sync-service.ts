@@ -1,4 +1,5 @@
 import { getBrowserSupabase } from "@/lib/supabase/client";
+import { emitTelemetry } from "@/lib/observability/telemetry";
 import {
   offlineQueueDB,
   QueueRecord,
@@ -13,6 +14,7 @@ import {
 } from "./resource-service";
 import { resourceCache } from "@/lib/cache/resource-cache";
 import { partitionedStorage, isValidUuid } from "@/lib/storage/partitioned-storage";
+import { storageReliability } from "@/lib/storage/storage-reliability";
 import {
   classifyDbError,
   toRemotePersistenceError,
@@ -163,6 +165,58 @@ class OfflineSyncService {
       storageDegraded: true,
       storageWarning: warningMessage,
     });
+  }
+
+  /**
+   * Attempts durable recovery for degraded storage: promotes memory-fallback
+   * records to IndexedDB, clears `isMemoryOnlyPending` ONLY after confirmed
+   * promotion, and triggers remote synchronization if online.
+   */
+  async attemptStorageRecovery(userId?: string | null): Promise<boolean> {
+    const owner = userId && userId.trim() ? userId.trim() : "guest";
+    const beforeCount = offlineQueueDB.getMemoryFallbackCountForUser(owner);
+
+    if (beforeCount > 0) {
+      await offlineQueueDB.promoteMemoryFallbackToIDB(owner);
+      const afterCount = offlineQueueDB.getMemoryFallbackCountForUser(owner);
+      if (afterCount > 0) {
+        return false;
+      }
+
+      // Clear memory-only flag on cached resources and collections now that they are durable in IDB
+      const cachedRes = partitionedStorage.getUserResources(userId);
+      if (cachedRes.some((r) => r.isMemoryOnlyPending)) {
+        partitionedStorage.setUserResources(
+          userId,
+          cachedRes.map((r) => (r.isMemoryOnlyPending ? { ...r, isMemoryOnlyPending: false } : r))
+        );
+      }
+      const cachedCols = partitionedStorage.getUserCollections(userId);
+      if (cachedCols.some((c) => c.isMemoryOnlyPending)) {
+        partitionedStorage.setUserCollections(
+          userId,
+          cachedCols.map((c) => (c.isMemoryOnlyPending ? { ...c, isMemoryOnlyPending: false } : c))
+        );
+      }
+    } else {
+      // Probe localStorage write if quota was previously exceeded
+      const snap = storageReliability.getSnapshot(owner);
+      if (snap.quotaExceeded || snap.writeUnconfirmed) {
+        const currentCols = partitionedStorage.getUserCollections(userId);
+        const probeRes = partitionedStorage.setUserCollections(userId, currentCols);
+        if (!probeRes.ok) {
+          storageReliability.failRecovery(owner, probeRes.errorName || "storage_write_failed", 0);
+          return false;
+        }
+      }
+    }
+
+    if (userId && userId !== "guest" && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+      await this.synchronize(userId).catch(() => {});
+    }
+
+    const finalSnap = storageReliability.getSnapshot(owner);
+    return finalSnap.status === "recovered" || finalSnap.status === "healthy";
   }
 
   /**
@@ -341,6 +395,12 @@ class OfflineSyncService {
         const { data: freshSession } = await supabase.auth.getSession();
         if (freshSession?.session?.user?.id !== userId || !this.isSyncing) {
           console.warn("[OfflineSyncService] Session invalidated during sync loop. Aborting sync batch.");
+          emitTelemetry({
+            event: "offline.sync.auth_paused",
+            level: "warning",
+            operation: "syncAll",
+            metadata: { reason: "session_invalidated" },
+          });
           break;
         }
 
@@ -352,6 +412,13 @@ class OfflineSyncService {
             storageWarning =
               "Offline queue storage is unavailable or degraded. Sync paused to prevent duplicate cross-tab writes.";
             lastError = storageWarning;
+            emitTelemetry({
+              event: "offline.lease.failed",
+              level: "warning",
+              operation: "syncAll",
+              errorCode: lease.reason.toUpperCase(),
+              metadata: { reason: lease.reason, operationType: record.operationType },
+            });
             skippedCount++;
             break;
           }
@@ -403,6 +470,13 @@ class OfflineSyncService {
           const isTransient = !isAuth && isTransientSyncError(itemErr);
 
           if (isAuth) {
+            emitTelemetry({
+              event: "offline.sync.auth_paused",
+              level: "warning",
+              operation: "syncAll",
+              errorCode: "AUTH_REQUIRED",
+              metadata: { operationType: record.operationType },
+            });
             await offlineQueueDB.acknowledgeLease(
               record.queueId,
               this.tabOwnerId,
@@ -441,6 +515,31 @@ class OfflineSyncService {
 
           if (nextStatus === "failed_permanent") {
             failedKeysInBatch.add(record.idempotencyKey);
+            emitTelemetry({
+              event: "offline.sync.dead_letter",
+              level: "error",
+              operation: "syncAll",
+              errorCode: itemErr?.code || "PERMANENT_SYNC_FAILURE",
+              metadata: {
+                operationType: record.operationType,
+                attempt: lease.record.attemptCount,
+                queueStatus: nextStatus,
+                retryable: false,
+              },
+            });
+          } else {
+            emitTelemetry({
+              event: "offline.sync.retry_scheduled",
+              level: "warning",
+              operation: "syncAll",
+              errorCode: itemErr?.code || "TRANSIENT_SYNC_FAILURE",
+              metadata: {
+                operationType: record.operationType,
+                attempt: lease.record.attemptCount,
+                queueStatus: nextStatus,
+                retryable: true,
+              },
+            });
           }
 
           console.warn(

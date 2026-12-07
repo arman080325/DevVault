@@ -190,6 +190,8 @@ export interface CollectionItem {
   count: number;
   note: string;
   tone: "rust" | "ink" | "sage" | "sand" | "paper";
+  isPendingSync?: boolean;
+  isMemoryOnlyPending?: boolean;
 }
 
 export const INITIAL_COLLECTIONS: CollectionItem[] = [

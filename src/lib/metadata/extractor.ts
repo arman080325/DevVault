@@ -5,6 +5,7 @@
  * specialized platform execution, graceful fallback, and field-level metadata merging.
  */
 
+import { emitTelemetry } from '../observability/telemetry';
 import { CancelledError, MetadataError, ProviderError, TimeoutError } from './errors';
 import { metadataCache } from './metadata-cache';
 import { githubProvider } from './providers/github.provider';
@@ -284,6 +285,17 @@ export class MetadataExtractor {
             !requestController.signal.aborted &&
             deadlineAt - Date.now() > 50
           ) {
+            emitTelemetry({
+              event: 'metadata.provider.unavailable',
+              level: 'warning',
+              operation: 'provider_fallback',
+              errorCode:
+                primaryErr instanceof MetadataError ? primaryErr.code : 'PROVIDER_ERROR',
+              metadata: {
+                provider: provider.name,
+                fallbackUsed: true,
+              },
+            });
             try {
               const fallbackProvider = this.getProvider('website') ?? websiteProvider;
               const fallbackResult = await fallbackProvider.extract(
