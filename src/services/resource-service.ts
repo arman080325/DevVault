@@ -1056,10 +1056,11 @@ export const resourceService = {
 
     // Update partitioned local cache for user/guest unless caller handles batch cache persistence (LS-03)
     if (!options?.skipLocalCache) {
-      try {
-        const existing = partitionedStorage.getUserResources(userId);
-        partitionedStorage.setUserResources(userId, [created, ...existing]);
-      } catch {}
+      const existing = partitionedStorage.getUserResources(userId);
+      const writeRes = partitionedStorage.setUserResources(userId, [created, ...existing]);
+      if (!writeRes.ok && !writeRes.quotaExceeded) {
+        console.warn("[ResourceService] Resource cache write could not be confirmed:", writeRes.errorName);
+      }
     }
 
     // Invalidate query cache on mutation

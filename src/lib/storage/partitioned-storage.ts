@@ -22,6 +22,7 @@ import {
 } from "@/data/figmaResources";
 import { generateStableUuid } from "@/lib/offline/offline-queue-db";
 import { crossTabSync } from "@/lib/sync/cross-tab-sync";
+import { storageReliability } from "./storage-reliability";
 
 export type PartitionDataType = "resources" | "collections" | "saved-searches" | "profile";
 
@@ -377,7 +378,12 @@ export function setUserResources(
   const key = getPartitionKey("resources", userId);
   const res = safeSetItem(key, JSON.stringify(resources));
   if (res.ok) {
+    storageReliability.confirmCacheWriteSuccess(userId);
     crossTabSync.publish("RESOURCES_MUTATED", userId);
+  } else if (res.quotaExceeded) {
+    storageReliability.reportQuotaExceeded(userId, { errorName: res.errorName });
+  } else {
+    storageReliability.reportWriteFailure(userId, { errorName: res.errorName });
   }
   return res;
 }
@@ -427,7 +433,12 @@ export function setUserCollections(
   const key = getPartitionKey("collections", userId);
   const res = safeSetItem(key, JSON.stringify(collections));
   if (res.ok) {
+    storageReliability.confirmCacheWriteSuccess(userId);
     crossTabSync.publish("COLLECTIONS_MUTATED", userId);
+  } else if (res.quotaExceeded) {
+    storageReliability.reportQuotaExceeded(userId, { errorName: res.errorName });
+  } else {
+    storageReliability.reportWriteFailure(userId, { errorName: res.errorName });
   }
   return res;
 }

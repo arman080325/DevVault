@@ -14,6 +14,7 @@ import {
 } from "./resource-service";
 import { resourceCache } from "@/lib/cache/resource-cache";
 import { partitionedStorage, isValidUuid } from "@/lib/storage/partitioned-storage";
+import { storageReliability } from "@/lib/storage/storage-reliability";
 import {
   classifyDbError,
   toRemotePersistenceError,
@@ -164,6 +165,58 @@ class OfflineSyncService {
       storageDegraded: true,
       storageWarning: warningMessage,
     });
+  }
+
+  /**
+   * Attempts durable recovery for degraded storage: promotes memory-fallback
+   * records to IndexedDB, clears `isMemoryOnlyPending` ONLY after confirmed
+   * promotion, and triggers remote synchronization if online.
+   */
+  async attemptStorageRecovery(userId?: string | null): Promise<boolean> {
+    const owner = userId && userId.trim() ? userId.trim() : "guest";
+    const beforeCount = offlineQueueDB.getMemoryFallbackCountForUser(owner);
+
+    if (beforeCount > 0) {
+      await offlineQueueDB.promoteMemoryFallbackToIDB(owner);
+      const afterCount = offlineQueueDB.getMemoryFallbackCountForUser(owner);
+      if (afterCount > 0) {
+        return false;
+      }
+
+      // Clear memory-only flag on cached resources and collections now that they are durable in IDB
+      const cachedRes = partitionedStorage.getUserResources(userId);
+      if (cachedRes.some((r) => r.isMemoryOnlyPending)) {
+        partitionedStorage.setUserResources(
+          userId,
+          cachedRes.map((r) => (r.isMemoryOnlyPending ? { ...r, isMemoryOnlyPending: false } : r))
+        );
+      }
+      const cachedCols = partitionedStorage.getUserCollections(userId);
+      if (cachedCols.some((c) => c.isMemoryOnlyPending)) {
+        partitionedStorage.setUserCollections(
+          userId,
+          cachedCols.map((c) => (c.isMemoryOnlyPending ? { ...c, isMemoryOnlyPending: false } : c))
+        );
+      }
+    } else {
+      // Probe localStorage write if quota was previously exceeded
+      const snap = storageReliability.getSnapshot(owner);
+      if (snap.quotaExceeded || snap.writeUnconfirmed) {
+        const currentCols = partitionedStorage.getUserCollections(userId);
+        const probeRes = partitionedStorage.setUserCollections(userId, currentCols);
+        if (!probeRes.ok) {
+          storageReliability.failRecovery(owner, probeRes.errorName || "storage_write_failed", 0);
+          return false;
+        }
+      }
+    }
+
+    if (userId && userId !== "guest" && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+      await this.synchronize(userId).catch(() => {});
+    }
+
+    const finalSnap = storageReliability.getSnapshot(owner);
+    return finalSnap.status === "recovered" || finalSnap.status === "healthy";
   }
 
   /**
