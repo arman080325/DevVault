@@ -1,0 +1,75 @@
+name: DevVault CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality-gates:
+    name: Type-check, Lint, Build & Verification Suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript type-check
+        run: npm run type-check
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Production build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://ci-placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+        run: npm run build
+
+      - name: Run deterministic verification suites (Phase 05–09 WS1)
+        run: |
+          set -e
+          for script in \
+            scripts/verify-phase-09-ws1.js \
+            scripts/verify-phase-08-ws5.js \
+            scripts/verify-phase-08-ws4.js \
+            scripts/verify-phase-08-ws3.js \
+            scripts/verify-phase-08-ws2.js \
+            scripts/verify-phase-08-ws1.js \
+            scripts/verify-atomic-rpc.js \
+            scripts/verify-offline-sync.js \
+            scripts/verify-storage-isolation.js \
+            scripts/verify-auth-lifecycle.js \
+            scripts/verify-schema-and-rls.js \
+            scripts/verify-uuid-migration-reliability.js \
+            scripts/verify-phase-06-c.js \
+            scripts/verify-phase-07-ws1.js \
+            scripts/verify-phase-07-ws2.js \
+            scripts/verify-phase-07-ws3.js \
+            scripts/verify-phase-07-ws4.js \
+            scripts/verify-phase-07-ws5.js
+          do
+            echo "=== Running $script ==="
+            node "$script"
+          done
+
