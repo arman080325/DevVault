@@ -389,6 +389,80 @@ export interface Database {
           }
         ];
       };
+      user_roles: {
+        Row: {
+          user_id: string;
+          role: "admin";
+          granted_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          user_id: string;
+          role: "admin";
+          granted_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          role?: "admin";
+          granted_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "user_roles_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: true;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
+      beta_testers: {
+        Row: {
+          id: string;
+          email: string;
+          normalized_email: string;
+          user_id: string | null;
+          status: "invited" | "active" | "revoked";
+          notes: string | null;
+          invited_by: string | null;
+          invited_at: string;
+          activated_at: string | null;
+          revoked_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          email: string;
+          user_id?: string | null;
+          status?: "invited" | "active" | "revoked";
+          notes?: string | null;
+          invited_by?: string | null;
+          invited_at?: string;
+          activated_at?: string | null;
+          revoked_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          email?: string;
+          user_id?: string | null;
+          status?: "invited" | "active" | "revoked";
+          notes?: string | null;
+          invited_by?: string | null;
+          invited_at?: string;
+          activated_at?: string | null;
+          revoked_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "beta_testers_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
     };
     Views: {
       [_ in never]: never;
