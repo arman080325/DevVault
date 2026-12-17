@@ -24,6 +24,8 @@ interface AppShellProps {
   onOpenAuth?: (mode?: "sign-in" | "sign-up") => void;
   onSignOut?: () => void;
   syncStatus?: "synced" | "local" | "syncing" | "error" | "offline";
+  canSubmitBetaFeedback?: boolean;
+  onOpenFeedback?: () => void;
 }
 
 export function AppShell(props: AppShellProps) {
@@ -49,6 +51,8 @@ function AppShellContent({
   onOpenAuth,
   onSignOut,
   syncStatus,
+  canSubmitBetaFeedback,
+  onOpenFeedback,
 }: AppShellProps) {
   const { open } = useSidebar();
   const [internalTheme, setInternalTheme] = React.useState<"light" | "dark">("light");
@@ -181,6 +185,8 @@ function AppShellContent({
         onOpenAuth={onOpenAuth}
         onSignOut={onSignOut}
         syncStatus={syncStatus}
+        canSubmitBetaFeedback={canSubmitBetaFeedback}
+        onOpenFeedback={onOpenFeedback}
       />
       <div className="app-column">
         <TopNav

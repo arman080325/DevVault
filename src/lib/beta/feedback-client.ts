@@ -1,0 +1,358 @@
+/**
+ * DevVault — Client-Side Beta Feedback Helpers & Submission Workflow
+ *
+ * Handles `/api/beta/status` eligibility checks (fail-closed), privacy-safe
+ * diagnostics collection, client-side attachment pre-validation, and
+ * idempotent feedback + sequential screenshot upload orchestration.
+ */
+
+import {
+  ALLOWED_ATTACHMENT_MIME_TYPES,
+  FEEDBACK_CATEGORIES,
+  FEEDBACK_SEVERITIES,
+  MAX_FEEDBACK_ATTACHMENT_BYTES,
+  MAX_FEEDBACK_ATTACHMENTS,
+  type AllowedAttachmentMime,
+} from "@/lib/beta/feedback-validation";
+
+export type FeedbackCategory = (typeof FEEDBACK_CATEGORIES)[number];
+export type FeedbackSeverity = (typeof FEEDBACK_SEVERITIES)[number];
+
+export interface BetaEligibilityState {
+  isBetaTester: boolean;
+  status: "invited" | "active" | "revoked" | null;
+  isAdmin: boolean;
+}
+
+export interface SafeFeedbackDiagnostics {
+  appVersion: string;
+  routeContext: string;
+  viewport: string;
+  browserInfo: string;
+  isOnline: boolean;
+  syncStatus: "synced" | "local" | "syncing" | "error" | "offline";
+}
+
+export interface FeedbackFormValues {
+  title: string;
+  description: string;
+  category: FeedbackCategory;
+  severity: FeedbackSeverity;
+}
+
+export interface FeedbackFormErrors {
+  title?: string;
+  description?: string;
+  category?: string;
+  severity?: string;
+}
+
+export interface FeedbackAttachmentItem {
+  localId: string;
+  file: File;
+  previewUrl: string;
+  status: "pending" | "uploading" | "uploaded" | "failed";
+  error?: string;
+}
+
+export interface SubmitFeedbackResult {
+  outcome: "full_success" | "partial_success" | "error";
+  feedbackId: string | null;
+  deduplicated: boolean;
+  uploadedCount: number;
+  failedAttachments: Array<{ localId: string; fileName: string; message: string }>;
+  errorMessage?: string;
+  errorCode?: string;
+}
+
+export function canUserAccessBetaFeedback(
+  eligibility: BetaEligibilityState | null | undefined
+): boolean {
+  if (!eligibility) return false;
+  return Boolean(eligibility.isBetaTester || eligibility.isAdmin);
+}
+
+export async function fetchBetaEligibility(
+  fetchImpl: typeof fetch = fetch,
+  signal?: AbortSignal
+): Promise<BetaEligibilityState> {
+  try {
+    const res = await fetchImpl("/api/beta/status", {
+      method: "GET",
+      cache: "no-store",
+      credentials: "same-origin",
+      signal,
+    });
+    if (!res.ok) {
+      return { isBetaTester: false, status: null, isAdmin: false };
+    }
+    const data = (await res.json()) as Partial<BetaEligibilityState>;
+    return {
+      isBetaTester: data.isBetaTester === true,
+      status: data.status ?? null,
+      isAdmin: data.isAdmin === true,
+    };
+  } catch {
+    return { isBetaTester: false, status: null, isAdmin: false };
+  }
+}
+
+export function summarizeBrowserAgent(userAgent: string): string {
+  const ua = (userAgent || "").trim();
+  if (!ua) return "Unknown browser";
+  if (/Edg\/([\d.]+)/.test(ua)) {
+    const m = ua.match(/Edg\/([\d.]+)/);
+    return `Edge ${m?.[1] || ""}`.trim();
+  }
+  if (/Chrome\/([\d.]+)/.test(ua) && !/Chromium/.test(ua)) {
+    const m = ua.match(/Chrome\/([\d.]+)/);
+    return `Chrome ${m?.[1] || ""}`.trim();
+  }
+  if (/Firefox\/([\d.]+)/.test(ua)) {
+    const m = ua.match(/Firefox\/([\d.]+)/);
+    return `Firefox ${m?.[1] || ""}`.trim();
+  }
+  if (/Version\/([\d.]+).*Safari/.test(ua)) {
+    const m = ua.match(/Version\/([\d.]+)/);
+    return `Safari ${m?.[1] || ""}`.trim();
+  }
+  return ua.slice(0, 64);
+}
+
+export function collectSafeDiagnostics(params: {
+  appVersion: string;
+  routeContext: string;
+  syncStatus: SafeFeedbackDiagnostics["syncStatus"];
+  win?: { innerWidth?: number; innerHeight?: number };
+  nav?: { userAgent?: string; onLine?: boolean };
+}): SafeFeedbackDiagnostics {
+  const w =
+    params.win ??
+    (typeof window !== "undefined"
+      ? { innerWidth: window.innerWidth, innerHeight: window.innerHeight }
+      : { innerWidth: 0, innerHeight: 0 });
+  const n =
+    params.nav ??
+    (typeof navigator !== "undefined"
+      ? { userAgent: navigator.userAgent, onLine: navigator.onLine }
+      : { userAgent: "", onLine: true });
+
+  const width = Math.max(0, Math.round(w.innerWidth || 0));
+  const height = Math.max(0, Math.round(w.innerHeight || 0));
+  const cleanRoute = (params.routeContext || "/").split(/[?#]/)[0] || "/";
+
+  return {
+    appVersion: params.appVersion,
+    routeContext: cleanRoute.startsWith("/") ? cleanRoute : `/${cleanRoute}`,
+    viewport: `${width}x${height}`,
+    browserInfo: summarizeBrowserAgent(n.userAgent || ""),
+    isOnline: n.onLine !== false,
+    syncStatus: params.syncStatus,
+  };
+}
+
+export function validateFeedbackForm(
+  values: FeedbackFormValues
+): FeedbackFormErrors {
+  const errors: FeedbackFormErrors = {};
+  const title = values.title.trim();
+  const description = values.description.trim();
+
+  if (title.length < 3) {
+    errors.title = "Title must be at least 3 characters.";
+  } else if (title.length > 160) {
+    errors.title = "Title must be 160 characters or fewer.";
+  }
+
+  if (description.length < 10) {
+    errors.description = "Description must be at least 10 characters.";
+  } else if (description.length > 4000) {
+    errors.description = "Description must be 4000 characters or fewer.";
+  }
+
+  if (!FEEDBACK_CATEGORIES.includes(values.category)) {
+    errors.category = "Please choose a valid category.";
+  }
+
+  if (!FEEDBACK_SEVERITIES.includes(values.severity)) {
+    errors.severity = "Please choose a valid severity.";
+  }
+
+  return errors;
+}
+
+export function validateClientAttachmentFile(
+  file: { name?: string; size: number; type: string },
+  currentCount: number
+): { valid: true } | { valid: false; message: string } {
+  if (currentCount >= MAX_FEEDBACK_ATTACHMENTS) {
+    return {
+      valid: false,
+      message: `Maximum of ${MAX_FEEDBACK_ATTACHMENTS} screenshots allowed per report.`,
+    };
+  }
+
+  if (!file || file.size <= 0) {
+    return { valid: false, message: "Selected file is empty (0 bytes)." };
+  }
+
+  if (file.size > MAX_FEEDBACK_ATTACHMENT_BYTES) {
+    const mb = (file.size / (1024 * 1024)).toFixed(1);
+    return {
+      valid: false,
+      message: `"${file.name || "Image"}" (${mb} MB) exceeds the 5 MB limit.`,
+    };
+  }
+
+  const mime = (file.type || "").toLowerCase();
+  if (!ALLOWED_ATTACHMENT_MIME_TYPES.includes(mime as AllowedAttachmentMime)) {
+    return {
+      valid: false,
+      message: `"${file.name || "File"}" is not a supported format. Use JPEG, PNG, or WebP.`,
+    };
+  }
+
+  return { valid: true };
+}
+
+export async function submitFeedbackWithAttachments(params: {
+  values: FeedbackFormValues;
+  diagnostics: SafeFeedbackDiagnostics;
+  attachments: FeedbackAttachmentItem[];
+  idempotencyKey: string;
+  existingFeedbackId?: string | null;
+  onAttachmentStatus?: (
+    localId: string,
+    status: FeedbackAttachmentItem["status"],
+    error?: string
+  ) => void;
+  onProgressLabel?: (label: string) => void;
+  fetchImpl?: typeof fetch;
+}): Promise<SubmitFeedbackResult> {
+  const fetchFn = params.fetchImpl ?? fetch;
+  let feedbackId = params.existingFeedbackId ?? null;
+  let deduplicated = false;
+
+  // Step 1: Create feedback record only if not already created for this attempt
+  if (!feedbackId) {
+    params.onProgressLabel?.("Submitting feedback report...");
+    try {
+      const res = await fetchFn("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          title: params.values.title.trim(),
+          description: params.values.description.trim(),
+          category: params.values.category,
+          severity: params.values.severity,
+          idempotencyKey: params.idempotencyKey,
+          diagnostics: params.diagnostics,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.feedback?.id) {
+        return {
+          outcome: "error",
+          feedbackId: null,
+          deduplicated: false,
+          uploadedCount: 0,
+          failedAttachments: [],
+          errorCode: data?.code || `HTTP_${res.status}`,
+          errorMessage:
+            data?.message ||
+            "Unable to submit feedback right now. Please try again.",
+        };
+      }
+
+      feedbackId = String(data.feedback.id);
+      deduplicated = Boolean(data.deduplicated);
+    } catch {
+      return {
+        outcome: "error",
+        feedbackId: null,
+        deduplicated: false,
+        uploadedCount: 0,
+        failedAttachments: [],
+        errorCode: "NETWORK_ERROR",
+        errorMessage:
+          "Network error while submitting feedback. Your draft has been preserved.",
+      };
+    }
+  }
+
+  // Step 2: Sequentially upload pending or previously failed screenshots
+  const toUpload = params.attachments.filter((a) => a.status !== "uploaded");
+  let uploadedCount = params.attachments.filter(
+    (a) => a.status === "uploaded"
+  ).length;
+  const failedAttachments: SubmitFeedbackResult["failedAttachments"] = [];
+
+  for (let i = 0; i < toUpload.length; i++) {
+    const item = toUpload[i];
+    params.onProgressLabel?.(
+      `Uploading screenshot ${i + 1} of ${toUpload.length}...`
+    );
+    params.onAttachmentStatus?.(item.localId, "uploading");
+
+    try {
+      const formData = new FormData();
+      formData.append("file", item.file, item.file.name);
+
+      const uploadRes = await fetchFn(
+        `/api/feedback/${encodeURIComponent(feedbackId)}/attachments`,
+        {
+          method: "POST",
+          credentials: "same-origin",
+          body: formData,
+        }
+      );
+
+      const uploadData = await uploadRes.json().catch(() => ({}));
+      if (!uploadRes.ok) {
+        const msg =
+          uploadData?.message ||
+          `Screenshot upload failed (HTTP ${uploadRes.status}).`;
+        params.onAttachmentStatus?.(item.localId, "failed", msg);
+        failedAttachments.push({
+          localId: item.localId,
+          fileName: item.file.name,
+          message: msg,
+        });
+      } else {
+        params.onAttachmentStatus?.(item.localId, "uploaded");
+        uploadedCount++;
+      }
+    } catch {
+      const msg = "Network error while uploading screenshot.";
+      params.onAttachmentStatus?.(item.localId, "failed", msg);
+      failedAttachments.push({
+        localId: item.localId,
+        fileName: item.file.name,
+        message: msg,
+      });
+    }
+  }
+
+  if (failedAttachments.length > 0) {
+    return {
+      outcome: "partial_success",
+      feedbackId,
+      deduplicated,
+      uploadedCount,
+      failedAttachments,
+      errorMessage:
+        "Feedback saved, but one or more screenshots failed to upload. You can retry failed uploads or close.",
+    };
+  }
+
+  return {
+    outcome: "full_success",
+    feedbackId,
+    deduplicated,
+    uploadedCount,
+    failedAttachments: [],
+  };
+}
+

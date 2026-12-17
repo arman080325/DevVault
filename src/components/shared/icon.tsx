@@ -24,6 +24,7 @@ export type IconName =
   | "eye"
   | "eye-off"
   | "filter"
+  | "flag"
   | "github"
   | "globe"
   | "grid"
@@ -149,6 +150,12 @@ export function Icon({ name, size = 18, className }: IconProps) {
       </>
     ),
     filter: <path d="M4 7h16M7 12h10M10 17h4" />,
+    flag: (
+      <>
+        <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
+        <line x1="4" y1="22" x2="4" y2="15" />
+      </>
+    ),
     github: (
       <path
         fill="currentColor"
