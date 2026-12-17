@@ -463,6 +463,141 @@ export interface Database {
           }
         ];
       };
+      beta_feedback: {
+        Row: {
+          id: string;
+          user_id: string;
+          beta_tester_id: string | null;
+          category: "bug" | "ux" | "feature" | "performance" | "other";
+          severity: "low" | "medium" | "high" | "critical";
+          title: string;
+          description: string;
+          status: "new" | "triaged" | "in_progress" | "resolved" | "wont_fix";
+          app_version: string | null;
+          route_context: string | null;
+          viewport: string | null;
+          browser_info: string | null;
+          is_online: boolean | null;
+          sync_status: "synced" | "local" | "syncing" | "error" | "offline" | null;
+          admin_notes: string | null;
+          triaged_by: string | null;
+          triaged_at: string | null;
+          resolved_at: string | null;
+          idempotency_key: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          beta_tester_id?: string | null;
+          category: "bug" | "ux" | "feature" | "performance" | "other";
+          severity?: "low" | "medium" | "high" | "critical";
+          title: string;
+          description: string;
+          status?: "new" | "triaged" | "in_progress" | "resolved" | "wont_fix";
+          app_version?: string | null;
+          route_context?: string | null;
+          viewport?: string | null;
+          browser_info?: string | null;
+          is_online?: boolean | null;
+          sync_status?: "synced" | "local" | "syncing" | "error" | "offline" | null;
+          admin_notes?: string | null;
+          triaged_by?: string | null;
+          triaged_at?: string | null;
+          resolved_at?: string | null;
+          idempotency_key?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          beta_tester_id?: string | null;
+          category?: "bug" | "ux" | "feature" | "performance" | "other";
+          severity?: "low" | "medium" | "high" | "critical";
+          title?: string;
+          description?: string;
+          status?: "new" | "triaged" | "in_progress" | "resolved" | "wont_fix";
+          app_version?: string | null;
+          route_context?: string | null;
+          viewport?: string | null;
+          browser_info?: string | null;
+          is_online?: boolean | null;
+          sync_status?: "synced" | "local" | "syncing" | "error" | "offline" | null;
+          admin_notes?: string | null;
+          triaged_by?: string | null;
+          triaged_at?: string | null;
+          resolved_at?: string | null;
+          idempotency_key?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "beta_feedback_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "beta_feedback_beta_tester_id_fkey";
+            columns: ["beta_tester_id"];
+            isOneToOne: false;
+            referencedRelation: "beta_testers";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
+      beta_feedback_attachments: {
+        Row: {
+          id: string;
+          feedback_id: string;
+          user_id: string;
+          storage_path: string;
+          file_name: string;
+          mime_type: "image/jpeg" | "image/png" | "image/webp";
+          size_bytes: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          feedback_id: string;
+          user_id: string;
+          storage_path: string;
+          file_name: string;
+          mime_type: "image/jpeg" | "image/png" | "image/webp";
+          size_bytes: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          feedback_id?: string;
+          user_id?: string;
+          storage_path?: string;
+          file_name?: string;
+          mime_type?: "image/jpeg" | "image/png" | "image/webp";
+          size_bytes?: number;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "beta_feedback_attachments_feedback_id_fkey";
+            columns: ["feedback_id"];
+            isOneToOne: false;
+            referencedRelation: "beta_feedback";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "beta_feedback_attachments_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
     };
     Views: {
       [_ in never]: never;

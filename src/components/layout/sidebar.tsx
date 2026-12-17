@@ -28,6 +28,8 @@ interface SidebarProps {
   onOpenAuth?: (mode?: "sign-in" | "sign-up") => void;
   onSignOut?: () => void;
   syncStatus?: "synced" | "local" | "syncing" | "error" | "offline";
+  canSubmitBetaFeedback?: boolean;
+  onOpenFeedback?: () => void;
 }
 
 interface NavItem {
@@ -48,6 +50,8 @@ export function Sidebar({
   onOpenAuth,
   onSignOut,
   syncStatus,
+  canSubmitBetaFeedback = false,
+  onOpenFeedback,
 }: SidebarProps) {
   const { open, setOpen } = useSidebar();
 
@@ -293,6 +297,24 @@ export function Sidebar({
 
           {/* Bottom Profile / Authentication Section */}
           <div className="sidebar-bottom-section pt-3 border-t border-[var(--rule)] w-full">
+            {canSubmitBetaFeedback && onOpenFeedback && (
+              <button
+                type="button"
+                onClick={onOpenFeedback}
+                className={`sidebar-nav-button mb-2 ${!open ? "compact" : ""}`}
+                aria-label="Send Beta Feedback"
+                title={!open ? "Beta Feedback" : undefined}
+              >
+                <span className="sidebar-nav-icon-box shrink-0">
+                  <Icon name="flag" size={16} />
+                </span>
+                {open && (
+                  <span className="sidebar-nav-label whitespace-nowrap overflow-hidden text-ellipsis flex-1 text-left">
+                    Beta Feedback
+                  </span>
+                )}
+              </button>
+            )}
             {isAuthenticated || userProfile?.avatar_url ? (
               open ? (
                 <div className="sidebar-profile-card">
@@ -480,6 +502,24 @@ export function Sidebar({
 
           {/* Drawer Profile/Auth */}
           <div className="sidebar-bottom-section pt-4 border-t border-[var(--rule)]">
+            {canSubmitBetaFeedback && onOpenFeedback && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenFeedback();
+                }}
+                className="sidebar-nav-button mb-2"
+                aria-label="Send Beta Feedback"
+              >
+                <span className="sidebar-nav-icon-box shrink-0">
+                  <Icon name="flag" size={16} />
+                </span>
+                <span className="sidebar-nav-label flex-1 text-left">
+                  Beta Feedback
+                </span>
+              </button>
+            )}
             {isAuthenticated || userProfile?.avatar_url ? (
               <div className="sidebar-profile-card">
                 <button

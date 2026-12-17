@@ -13,6 +13,12 @@ import { ActivityView } from "@/components/views/activity-view";
 import { SettingsView } from "@/components/views/settings-view";
 import { ResourceDetailDrawer } from "@/components/modals/resource-detail-drawer";
 import { QuickCaptureModal } from "@/components/modals/quick-capture-modal";
+import { BetaFeedbackModal } from "@/components/modals/beta-feedback-modal";
+import {
+  canUserAccessBetaFeedback,
+  fetchBetaEligibility,
+  type BetaEligibilityState,
+} from "@/lib/beta/feedback-client";
 import { AuthModal, type AuthModalMode } from "@/components/auth/auth-modal";
 import { Icon } from "@/components/shared/icon";
 import { authService } from "@/services/auth-service";
@@ -119,6 +125,9 @@ function DashboardContent() {
   }, []);
   const [toast, setToast] = React.useState(false);
   const [toastMessage, setToastMessage] = React.useState<string | null>(null);
+  const [betaEligibility, setBetaEligibility] =
+    React.useState<BetaEligibilityState | null>(null);
+  const [isFeedbackOpen, setIsFeedbackOpen] = React.useState(false);
 
   // Authentication & Session State (Phase 02 & Phase 06)
   const [authUser, setAuthUser] = React.useState<User | null>(null);
@@ -570,6 +579,31 @@ function DashboardContent() {
     }
     return "local";
   }, [isOnline, isMigrating, isSyncEngineActive, syncError, pendingSyncCount, authUser, migrationAvailable]);
+
+  React.useEffect(() => {
+    let active = true;
+    const controller =
+      typeof AbortController !== "undefined" ? new AbortController() : null;
+
+    setBetaEligibility(null);
+    setIsFeedbackOpen(false);
+
+    const userId = authUser?.id;
+    if (!userId) {
+      return;
+    }
+
+    fetchBetaEligibility(fetch, controller?.signal).then((result) => {
+      if (active) {
+        setBetaEligibility(result);
+      }
+    });
+
+    return () => {
+      active = false;
+      controller?.abort();
+    };
+  }, [authUser?.id]);
 
   const handleOpenAuth = React.useCallback((mode: AuthModalMode = "sign-in") => {
     setAuthModalMode(mode);
@@ -1531,6 +1565,8 @@ function DashboardContent() {
       onOpenAuth={handleOpenAuth}
       onSignOut={handleSignOut}
       syncStatus={syncStatus}
+      canSubmitBetaFeedback={canUserAccessBetaFeedback(betaEligibility)}
+      onOpenFeedback={() => setIsFeedbackOpen(true)}
     >
       {page === "home" && (
         <HomeView
@@ -1652,6 +1688,18 @@ function DashboardContent() {
           existingResources={resources}
           collections={collections}
           session={authSession}
+        />
+      )}
+
+      {/* Beta Feedback Modal */}
+      {canUserAccessBetaFeedback(betaEligibility) && isFeedbackOpen && (
+        <BetaFeedbackModal
+          isOpen={isFeedbackOpen}
+          onClose={() => setIsFeedbackOpen(false)}
+          appVersion="1.0.0"
+          routeContext={`/${page}`}
+          syncStatus={syncStatus}
+          onToast={showToast}
         />
       )}
 
