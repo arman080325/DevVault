@@ -562,7 +562,7 @@ export function BetaFeedbackModal({
                 >
                   <Icon name="upload" size={14} />
                   <span>
-                    Attach JPEG, PNG, or WebP (max 5 MB each)
+                    JPEG, PNG, or WebP. Maximum 4 MB per screenshot.
                   </span>
                 </label>
               )}

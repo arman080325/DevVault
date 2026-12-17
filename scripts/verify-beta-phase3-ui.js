@@ -4,7 +4,7 @@
  * Covers:
  *   1. Eligibility-based visibility (fetchBetaEligibility & canUserAccessBetaFeedback)
  *   2. Form validation (title, description, category, severity)
- *   3. Attachment count (<= 3) and file validation (JPEG/PNG/WebP, <= 5 MB, > 0)
+ *   3. Attachment count (<= 3) and file validation (JPEG/PNG/WebP, <= 4 MB, > 0)
  *   4. Privacy-safe diagnostics preview (collectSafeDiagnostics)
  *   5. Submission workflow, duplicate idempotency key preservation, partial failure
  *      retry (attachments only), and network failure handling
@@ -186,10 +186,17 @@ async function main() {
     assert.deepStrictEqual(good, {});
   });
 
-  it("enforces max 3 attachments, 5 MB limit, non-empty, and JPEG/PNG/WebP only", () => {
+  it("enforces max 3 attachments, 4 MB limit, non-empty, and JPEG/PNG/WebP only", () => {
     assert.strictEqual(
       validateClientAttachmentFile(
         { name: "a.png", size: 1024, type: "image/png" },
+        0
+      ).valid,
+      true
+    );
+    assert.strictEqual(
+      validateClientAttachmentFile(
+        { name: "exact-4mib.png", size: 4 * 1024 * 1024, type: "image/png" },
         0
       ).valid,
       true
@@ -201,13 +208,12 @@ async function main() {
       ).valid,
       false
     );
-    assert.strictEqual(
-      validateClientAttachmentFile(
-        { name: "big.png", size: 5 * 1024 * 1024 + 1, type: "image/png" },
-        0
-      ).valid,
-      false
+    const oversizedCheck = validateClientAttachmentFile(
+      { name: "big.png", size: 4 * 1024 * 1024 + 1, type: "image/png" },
+      0
     );
+    assert.strictEqual(oversizedCheck.valid, false);
+    assert.ok(oversizedCheck.message.includes("Maximum 4 MB per screenshot."));
     assert.strictEqual(
       validateClientAttachmentFile(
         { name: "empty.png", size: 0, type: "image/png" },
@@ -427,6 +433,7 @@ async function main() {
   it("BetaFeedbackModal uses theme-aware tokens, revokes object URLs, and fits 360px viewports", () => {
     const modalSrc = readText("src/components/modals/beta-feedback-modal.tsx");
     assert.ok(modalSrc.includes("URL.revokeObjectURL"));
+    assert.ok(modalSrc.includes("Maximum 4 MB per screenshot."));
     assert.ok(modalSrc.includes("bg-background"));
     assert.ok(modalSrc.includes("text-foreground"));
     assert.ok(modalSrc.includes("max-w-lg"));

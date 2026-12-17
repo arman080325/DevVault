@@ -10,7 +10,7 @@ import { z } from "zod";
 import { redactSensitiveString } from "@/lib/observability/redaction";
 
 export const MAX_FEEDBACK_ATTACHMENTS = 3;
-export const MAX_FEEDBACK_ATTACHMENT_BYTES = 5 * 1024 * 1024; // 5 MB
+export const MAX_FEEDBACK_ATTACHMENT_SIZE = 4 * 1024 * 1024; // 4 MiB
 
 export const FEEDBACK_CATEGORIES = [
   "bug",
@@ -259,12 +259,12 @@ export function validateAttachmentBinary(
     };
   }
 
-  if (bytes.byteLength > MAX_FEEDBACK_ATTACHMENT_BYTES) {
+  if (bytes.byteLength > MAX_FEEDBACK_ATTACHMENT_SIZE) {
     return {
       ok: false,
       statusCode: 413,
       code: "ATTACHMENT_TOO_LARGE",
-      message: "Attachment exceeds the maximum allowed size of 5 MB.",
+      message: "Attachment exceeds the maximum allowed size of 4 MB.",
     };
   }
 

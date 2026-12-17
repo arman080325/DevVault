@@ -61,8 +61,10 @@ const jiti = require("jiti")(ROOT_DIR, {
 const {
   handleCreateFeedback,
   handleUploadFeedbackAttachment,
+  MAX_MULTIPART_CONTENT_LENGTH,
 } = jiti("@/lib/beta/feedback-service");
 const {
+  MAX_FEEDBACK_ATTACHMENT_SIZE,
   sanitizeRouteContext,
   validateAttachmentBinary,
 } = jiti("@/lib/beta/feedback-validation");
@@ -775,13 +777,16 @@ async function main() {
       attachmentRateLimiter: new SlidingWindowRateLimiter(10, 60000),
     };
 
+    assert.strictEqual(MAX_FEEDBACK_ATTACHMENT_SIZE, 4 * 1024 * 1024);
+    assert.strictEqual(MAX_MULTIPART_CONTENT_LENGTH, 4 * 1024 * 1024 + 256 * 1024);
+
     const oversizedHeaderReq = new NextRequest(
       `https://devvault.local/api/feedback/${feedbackId}/attachments`,
       {
         method: "POST",
         headers: {
           "content-type": "multipart/form-data; boundary=----test",
-          "content-length": String(6 * 1024 * 1024),
+          "content-length": String(MAX_MULTIPART_CONTENT_LENGTH + 1),
         },
         body: "not-parsed",
       }
@@ -793,13 +798,25 @@ async function main() {
     );
     assert.strictEqual(rHeader.status, 413);
 
-    const big = new Uint8Array(5 * 1024 * 1024 + 1);
+    const exactFourMiB = new Uint8Array(MAX_FEEDBACK_ATTACHMENT_SIZE);
+    exactFourMiB.set(VALID_PNG, 0);
+    const rExact = await handleUploadFeedbackAttachment(
+      makeUploadRequest(feedbackId, exactFourMiB, "exact-4mib.png", "image/png"),
+      feedbackId,
+      deps
+    );
+    assert.strictEqual(rExact.status, 201);
+
+    const big = new Uint8Array(MAX_FEEDBACK_ATTACHMENT_SIZE + 1);
+    big.set(VALID_PNG, 0);
     const rBig = await handleUploadFeedbackAttachment(
       makeUploadRequest(feedbackId, big, "huge.png", "image/png"),
       feedbackId,
       deps
     );
     assert.strictEqual(rBig.status, 413);
+    assert.strictEqual(env.uploadedObjects.length, 1);
+    assert.strictEqual(env.attachmentRows.length, 1);
 
     const truncated = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
     const rTrunc = await handleUploadFeedbackAttachment(

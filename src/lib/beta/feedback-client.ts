@@ -10,7 +10,7 @@ import {
   ALLOWED_ATTACHMENT_MIME_TYPES,
   FEEDBACK_CATEGORIES,
   FEEDBACK_SEVERITIES,
-  MAX_FEEDBACK_ATTACHMENT_BYTES,
+  MAX_FEEDBACK_ATTACHMENT_SIZE,
   MAX_FEEDBACK_ATTACHMENTS,
   type AllowedAttachmentMime,
 } from "@/lib/beta/feedback-validation";
@@ -196,11 +196,11 @@ export function validateClientAttachmentFile(
     return { valid: false, message: "Selected file is empty (0 bytes)." };
   }
 
-  if (file.size > MAX_FEEDBACK_ATTACHMENT_BYTES) {
+  if (file.size > MAX_FEEDBACK_ATTACHMENT_SIZE) {
     const mb = (file.size / (1024 * 1024)).toFixed(1);
     return {
       valid: false,
-      message: `"${file.name || "Image"}" (${mb} MB) exceeds the 5 MB limit.`,
+      message: `"${file.name || "Image"}" (${mb} MB) exceeds the limit. Maximum 4 MB per screenshot.`,
     };
   }
 

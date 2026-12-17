@@ -17,7 +17,7 @@ import { evaluateBetaStatus } from "@/lib/beta/beta-access";
 import {
   CreateFeedbackSchema,
   extensionForMime,
-  MAX_FEEDBACK_ATTACHMENT_BYTES,
+  MAX_FEEDBACK_ATTACHMENT_SIZE,
   MAX_FEEDBACK_ATTACHMENTS,
   sanitizeDiagnosticText,
   sanitizeRouteContext,
@@ -34,7 +34,8 @@ import { createAdminSupabase } from "@/lib/supabase/admin";
 import { type Database } from "@/lib/supabase/types";
 
 export const FEEDBACK_STORAGE_BUCKET = "feedback-attachments";
-const MAX_MULTIPART_CONTENT_LENGTH = MAX_FEEDBACK_ATTACHMENT_BYTES + 256 * 1024;
+export const MAX_MULTIPART_CONTENT_LENGTH =
+  MAX_FEEDBACK_ATTACHMENT_SIZE + 256 * 1024; // 4,456,448 bytes (< 4.5 MB Vercel limit)
 
 const NO_STORE_HEADERS = {
   "Cache-Control": "no-store",
@@ -412,7 +413,7 @@ export async function handleUploadFeedbackAttachment(
       {
         error: "Payload Too Large",
         code: "ATTACHMENT_TOO_LARGE",
-        message: "Attachment exceeds the maximum allowed size of 5 MB.",
+        message: "Attachment exceeds the maximum allowed size of 4 MB.",
       },
       { status: 413, headers }
     );
@@ -519,12 +520,12 @@ export async function handleUploadFeedbackAttachment(
   }
 
   const fileBlob = fileEntry as File;
-  if (fileBlob.size > MAX_FEEDBACK_ATTACHMENT_BYTES) {
+  if (fileBlob.size > MAX_FEEDBACK_ATTACHMENT_SIZE) {
     return NextResponse.json(
       {
         error: "Payload Too Large",
         code: "ATTACHMENT_TOO_LARGE",
-        message: "Attachment exceeds the maximum allowed size of 5 MB.",
+        message: "Attachment exceeds the maximum allowed size of 4 MB.",
       },
       { status: 413, headers }
     );
