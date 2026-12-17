@@ -38,7 +38,12 @@ export type TelemetryEventName =
   | 'auth.user.error'
   | 'pwa.sw.registration_failed'
   | 'client.error_boundary.triggered'
-  | 'server.request.unhandled_error';
+  | 'server.request.unhandled_error'
+  | 'feedback.submission.succeeded'
+  | 'feedback.submission.rejected'
+  | 'feedback.attachment.uploaded'
+  | 'feedback.attachment.rejected'
+  | 'feedback.attachment.cleanup_failed';
 
 export interface TelemetryRecord {
   event: TelemetryEventName;
