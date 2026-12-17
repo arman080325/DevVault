@@ -32,4 +32,3 @@
 ## 2. Accepted Limitations
 - **Rate Limiting (`L-4`):** `SlidingWindowRateLimiter` defaults to `enforcementMode: 'process-local'` (per serverless instance) until a distributed store is configured. Any future distributed rate-limiter backend must handle backend failures with structured `503` service errors rather than throwing unhandled rejections.
 - **Image Signature Validation (`L-3`):** Server-side validation checks file size, declared MIME type, and leading magic bytes (`JPEG`, `PNG`, `WebP`) rather than performing full image decoding or structural footer/chunk integrity validation. This is an accepted V1 beta limitation alongside private bucket storage (`public = false`) and non-executable image MIME restrictions.
-

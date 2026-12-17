@@ -17,4 +17,3 @@ export async function POST(
   const { id } = await context.params;
   return handleUploadFeedbackAttachment(req, id);
 }
-

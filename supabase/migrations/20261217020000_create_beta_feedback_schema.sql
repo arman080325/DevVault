@@ -168,4 +168,3 @@ DROP TRIGGER IF EXISTS on_beta_feedback_attachment_limit ON public.beta_feedback
 CREATE TRIGGER on_beta_feedback_attachment_limit
   BEFORE INSERT OR UPDATE OF feedback_id, user_id ON public.beta_feedback_attachments
   FOR EACH ROW EXECUTE FUNCTION public.enforce_beta_feedback_attachment_limit();
-

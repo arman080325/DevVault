@@ -645,4 +645,3 @@ export async function handleUploadFeedbackAttachment(
     { status: 201, headers }
   );
 }
-
