@@ -53,6 +53,7 @@ export interface FeedbackAttachmentItem {
   previewUrl: string;
   status: "pending" | "uploading" | "uploaded" | "failed";
   error?: string;
+  previewError?: boolean;
 }
 
 export interface SubmitFeedbackResult {
@@ -188,19 +189,21 @@ export function validateClientAttachmentFile(
   if (currentCount >= MAX_FEEDBACK_ATTACHMENTS) {
     return {
       valid: false,
-      message: `Maximum of ${MAX_FEEDBACK_ATTACHMENTS} screenshots allowed per report.`,
+      message: `You can attach up to ${MAX_FEEDBACK_ATTACHMENTS} screenshots per report.`,
     };
   }
 
   if (!file || file.size <= 0) {
-    return { valid: false, message: "Selected file is empty (0 bytes)." };
+    return {
+      valid: false,
+      message: "This file is empty. Choose a valid image file.",
+    };
   }
 
   if (file.size > MAX_FEEDBACK_ATTACHMENT_SIZE) {
-    const mb = (file.size / (1024 * 1024)).toFixed(1);
     return {
       valid: false,
-      message: `"${file.name || "Image"}" (${mb} MB) exceeds the limit. Maximum 4 MB per screenshot.`,
+      message: "This image is too large. Maximum file size is 4 MB.",
     };
   }
 
@@ -208,11 +211,72 @@ export function validateClientAttachmentFile(
   if (!ALLOWED_ATTACHMENT_MIME_TYPES.includes(mime as AllowedAttachmentMime)) {
     return {
       valid: false,
-      message: `"${file.name || "File"}" is not a supported format. Use JPEG, PNG, or WebP.`,
+      message:
+        "This file type isn't supported. Choose a JPEG, PNG, or WebP image.",
     };
   }
 
   return { valid: true };
+}
+
+function getAttachmentFingerprint(file: {
+  name?: string;
+  size: number;
+  type: string;
+  lastModified?: number;
+}): string {
+  return `${file.name || ""}:${file.size}:${(file.type || "").toLowerCase()}:${file.lastModified ?? 0}`;
+}
+
+export function processAttachmentSelections<T extends File | { name?: string; size: number; type: string; lastModified?: number }>(params: {
+  existingItems: FeedbackAttachmentItem[];
+  selectedFiles: T[];
+  createPreviewUrl: (file: T) => string;
+  now?: () => number;
+  randomId?: () => string;
+}): {
+  addedItems: FeedbackAttachmentItem[];
+  errorMessage: string | null;
+} {
+  const {
+    existingItems,
+    selectedFiles,
+    createPreviewUrl,
+    now = () => Date.now(),
+    randomId = () => Math.random().toString(16).slice(2),
+  } = params;
+
+  const seenFingerprints = new Set(
+    existingItems.map((item) => getAttachmentFingerprint(item.file))
+  );
+  const addedItems: FeedbackAttachmentItem[] = [];
+  let count = existingItems.length;
+  let errorMessage: string | null = null;
+
+  for (const file of selectedFiles) {
+    const fingerprint = getAttachmentFingerprint(file);
+    if (seenFingerprints.has(fingerprint)) {
+      errorMessage = "This image is already attached.";
+      continue;
+    }
+
+    const check = validateClientAttachmentFile(file, count);
+    if (!check.valid) {
+      errorMessage = check.message;
+      continue;
+    }
+
+    seenFingerprints.add(fingerprint);
+    addedItems.push({
+      localId: `${now()}-${randomId()}`,
+      file: file as File,
+      previewUrl: createPreviewUrl(file),
+      status: "pending",
+    });
+    count++;
+  }
+
+  return { addedItems, errorMessage };
 }
 
 export async function submitFeedbackWithAttachments(params: {

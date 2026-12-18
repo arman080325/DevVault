@@ -16,9 +16,9 @@ import {
   type FeedbackCategory,
   type FeedbackFormErrors,
   type FeedbackSeverity,
+  processAttachmentSelections,
   type SafeFeedbackDiagnostics,
   submitFeedbackWithAttachments,
-  validateClientAttachmentFile,
   validateFeedbackForm,
 } from "@/lib/beta/feedback-client";
 import { MAX_FEEDBACK_ATTACHMENTS } from "@/lib/beta/feedback-validation";
@@ -165,30 +165,32 @@ export function BetaFeedbackModal({
     }
     if (files.length === 0) return;
 
-    const nextItems: FeedbackAttachmentItem[] = [];
-    let count = attachments.length;
+    const { addedItems, errorMessage } = processAttachmentSelections({
+      existingItems: attachments,
+      selectedFiles: files,
+      createPreviewUrl: (file) => URL.createObjectURL(file),
+    });
 
-    for (const file of files) {
-      const check = validateClientAttachmentFile(file, count);
-      if (!check.valid) {
-        setAttachmentError(check.message);
-        break;
-      }
-      const previewUrl = URL.createObjectURL(file);
-      nextItems.push({
-        localId: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
-        file,
-        previewUrl,
-        status: "pending",
-      });
-      count++;
+    if (errorMessage) {
+      setAttachmentError(errorMessage);
     }
 
-    if (nextItems.length > 0) {
-      setAttachments((prev) => [...prev, ...nextItems]);
+    if (addedItems.length > 0) {
+      setAttachments((prev) => [...prev, ...addedItems]);
       setConfirmDiscard(false);
     }
   };
+
+  const handlePreviewError = useCallback((localId: string) => {
+    setAttachments((prev) =>
+      prev.map((item) =>
+        item.localId === localId ? { ...item, previewError: true } : item
+      )
+    );
+    setAttachmentError(
+      "This file couldn't be previewed. Choose a valid image file."
+    );
+  }, []);
 
   const handleRemoveAttachment = (localId: string) => {
     if (isSubmitting) return;
@@ -222,6 +224,13 @@ export function BetaFeedbackModal({
       if (Object.keys(errors).length > 0) {
         return;
       }
+    }
+
+    if (attachments.some((item) => item.previewError)) {
+      setAttachmentError(
+        "This file couldn't be previewed. Choose a valid image file."
+      );
+      return;
     }
 
     isSubmittingRef.current = true;
@@ -550,6 +559,12 @@ export function BetaFeedbackModal({
                 submissionState === "partial_success"
               }
               onChange={handleFileSelection}
+              aria-invalid={Boolean(attachmentError)}
+              aria-describedby={
+                attachmentError
+                  ? "beta-feedback-attachment-error"
+                  : "beta-feedback-attachment-help"
+              }
               className="sr-only"
               id="beta-feedback-files"
             />
@@ -561,16 +576,22 @@ export function BetaFeedbackModal({
                   className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
                 >
                   <Icon name="upload" size={14} />
-                  <span>
+                  <span id="beta-feedback-attachment-help">
                     JPEG, PNG, or WebP. Maximum 4 MB per screenshot.
                   </span>
                 </label>
               )}
 
             {attachmentError && (
-              <p role="alert" className="text-xs text-destructive">
-                {attachmentError}
-              </p>
+              <div
+                id="beta-feedback-attachment-error"
+                role="alert"
+                aria-live="polite"
+                className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+              >
+                <Icon name="alert-circle" size={14} className="mt-0.5 shrink-0" />
+                <span>{attachmentError}</span>
+              </div>
             )}
 
             {attachments.length > 0 && (
@@ -580,11 +601,21 @@ export function BetaFeedbackModal({
                     key={item.localId}
                     className="relative overflow-hidden rounded-lg border border-border bg-muted/30 p-1.5"
                   >
-                    <img
-                      src={item.previewUrl}
-                      alt={item.file.name}
-                      className="h-20 w-full rounded object-cover"
-                    />
+                    {item.previewError ? (
+                      <div className="flex h-20 w-full flex-col items-center justify-center gap-1 rounded border border-destructive/30 bg-destructive/5 px-2 text-center text-destructive">
+                        <Icon name="alert-circle" size={16} />
+                        <span className="text-[10px] font-medium leading-tight">
+                          Couldn&apos;t preview image
+                        </span>
+                      </div>
+                    ) : (
+                      <img
+                        src={item.previewUrl}
+                        alt={item.file.name}
+                        onError={() => handlePreviewError(item.localId)}
+                        className="h-20 w-full rounded object-cover"
+                      />
+                    )}
                     <div className="mt-1 flex items-center justify-between gap-1 text-[11px]">
                       <span className="truncate text-foreground" title={item.file.name}>
                         {item.file.name}
