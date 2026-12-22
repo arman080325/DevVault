@@ -25,11 +25,14 @@ A clickable design demo. It uses sample data, never talks to a server and is not
 Press **Build notes** in the top bar to see, per section, whether the data exists in the repo today or needs new backend work.
 The same list is in `SOURCES` at the end of `data.js`.
 
+Motion plays once when a section comes into view. Only traffic diagrams keep moving, and they have a Pause button.
+Everything stays still for people who ask their device for reduced motion.
+
 Shortcuts: `Ctrl/⌘ K` or `/` search, `J` and `K` move through reports, `1` to `5` set a report's status.
 
 ## Files
 
-`data.js` sample rows, named after the Supabase columns. `ui.js` icons, tables and charts. `views.js` one function per section.
+`data.js` sample rows, named after the Supabase columns. `ui.js` icons, tables and charts. `diagrams.js` diagrams and motion. `views.js` one function per section.
 `app.js` routing and actions. `styles.css` the DevVault colours from `src/app/globals.css`, plus chart and status colours.
 
 ## Decisions to make before building it

@@ -9,7 +9,7 @@ const PAGES = NAV.flatMap((g) => g[1]);
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
 let page = "overview", drawerUser = null;
 
-function render(fresh) {
+function render(fresh, anim = fresh) {
   const main = $("#main"), a = document.activeElement, keep = {}, top = main.scrollTop;
   const fid = a && a.id, pos = a && /search|text/.test(a.type) ? a.selectionStart : null, fk = a && a.dataset?.act ? [a.dataset.act, a.dataset.v, a.dataset.pin] : null;
   document.querySelectorAll("main [data-keep]").forEach((e) => (keep[e.dataset.keep] = [e.scrollTop, e.scrollLeft]));
@@ -23,6 +23,8 @@ function render(fresh) {
   $("#bell").innerHTML = icon("bell") + (attention().length ? '<span class="dot"></span>' : "");
   document.title = PAGES.find((p) => p[0] === page)[1] + ", DevVault admin console";
   draws.forEach((d) => d());
+  const cur = $("#nav [aria-current]"); $("#pill").style.transform = `translateY(${$("#nav").offsetTop + cur.offsetTop}px)`; $("#pill").style.height = cur.offsetHeight + "px";
+  if (anim) animate();
 }
 function route() {
   const h = location.hash.slice(1);
@@ -64,11 +66,17 @@ const ACT = {
   go: (v) => go(v), close: () => closeAll(), user: (v) => openUser(v),
   skip: () => $("#main").focus(),
   "nav-open": () => { document.body.classList.add("nav-open"); $("#nav a").focus(); }, "nav-close": () => document.body.classList.remove("nav-open"),
-  theme: () => { const dark = getComputedStyle(document.documentElement).getPropertyValue("color-scheme") === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches), t = dark ? "light" : "dark"; document.documentElement.dataset.theme = t; store("dv-admin-theme", t); },
+  theme: () => { const dark = getComputedStyle(document.documentElement).getPropertyValue("color-scheme") === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches), t = dark ? "light" : "dark", set = () => { document.documentElement.dataset.theme = t; store("dv-admin-theme", t); };
+    if (!document.startViewTransition || calm()) return set();
+    const r = $("#theme-btn").getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    document.startViewTransition(set).ready.then(() => document.documentElement.animate({ clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${Math.hypot(innerWidth, innerHeight)}px at ${x}px ${y}px)`] }, { duration: 480, easing: "ease-in-out", pseudoElement: "::view-transition-new(root)" })).catch(() => {}); },
+  motion: () => { const on = document.body.classList.toggle("still"); store("dv-admin-still", on ? "1" : ""); render(); },
+  "fb-tab": (v) => { Object.assign(S, { fbView: "list", fbTab: v }); render(true); },
+  "t-find": (v) => { Object.assign(S, { tTab: "all", tQ: v, tPage: 0 }); render(); $("#tQ").scrollIntoView({ block: "center" }); },
   notes: () => { const on = document.body.classList.toggle("notes-on"); $("#notes-btn").setAttribute("aria-pressed", on); store("dv-admin-notes", on ? "1" : ""); toast(on ? "Each section now shows where its data comes from" : "Build notes hidden"); },
   bell: () => { const p = $("#bell-pop"), a = attention(); p.innerHTML = `<b>Needs you</b>${a.length ? attList(a) : '<p class="sub">Nothing is waiting.</p>'}`; p.hidden = !p.hidden; $("#bell").setAttribute("aria-expanded", !p.hidden); },
   palette: () => openPalette(),
-  range: (v) => { S.range = +v; render(); },
+  range: (v) => { S.range = +v; render(false, true); },
   fb: (v) => { S.fbSel = v; S.fbOpen = true; if (!fbFilter().some((f) => f.id === v)) S.fbTab = "all"; render(); },
   "fb-go": (v) => { Object.assign(S, { fbSel: v, fbOpen: true, fbView: "list", fbCat: "", fbSev: "", fbQ: "", fbTab: open(feedback.find((f) => f.id === v)) ? "open" : "all" }); go("feedback"); },
   "fb-back": () => { S.fbOpen = false; render(); }, "fb-clear": () => { Object.assign(S, { fbTab: "open", fbCat: "", fbSev: "", fbQ: "" }); render(); },
@@ -87,14 +95,14 @@ const ACT = {
   "u-suspend": (v) => { const u = userOf(v), on = u.state !== "Suspended"; ask(on ? `Suspend ${u.name}?` : `Lift the suspension for ${u.name}?`, on ? "They are signed out and cannot sign in. Their links are kept." : "They can sign in again right away.", on ? "Suspend" : "Lift suspension", () => { u.state = on ? "Suspended" : "Active"; log("Users", `${on ? "Suspended" : "Lifted the suspension for"} ${u.name}`); openUser(v); toast(on ? `${u.name} suspended` : "Suspension lifted"); }, { danger: on, stay: true }); },
   "u-delete": (v) => { const u = userOf(v); ask(`Delete ${u.name}'s account?`, `This removes ${plural(u.count, "link")}, all collections, tags and reports. It cannot be undone.`, "Delete account", () => { users.splice(users.indexOf(u), 1); for (let i = resources.length; i--;) if ("u" + resources[i].u === v) resources.splice(i, 1); for (let i = feedback.length; i--;) if (feedback[i].user === v) feedback.splice(i, 1); const t = testers.findIndex((x) => x.user === v); if (t > -1) testers.splice(t, 1); log("Users", "Deleted an account"); $("#drawer").close(); toast("Account deleted in this demo. Reload to bring it back"); }, { danger: true, type: u.email }); },
   sign: (v) => { const s = signoffs.find((x) => x.id === v), old = { ...s }; if (s.done) s.done = false; else Object.assign(s, { done: true, by: "Alex Lin", at: new Date(NOW) }); const m = s.done ? `Signed off ${s.name}` : `Removed the sign-off for ${s.name}`; log("Release", m); setPin(m, () => Object.assign(s, old)); },
-  ship: () => ask("Release version 1?", "This opens the app to everyone and ends the beta period.", "Release version 1", () => { log("Release", "Released version 1"); toast("Version 1 released in this demo"); }),
+  ship: () => ask("Release version 1?", "This opens the app to everyone and ends the beta period.", "Release version 1", () => { log("Release", "Released version 1"); vaultOpen(); toast("Version 1 released in this demo"); }),
   "ann-draft": () => { announcements.unshift({ ...D, state: "Draft", at: new Date(NOW), seen: 0 }); log("Announcement", `Saved draft “${D.title}”`); render(); toast("Draft saved"); },
   "ann-end": (v) => { const a = announcements[v]; a.state = "Ended"; log("Announcement", `Ended “${a.title}”`); render(); toast("Announcement ended", () => (a.state = "Live")); },
   "ann-pub": (v) => { const a = announcements[v]; a.state = "Live"; log("Announcement", `Published “${a.title}”`); render(); toast("Announcement published", () => (a.state = "Draft")); },
   grant: () => modal(`<form data-form="grant">${X}<h2>Add an admin</h2><p>Admins can see every account and change settings. The person needs a DevVault account first.</p><label class="field"><span>Account email</span><input id="grant-email" type="email" required placeholder="name@example.com"><small class="err" id="grant-err" role="alert"></small></label><div class="acts"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn main">Add admin</button></div></form>`),
   ungrant: (v) => { const u = userOf(v); ask(`Remove ${u.name}'s admin access?`, "They keep their normal account.", "Remove access", () => { u.role = "Member"; log("Access", `Removed admin access for ${u.name}`); toast("Admin access removed", () => { u.role = "Admin"; log("Access", `Gave ${u.name} the Admin role`); }); }, { danger: true }); }
 };
-["fbTab", "fbView", "tTab", "uTab", "logLevel"].forEach((k) => (ACT[k] = (v) => { S[k] = v; if (k === "uTab") S.uPage = 0; if (k === "tTab") { S.tSel.clear(); S.tPage = 0; } if (k === "fbTab") S.fbOpen = false; render(); }));
+["fbTab", "fbView", "tTab", "uTab", "logLevel"].forEach((k) => (ACT[k] = (v) => { S[k] = v; if (k === "uTab") S.uPage = 0; if (k === "tTab") { S.tSel.clear(); S.tPage = 0; } if (k === "fbTab") S.fbOpen = false; render(false, k === "fbView"); }));
 /* Re-render, then replay the pin that just changed so the lock is seen to move. */
 function setPin(msg, undo) {
   const was = [...document.querySelectorAll(".pin")].map((p) => p.classList.contains("no")); render();
@@ -113,7 +121,7 @@ document.addEventListener("input", (e) => {
   if (t.dataset.input) { S[t.dataset.input] = t.value; if (t.dataset.input === "uQ") S.uPage = 0; if (t.dataset.input === "tQ") S.tPage = 0; if (t.dataset.input !== "url") render(); }
   if (t.dataset.ann) { D[t.dataset.ann] = t.value; $("#ann-preview").innerHTML = annPreview(); }
   if (t.dataset.type) t.form.querySelector(".danger").disabled = t.value.trim() !== t.dataset.type;
-  if (t.type === "range") t.nextElementSibling.textContent = t.value + "%";
+  if (t.type === "range") { const r = t.nextElementSibling; r.style.setProperty("--v", t.value); r.firstElementChild.textContent = t.value + "%"; };
   if (t.id === "inv-emails") { const c = checkEmails(t.value); $("#inv-check").innerHTML = [c.ok.length ? `${plural(c.ok.length, "address", "addresses")} ready.` : "", c.dup.length ? `Already invited: ${esc(c.dup.join(", "))}.` : "", c.bad.length ? `<span class="err">Not a valid address: ${esc(c.bad.join(", "))}.</span>` : ""].join(" ") || "Separate addresses with commas, spaces or new lines."; t.form.querySelector(".main").disabled = !c.ok.length || c.bad.length > 0; }
   if (t.id === "pal-q") drawPalette(t.value);
 });
@@ -147,7 +155,7 @@ let palItems = [], palAt = 0;
 function openPalette() { const p = $("#palette"); p.innerHTML = `<input id="pal-q" type="text" placeholder="Go to a page, person or report" aria-label="Search the console" autocomplete="off"><ul id="pal-list"></ul>`; if (!p.open) p.showModal(); drawPalette(""); $("#pal-q").focus(); }
 function drawPalette(q) {
   const m = (s) => s.toLowerCase().includes(q.toLowerCase().trim());
-  palItems = [...PAGES.filter((p) => m(p[1])).map((p) => [p[2], p[1], "Page", "go", p[0]]), ...[["plus", "Invite testers", "Action", "invite"], ["sun", "Switch theme", "Action", "theme"], ["plan", "Show or hide build notes", "Action", "notes"]].filter((a) => m(a[1])), ...(q ? feedback.filter((f) => m(f.title + f.id)).slice(0, 6).map((f) => ["inbox", f.title, f.id, "fb-go", f.id]) : []), ...(q ? users.filter((u) => m(u.name + u.email)).slice(0, 6).map((u) => ["users", u.name, "User", "user", u.id]) : [])];
+  palItems = [...PAGES.filter((p) => m(p[1])).map((p) => [p[2], p[1], "Page", "go", p[0]]), ...[["plus", "Invite testers", "Action", "invite"], ["sun", "Switch theme", "Action", "theme"], ["pulse", "Pause or play motion", "Action", "motion"], ["plan", "Show or hide build notes", "Action", "notes"]].filter((a) => m(a[1])), ...(q ? feedback.filter((f) => m(f.title + f.id)).slice(0, 6).map((f) => ["inbox", f.title, f.id, "fb-go", f.id]) : []), ...(q ? users.filter((u) => m(u.name + u.email)).slice(0, 6).map((u) => ["users", u.name, "User", "user", u.id]) : [])];
   palAt = 0;
   $("#pal-list").innerHTML = palItems.length ? palItems.map(([ic, t, k], i) => `<li><button data-pal="${i}" class="${i ? "" : "on"}">${icon(ic)}${esc(t)}<small>${k}</small></button></li>`).join("") : empty("Nothing found", "Try a page name, an email or a report number.");
 }
@@ -187,6 +195,18 @@ $("#menu").innerHTML = icon("menu"); $("#theme-btn").innerHTML = icon("sun");
 $("#search-btn").innerHTML = `${icon("search", 16)}<span>Search the console</span><kbd>${/Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl"} K</kbd>`;
 $("#notes-btn").innerHTML = `${icon("plan", 16)}<span>Build notes</span>`; $("#notes-btn").setAttribute("aria-label", "Build notes: show where data comes from");
 if (store("dv-admin-notes")) { document.body.classList.add("notes-on"); $("#notes-btn").setAttribute("aria-pressed", "true"); }
+if (store("dv-admin-still")) document.body.classList.add("still");
+/* Hovering a box in a flow diagram keeps only its own lines bright. */
+const hot = (e) => { const n = e.target.closest?.("[data-node]"), f = document.querySelector(".flow.hot"); if (f && (!n || !f.contains(n))) { f.classList.remove("hot"); f.querySelectorAll(".lit").forEach((g) => g.classList.remove("lit")); } if (n) { const fl = n.closest(".flow"); fl.classList.add("hot"); fl.querySelectorAll("g[data-a]").forEach((g) => g.classList.toggle("lit", g.dataset.a === n.dataset.node || g.dataset.b === n.dataset.node)); } };
+document.addEventListener("pointerover", hot); document.addEventListener("focusin", hot);
+/* Sample events keep arriving while System health is open. */
+const feed = telemetry.filter((t) => t[1] !== "error").slice();
+let feedAt = 0;
+setInterval(() => {
+  const ul = $("#events"); if (!ul || calm() || document.hidden || ul.matches(":hover")) return;
+  const next = [0, ...feed[feedAt++ % feed.length].slice(1)]; telemetry.forEach((t) => (t[0] += 1)); telemetry.unshift(next); telemetry.pop();
+  ul.innerHTML = telemetry.filter((t) => !S.logLevel || t[1] === S.logLevel).map(eventRow).join(""); if (!S.logLevel || S.logLevel === next[1]) ul.firstElementChild?.classList.add("fresh");
+}, 4500);
 let lastW = 0;
 new ResizeObserver(() => { const w = $("#main").clientWidth; if (w !== lastW) { lastW = w; draws.forEach((d) => d()); } }).observe($("#main"));
 addEventListener("hashchange", route);

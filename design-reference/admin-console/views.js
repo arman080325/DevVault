@@ -28,8 +28,8 @@ function gate() {
 function lock(big) {
   const g = gate(), met = g.filter((x) => x.ok).length, left = g.length - met;
   const H = [38, 26, 46, 31, 22, 42, 28, 36];
-  return `${src("gate")}<div class="lock"><div class="lock-h"><div><h2>${left ? `${plural(left, "pin")} still ${left === 1 ? "blocks" : "block"} version 1` : "Every pin is set. Version 1 can ship"}</h2><p>${met} of ${g.length} requirements met. A pin sets when its requirement is met.</p></div>${big ? `<button class="btn main" data-act="ship" ${left ? "disabled" : ""}>${icon("lock", 16)}Release version 1</button>` : `<a class="btn" style="background:none;color:inherit;border-color:#6d6156" href="#release">Open release</a>`}</div>
-  <div class="pins">${g.map((p, i) => `<button class="pin ${p.ok ? "" : "no"}" data-act="go" data-v="${p.go}" data-pin="${i}" aria-label="${p.name}: ${p.val}. ${p.goal}. ${p.ok ? "Met" : "Blocking"}"><span class="bore" aria-hidden="true"><i class="blade" style="top:${78 + H[i]}px"></i><i class="spring"></i><i class="driver"></i><i class="key" style="height:${H[i] + 3}px"></i></span><span class="pin-t"><b>${p.short}</b><strong>${p.val}</strong><em>${icon(p.ok ? "check" : "block", 13)}${p.ok ? "Met" : "Blocking"}</em></span></button>`).join("")}</div></div>`;
+  return `${src("gate")}<div class="lock ${left ? "" : "open"}"><div class="lock-h"><div><h2>${left ? `${plural(left, "pin")} still ${left === 1 ? "blocks" : "block"} version 1` : "Every pin is set. Version 1 can ship"}</h2><p>${met} of ${g.length} requirements met. A pin sets when its requirement is met.</p></div>${big ? `<button class="btn main" data-act="ship" ${left ? "disabled" : ""}>${icon("lock", 16)}Release version 1</button>` : `<a class="btn" style="background:none;color:inherit;border-color:#6d6156" href="#release">Open release</a>`}</div>
+  <div class="pins">${g.map((p, i) => `<button class="pin ${p.ok ? "" : "no"}" data-act="go" data-v="${p.go}" data-pin="${i}" style="--i:${i}" aria-label="${p.name}: ${p.val}. ${p.goal}. ${p.ok ? "Met" : "Blocking"}"><span class="bore" aria-hidden="true"><i class="blade" style="top:${78 + H[i]}px"></i><i class="spring"></i><i class="driver"></i><i class="key" style="height:${H[i] + 3}px"></i></span><span class="pin-t"><b>${p.short}</b><strong>${p.val}</strong><em>${icon(p.ok ? "check" : "block", 13)}${p.ok ? "Met" : "Blocking"}</em></span></button>`).join("")}</div></div>`;
 }
 
 function attention() {
@@ -62,13 +62,15 @@ V.overview = () => {
   const op = feedback.filter(open).length, nw = feedback.filter((f) => f.status === "new").length;
   const wk = [4, 3, 2, 1, 0], inWk = (d, k) => { const s = daysSince(d); return s >= k * 7 && s < k * 7 + 7; };
   return head(urgent ? `${plural(urgent, "serious report")} ${urgent === 1 ? "is" : "are"} waiting for triage` : "No serious reports are waiting", `${NOW.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}, week ${Math.floor((NOW - BETA_START) / (7 * DAY)) + 1} of the beta.`, `${rangeSeg()}<button class="btn main" data-act="invite">${icon("plus", 16)}Invite testers</button>`)
-    + `<div>${lock()}</div><div class="cols wide-l">`
+    + `<div>${lock()}</div><section class="sec">${src("kpis")}<dl class="figs">${[["Links saved", num(cur.length), delta(cur.length, prev.length), perDay(n, (h) => cur.forEach((r) => h(r.ago)))], ["People saving links", num(au), delta(au, pu), Array.from({ length: n }, (_, i) => new Set(cur.filter((r) => r.ago === n - 1 - i).map((r) => r.u)).size)], ["New accounts", num(nu), delta(nu, npu), perDay(n, (h) => users.forEach((u) => h(daysSince(u.joined))))], ["Open reports", op, `${nw} not triaged yet`, Array.from({ length: n }, (_, i) => { const d = +NOW - (n - 1 - i) * DAY; return feedback.filter((f) => +f.created <= d && (!f.resolved || +f.resolved > d)).length; })]].map(([t, v, d, sp]) => `<div><dt>${t}</dt><dd>${v}</dd><small>${d}</small>${spark(sp)}</div>`).join("")}</dl></section><div class="cols">`
     + sec("Needs you", { s: "attention", body: a.length ? attList(a) : empty("Nothing is waiting", "New serious reports and failing services show up here.") })
-    + sec("Recent admin actions", { s: "audit", tools: `<a class="link" href="#audit">Audit log</a>`, body: auditRows(audit.slice(0, 4)) })
-    + `</div><section class="sec">${src("kpis")}<dl class="figs"><div><dt>Links saved</dt><dd>${num(cur.length)}</dd><small>${delta(cur.length, prev.length)}</small></div><div><dt>People saving links</dt><dd>${num(au)}</dd><small>${delta(au, pu)}</small></div><div><dt>New accounts</dt><dd>${num(nu)}</dd><small>${delta(nu, npu)}</small></div><div><dt>Open reports</dt><dd>${op}</dd><small>${nw} not triaged yet</small></div></dl></section><div class="cols">`
-    + sec("Links saved each day", { s: "captures", body: chart("line", dayLabels(n), [{ name: "Links saved", color: "var(--s1)", vals: perDay(n, (hit) => cur.forEach((r) => hit(r.ago))) }]) })
+    + sec("Open reports at a glance", { s: "feedback", tools: `<a class="link" href="#feedback">All feedback</a>`, body: fbMap() })
+    + `</div><div class="cols">`
+    + sec("Links saved each day", { s: "captures", body: chart("line", dayLabels(n), [{ name: `Last ${n} days`, color: "var(--s1)", vals: perDay(n, (hit) => cur.forEach((r) => hit(r.ago))) }, { name: `${n} days before`, color: "var(--rule-strong)", vals: perDay(n, (hit) => prev.forEach((r) => hit(r.ago - n))) }]) })
     + sec("Reports in and out", { sub: "Per week", s: "flow", body: chart("bar", wk.map((k) => (k ? day(new Date(+NOW - (k * 7 + 6) * DAY)) : "This week")), [{ name: "Received", color: "var(--s1)", vals: wk.map((k) => feedback.filter((f) => inWk(f.created, k)).length) }, { name: "Closed", color: "var(--s2)", vals: wk.map((k) => feedback.filter((f) => f.resolved && inWk(f.resolved, k)).length) }]) })
-    + "</div>";
+    + `</div><div class="cols">`
+    + sec("Every day since launch", { s: "captures", body: calendar() })
+    + sec("Recent admin actions", { s: "audit", tools: `<a class="link" href="#audit">Audit log</a>`, body: auditRows(audit.slice(0, 4)) }) + "</div>";
 };
 
 const fbFilter = (ignoreTab) => feedback.filter((f) => (ignoreTab || S.fbTab === "all" || (S.fbTab === "open" ? open(f) : f.status === S.fbTab)) && (!S.fbCat || f.category === S.fbCat) && (!S.fbSev || f.severity === S.fbSev) && (!S.fbQ || (f.title + f.description + f.id).toLowerCase().includes(S.fbQ.toLowerCase())));
@@ -87,8 +89,10 @@ function fbDetail(f) {
   <h3><label for="fb-note">Private notes</label></h3><textarea id="fb-note" placeholder="Only admins can read this">${esc(f.admin_notes)}</textarea>
   <div class="acts" style="margin-top:10px"><button class="btn dark" data-act="fb-save">Save notes</button><button class="btn" data-act="fb-issue">${icon("copy", 16)}Copy as GitHub issue</button></div>`;
 }
+const fbSeg = () => seg("fbView", S.fbView, [["list", "List"], ["board", "Board"], ["map", "Map"]], "Layout");
 V.feedback = () => {
   const list = fbFilter(), cnt = (s) => fbFilter(true).filter((f) => (s === "all" ? true : s === "open" ? open(f) : f.status === s)).length;
+  if (S.fbView === "map") return head("Feedback", "Reports sent by beta testers from inside the app.", fbSeg()) + sec("Where reports are now", { s: "feedback", body: stages() }) + sec("What is open", { sub: "By severity and category", body: fbMap(true) });
   if (S.fbView === "list" && !list.some((f) => f.id === S.fbSel)) S.fbSel = list[0]?.id;
   const filters = `<div class="bar"><input type="search" id="fbQ" data-input="fbQ" placeholder="Search reports" aria-label="Search reports" value="${esc(S.fbQ)}">${select("fbCat", S.fbCat, [["", "All categories"], ...Object.entries(FB_CAT)], "Category filter")}${select("fbSev", S.fbSev, [["", "Any severity"], ...[...SEV].reverse().map((s) => [s, cap(s)])], "Severity filter")}</div>`;
   const body = S.fbView === "board"
@@ -96,15 +100,15 @@ V.feedback = () => {
     : tabs("fbTab", S.fbTab, [["open", "Open", cnt("open")], ...Object.entries(FB_STATUS).map(([k, t]) => [k, t, cnt(k)]), ["all", "All", cnt("all")]])
       + (list.length ? `<div class="desk ${S.fbOpen ? "open" : ""}"><ul data-keep="fblist">${list.map((f) => `<li><button data-act="fb" data-v="${f.id}" ${f.id === S.fbSel ? 'aria-current="true"' : ""}><b>${esc(f.title)}</b><span class="meta">${sev(f.severity)}<span>${FB_STATUS[f.status]}</span><time>${ago(f.created)}</time></span></button></li>`).join("")}</ul><div class="det" data-keep="det-${S.fbSel}">${fbDetail(feedback.find((f) => f.id === S.fbSel))}</div></div><p class="hint" style="margin-top:10px"><kbd>J</kbd> and <kbd>K</kbd> move through reports. <kbd>1</kbd> to <kbd>5</kbd> set the status.</p>`
         : empty("No reports match", "Try another tab or clear the filters.", `<button class="btn" data-act="fb-clear">Clear filters</button>`));
-  return head("Feedback", "Reports sent by beta testers from inside the app.", seg("fbView", S.fbView, [["list", "List"], ["board", "Board"]], "Layout")) + `<div>${src("feedback")}${filters}${body}</div>`;
+  return head("Feedback", "Reports sent by beta testers from inside the app.", fbSeg()) + `<div>${src("feedback")}${filters}${body}</div>`;
 };
 
 const pager = (key, total) => { const p = S[key], end = Math.min(total, p * 12 + 12); return `<div class="pager"><span>${p * 12 + 1} to ${end} of ${total}</span><span class="acts"><button class="btn" data-act="${key}" data-v="-1" ${p ? "" : "disabled"}>Previous</button><button class="btn" data-act="${key}" data-v="1" ${end < total ? "" : "disabled"}>Next</button></span></div>`; };
 const reportsBy = (id) => feedback.filter((f) => f.user === id).length;
 V.testers = () => {
   const cnt = (s) => testers.filter((t) => s === "all" || t.status === s).length, act = active();
-  const accepted = testers.filter((t) => t.user), saved = accepted.filter((t) => userOf(t.user).count >= 10), sent = accepted.filter((t) => reportsBy(t.user));
-  const steps = [["Invited", testers.length], ["Joined", accepted.length], ["Saved 10 links", saved.length], ["Sent a report", sent.length]];
+  const accepted = testers.filter((t) => t.user), saved = accepted.filter((t) => userOf(t.user).count >= 10), sent = saved.filter((t) => reportsBy(t.user));
+  const steps = [["Invited", testers.length], ["Joined", accepted.length], ["Saved 10 links", saved.length], ["And sent a report", sent.length]];
   const rows = testers.filter((t) => (S.tTab === "all" || t.status === S.tTab) && (t.name + t.email + t.cohort).toLowerCase().includes(S.tQ.toLowerCase())).sort((a, b) => b.invited - a.invited);
   const cohorts = [...new Set(testers.map((t) => t.cohort))].sort().filter((c) => accepted.some((t) => t.cohort === c));
   const heat = cohorts.map((c) => {
@@ -113,8 +117,9 @@ V.testers = () => {
   });
   const sel = [...S.tSel]; S.tPage = Math.min(S.tPage, Math.max(0, Math.ceil(rows.length / 12) - 1));
   return head("Beta testers", `${act.length} active testers and ${plural(cnt("invited"), "open invite")}.`, `<button class="btn main" data-act="invite">${icon("plus", 16)}Invite testers</button>`)
-    + `<div class="cols">${sec("From invite to feedback", { s: "funnel", body: `<ol class="funnel">${steps.map(([l, v]) => `<li><div class="well"><u style="height:${pct(v, steps[0][1])}%"></u></div><p><strong>${v}</strong>${l}</p></li>`).join("")}</ol>` })}
+    + `<div class="cols">${sec("From invite to feedback", { s: "funnel", body: river(steps, ["waiting", "under 10", "silent"]) })}
     ${sec("Testers who keep saving links", { sub: "Share active in each week after joining", s: "retention", body: `<table class="heat"><thead><tr><th scope="col">Cohort</th>${[1, 2, 3, 4].map((w) => `<th scope="col">Week ${w}</th>`).join("")}</tr></thead><tbody>${heat.map(([c, n, w]) => `<tr><th scope="row">${c} (${n})</th>${w.map((v) => `<td>${v == null ? "" : `<span style="background:color-mix(in srgb,var(--s1) ${Math.round(v * 0.42)}%,var(--surface))">${v}%</span>`}</td>`).join("")}</tr>`).join("")}</tbody></table>` })}</div>`
+    + sec("Every tester", { sub: "Pick a coin to open the person", body: coins(testers) })
     + `<section class="sec">${src("testers")}${tabs("tTab", S.tTab, [["all", "All", cnt("all")], ["active", "Active", cnt("active")], ["invited", "Invited", cnt("invited")], ["revoked", "Revoked", cnt("revoked")]])}
     <div class="bar"><input type="search" id="tQ" data-input="tQ" placeholder="Search name, email or cohort" aria-label="Search testers" value="${esc(S.tQ)}"></div>
     ${sel.length ? `<div class="bulk"><span>${sel.length} selected</span><button class="btn" data-act="t-remind">Send reminder</button><button class="btn" data-act="t-revoke">Revoke access</button><button class="btn" data-act="t-none">Clear</button></div>` : ""}
@@ -133,17 +138,17 @@ V.users = () => {
   const { k, d } = S.uSort, f = SORTS[k];
   const rows = users.filter((u) => T[S.uTab](u) && (u.name + u.email).toLowerCase().includes(S.uQ.toLowerCase())).sort((a, b) => (f(a) > f(b) ? 1 : -1) * d);
   const pages = Math.max(1, Math.ceil(rows.length / 12)); S.uPage = Math.min(S.uPage, pages - 1);
-  const c = (t) => users.filter(T[t]).length;
+  const c = (t) => users.filter(T[t]).length, topCount = Math.max(...users.map((u) => u.count));
   return head("Users", `${num(users.length)} accounts. You can see counts and status here, never what someone saved.`)
-    + `<div>${src("users")}${tabs("uTab", S.uTab, [["all", "All", c("all")], ["beta", "Beta testers", c("beta")], ["quiet", "Away 14 days", c("quiet")], ["sync", "Sync trouble", c("sync")], ["suspended", "Suspended", c("suspended")]])}
+    + `<div class="cols wide-l">${sec("Who is here, who is drifting away", { s: "users", body: peopleMap() })}${sec("Accounts over time", { sub: "Total", body: chart("line", dayLabels(60), [{ name: "Accounts", color: "var(--s2)", vals: Array.from({ length: 60 }, (_, i) => users.filter((u) => daysSince(u.joined) >= 59 - i).length) }]) })}</div><section class="sec">${tabs("uTab", S.uTab, [["all", "All", c("all")], ["beta", "Beta testers", c("beta")], ["quiet", "Away 14 days", c("quiet")], ["sync", "Sync trouble", c("sync")], ["suspended", "Suspended", c("suspended")]])}
     <div class="bar"><input type="search" id="uQ" data-input="uQ" placeholder="Search name or email" aria-label="Search users" value="${esc(S.uQ)}"></div>
     ${rows.length ? table([
       ["User", (u) => person(u.name, u.email), { k: "name", bare: 1 }], ["Type", (u) => (u.role === "Admin" ? chip("Admin") : T.beta(u) ? "Beta tester" : "Member")], ["Joined", (u) => day(u.joined), { k: "joined" }],
-      ["Links saved", (u) => u.count, { n: 1, k: "count" }], ["Sync", (u) => chip(u.sync)], ["Last seen", (u) => ago(u.last), { k: "last" }],
+      ["Links saved", (u) => meter(u.count, topCount), { k: "count" }], ["Sync", (u) => chip(u.sync)], ["Last seen", (u) => ago(u.last), { k: "last" }],
       [`<span class="sr">Open</span>`, (u) => (u.state === "Suspended" ? chip("Suspended") : "") + `<button class="link" data-act="user" data-v="${u.id}" aria-label="View ${esc(u.name)}">View</button>`, { bare: 1 }]
     ], rows.slice(S.uPage * 12, S.uPage * 12 + 12), { sort: S.uSort, row: (u) => `class="go" data-act="user" data-v="${u.id}"` })
       + pager("uPage", rows.length)
-      : empty("No accounts here", S.uTab === "suspended" && !S.uQ ? "Suspended accounts will be listed here." : "Check the spelling or pick another tab.")}</div>`;
+      : empty("No accounts here", S.uTab === "suspended" && !S.uQ ? "Suspended accounts will be listed here." : "Check the spelling or pick another tab.")}</section>`;
 };
 function userDrawer(id) {
   const u = userOf(id), t = testers.find((x) => x.user === id), r = resOf(id), fb = feedback.filter((f) => f.user === id);
@@ -165,9 +170,9 @@ V.library = () => {
   const use = [["Tags", share((u) => u.tags)], ["Collections", share((u) => u.collections)], ["Saved views", share((u) => u.views)], ["Installed the app", share((u) => u.pwa)], ["Saved offline", share((u) => u.offline)]].sort((a, b) => b[1] - a[1]);
   const top = by("platform");
   return head("Library insights", `What people save, as totals only. ${top[0][0]} leads with ${pct(top[0][1], cur.length)}% of links.`, rangeSeg())
-    + `<div>${src("library")}</div><div class="cols">${sec("Where links come from", { body: hbars(top) })}${sec("What they are about", { body: hbars(by("category"), "var(--s2)") })}</div><div class="cols">`
+    + `<div>${src("library")}</div><div class="cols">${sec("Where links come from", { body: hbars(top) })}${sec("What they are about", { body: treemap(by("category")) + `<p class="hint" style="margin-top:8px">Smallest: ${by("category").slice(-2).map(([l, v]) => `${l} ${pct(v, cur.length)}%`).join(", ")}.</p>` })}</div><div class="cols">`
     + sec("Do people come back to what they save?", { body: `<div class="legend">${st.map(([l], i) => `<span><i style="background:${cols[i]}"></i>${l}</span>`).join("")}</div><div class="split" role="img" aria-label="${st.map(([l, v]) => `${l} ${pct(v, cur.length)}%`).join(", ")}">${st.map(([l, v], i) => `<i style="flex:${v};background:${cols[i]}" data-tip="${l}: ${num(v)} links">${pct(v, cur.length)}%</i>`).join("")}</div><p class="sub" style="margin-top:12px">${pct(st[1][1] + st[2][1], cur.length)}% of links saved in this period are being explored or are completed.</p>` })
-    + sec("Features people use", { sub: "Percent of people with a saved link", s: "adoption", body: hbars(use, "var(--s1)", "%") }) + "</div>"
+    + sec("Features people use", { sub: "Share of people with a saved link", s: "adoption", body: `<ul class="rings">${use.map(([l, v]) => `<li>${ring(v)}${l}</li>`).join("")}</ul>` }) + "</div>"
     + sec("Links saved each day", { body: chart("line", dayLabels(S.range), [{ name: "Links saved", color: "var(--s1)", vals: perDay(S.range, (hit) => cur.forEach((r) => hit(r.ago))) }]) });
 };
 
@@ -175,18 +180,29 @@ V.metadata = () => {
   const req = providers.reduce((a, p) => a + p.req, 0), fail = providers.reduce((a, p) => a + p.req - p.ok, 0), worst = [...providers].sort((a, b) => a.ok / a.req - b.ok / b.req)[0];
   return head("Link metadata", `The engine that fills in titles and thumbnails. ${worst.name} causes ${worst.req - worst.ok} of ${fail} failures in the last 7 days.`)
     + `<div>${src("metadata")}<dl class="figs"><div><dt>Lookups</dt><dd>${num(req)}</dd><small>Last 7 days</small></div><div><dt>Succeeded</dt><dd>${metaRate().toFixed(1)}%</dd><small>Goal: 95% or more</small></div><div><dt>Answered from cache</dt><dd>${Math.round(providers.reduce((a, p) => a + p.cache * p.req, 0) / req)}%</dd><small>No request sent out</small></div><div><dt>Over the rate limit</dt><dd>4</dd><small>30 lookups a minute each</small></div></dl></div>`
-    + sec("Providers", { body: table([["Provider", (p) => `<b>${p.name}</b>`], ["Health", (p) => (p.ok / p.req >= 0.95 ? chip("ok", "Healthy") : chip("warn", "Failing often"))], ["Lookups", (p) => p.req, { n: 1 }], ["Succeeded", (p) => ((p.ok / p.req) * 100).toFixed(1) + "%", { n: 1 }], ["Slowest 5%", (p) => (p.p95 / 1000).toFixed(1) + " s", { n: 1 }], ["Cache", (p) => p.cache + "%", { n: 1 }], ["Access token", (p) => (!p.token ? "Not needed" : p.set ? chip("ok", "Set") : chip("warn", "Missing"))]], providers) })
-    + `<div class="cols">${sec("Why lookups fail", { body: table([["Reason", (e) => `<b>${e[2]}</b><br><code class="sub">${e[0]}</code>`, { bare: 1 }], ["Failures", (e) => e[1], { n: 1 }]], errorCodes) })}
+    + sec("Where lookups go", { sub: "Closer dots mean more traffic", tools: motionBtn(), body: flow([
+      { id: "in", t: "Link pasted", d: num(req) + " this week", ic: "link", at: [0, 1.5], nat: [0.5, 0] }, { id: "safe", t: "Safety check", d: "2 private links refused", ic: "shield", at: [1, 1.5], nat: [0.5, 1] },
+      ...providers.map((p, i) => ({ id: p.name, t: p.name, d: `${((p.ok / p.req) * 100).toFixed(0)}% succeed`, ic: ["library", "image", "home", "alert"][i], tone: p.ok / p.req < 0.95 ? "warn" : "", at: [2, i], nat: [i % 2, 2 + Math.floor(i / 2)] })),
+      { id: "ok", t: "Full preview", d: num(req - fail) + " links", ic: "check", tone: "good", at: [3, 1], nat: [0, 4] }, { id: "no", t: "Saved without one", d: fail + " links", ic: "block", tone: "bad", at: [3, 2.5], nat: [1, 4] }
+    ], [["in", "safe", req], ...providers.flatMap((p) => [["safe", p.name, p.req], [p.name, "ok", p.ok], [p.name, "no", p.req - p.ok, "s1"]])], 4, 4, 5, "Path of a link lookup from paste to preview") })
+    + sec("Providers", { body: table([["Provider", (p) => `<b>${p.name}</b>`], ["Health", (p) => (p.ok / p.req >= 0.95 ? chip("ok", "Healthy") : chip("warn", "Failing often"))], ["Lookups", (p) => p.req, { n: 1 }], ["Succeeded", (p) => meter(p.ok, p.req, ((p.ok / p.req) * 100).toFixed(1) + "%", p.ok / p.req < 0.95 ? "--s1" : "--s2")], ["Slowest 5%", (p) => (p.p95 / 1000).toFixed(1) + " s", { n: 1 }], ["Cache", (p) => p.cache + "%", { n: 1 }], ["Access token", (p) => (!p.token ? "Not needed" : p.set ? chip("ok", "Set") : chip("warn", "Missing"))]], providers) })
+    + `<div class="cols">${sec("Why lookups fail", { body: table([["Reason", (e) => `<b>${e[2]}</b><br><code class="sub">${e[0]}</code>`, { bare: 1 }], ["Failures", (e) => meter(e[1], 21, e[1], "--s1")]], errorCodes) })}
     ${sec("Try a link", { sub: "Sample results only", body: `<form data-form="url"><label class="field"><span>Link</span><input id="url" type="text" inputmode="url" data-input="url" value="${esc(S.url)}" placeholder="https://github.com/vercel/next.js"></label><button class="btn dark">Look up</button></form><div aria-live="polite" style="margin-top:16px">${S.urlResult}</div>` })}</div>`;
 };
 
+const eventRow = ([m, l, e, t]) => `<li>${chip(l === "error" ? "revoked" : l === "warning" ? "warn" : "", cap(l))}<span class="grow"><b>${t}</b><br><code class="sub">${e}</code></span><small>${ago(new Date(+NOW - m * 6e4))}</small></li>`;
 V.health = () => {
   const bad = services.filter((s) => s.state !== "ok");
   const logs = telemetry.filter((t) => !S.logLevel || t[1] === S.logLevel);
   const stores = [["avatars", 71, 100, "Public"], ["feedback-attachments", feedback.reduce((a, f) => a + f.shots, 0), 0, "Private"]];
   return head(bad.length ? `${bad[0].name} needs a look` : "Everything is running", `${services.length - bad.length} of ${services.length} services are healthy.`)
-    + `<div>${src("services")}${table([["Service", (s) => `<b>${s.name}</b><br><span class="sub">${s.note}</span>`, { bare: 1 }], ["Now", (s) => chip(s.state, s.state === "ok" ? "Healthy" : "Degraded")], ["Response", (s) => s.ms + " ms", { n: 1 }], ["Last 30 days", (s) => { const w = Object.values(s.bad).filter((x) => x === 1).length, x = Object.values(s.bad).filter((y) => y === 2).length; return `<span class="strip" role="img" aria-label="${w} slow days, ${x} days with an outage">${Array.from({ length: 30 }, (_, i) => { const b = s.bad[29 - i]; return `<i class="${b === 2 ? "x" : b ? "w" : ""}" data-tip="${dayLabels(30)[i]}: ${b === 2 ? "outage" : b ? "slow" : "healthy"}"></i>`; }).join("")}</span>`; }]], services)}</div>`
-    + `<div class="cols wide-l">${sec("Events", { s: "telemetry", tools: seg("logLevel", S.logLevel, [["", "All"], ["error", "Errors"], ["warning", "Warnings"]], "Level"), body: `<ul class="rows">${logs.map(([m, l, e, t, r]) => `<li>${chip(l === "error" ? "revoked" : l === "warning" ? "warn" : "", cap(l))}<span class="grow"><b>${t}</b><br><code class="sub">${e}</code></span><small>${ago(new Date(+NOW - m * 6e4))}</small></li>`).join("")}</ul>` })}
+    + sec("System map", { s: "services", sub: "Pick a box to open its section", tools: motionBtn(), body: flow([
+      { id: "ppl", t: "People", d: num(users.length) + " accounts", ic: "users", go: "users", at: [0, 2], nat: [0.5, 0] },
+      ...services.map((x, i) => ({ id: x.name, t: x.name, d: `${num(x.ms)} ms`, ic: ["home", "list", "lock", "image", "link", "alert"][i], tone: x.state === "ok" ? "good" : "warn", go: ["release", "library", "team", "feedback", "metadata", "audit"][i], at: i ? [2, i - 1] : [1, 2], nat: i ? [(i - 1) % 2, 2 + Math.floor((i - 1) / 2)] : [0.5, 1] })),
+      { id: "web", t: "Other providers", d: "Answering", ic: "check", tone: "good", go: "metadata", at: [3, 2.6], nat: [0, 5.1] }, { id: "ig", t: "Instagram", d: "Failing often", ic: "block", tone: "bad", go: "metadata", at: [3, 3.6], nat: [1, 5.1] }
+    ], [["ppl", "Web app", 100], ["Web app", "Database", 80], ["Web app", "Sign-in", 20], ["Web app", "File storage", 12], ["Web app", "Link metadata", 40], ["Web app", "Error reporting", 6], ["Link metadata", "web", 34], ["Link metadata", "ig", 6, "s1"]], 4, 5, 6, "How the parts of DevVault connect") })
+    + `<section class="sec">${table([["Service", (s) => `<b>${s.name}</b><br><span class="sub">${s.note}</span>`, { bare: 1 }], ["Now", (s) => chip(s.state, s.state === "ok" ? "Healthy" : "Degraded")], ["Response", (s) => s.ms + " ms", { n: 1 }], ["Last 30 days", (s) => { const w = Object.values(s.bad).filter((x) => x === 1).length, x = Object.values(s.bad).filter((y) => y === 2).length; return `<span class="strip" role="img" aria-label="${w} slow days, ${x} days with an outage">${Array.from({ length: 30 }, (_, i) => { const b = s.bad[29 - i]; return `<i class="${b === 2 ? "x" : b ? "w" : ""}" data-tip="${dayLabels(30)[i]}: ${b === 2 ? "outage" : b ? "slow" : "healthy"}"></i>`; }).join("")}</span>`; }]], services)}</section>`
+    + `<div class="cols wide-l">${sec("Events", { s: "telemetry", sub: "Simulated live", tools: seg("logLevel", S.logLevel, [["", "All"], ["error", "Errors"], ["warning", "Warnings"]], "Level"), body: `<ul class="rows" id="events">${logs.map(eventRow).join("")}</ul>` })}
     <div>${sec("Offline sync", { body: `<dl class="kv"><div><dt>Waiting to sync</dt><dd>14 saves</dd></div><div><dt>Retrying</dt><dd>2 saves</dd></div><div><dt>Lost this week</dt><dd>${deadLetters} saves</dd></div><div><dt>Accounts with errors</dt><dd>${users.filter((u) => u.sync === "Sync error").length}</dd></div></dl>` })}
     ${sec("Storage", { s: "storage", body: `<ul class="rows">${stores.map(([n, c, , v]) => `<li><span class="grow"><code>${n}</code><br><small>${plural(c, "file")}</small></span>${v}</li>`).join("")}</ul>` })}
     ${sec("Deployments", { s: "deploys", body: `<ul class="rows">${deploys.map(([v, d, t, s]) => `<li><span class="grow"><b>${v}</b><br><small>${t}, ${ago(daysAgo(d))}</small></span>${chip(s)}</li>`).join("")}</ul>` })}</div></div>`;
@@ -195,15 +211,16 @@ V.health = () => {
 V.release = () => {
   const g = gate();
   return head("Release", "What must be true before version 1, and which features are switched on.") + `<div>${lock(true)}</div>`
+    + sec("The road to version 1", { body: road() })
     + sec("Requirements", { body: `<ul class="rows">${g.map((p) => `<li>${chip(p.ok ? "ok" : "new", p.ok ? "Met" : "Blocking")}<span class="grow"><b>${p.name}</b><br><small>${p.goal}${p.manual ? `. Guide: docs/${p.manual.doc}` : `. Now: ${p.val}`}</small></span>${p.manual ? `<button class="btn" data-act="sign" data-v="${p.id}">${p.ok ? "Undo sign-off" : "Sign off"}</button>` : `<button class="link" data-act="go" data-v="${p.go}" aria-label="Open ${p.short}">Open${icon("right", 14)}</button>`}</li>`).join("")}</ul>` })
-    + sec("Feature flags", { sub: "Changes reach people on their next page load", s: "flags", body: flags.map((f) => `<div class="set-row"><div><b>${f.name}</b> <code class="sub">${f.id}</code><p>${f.note}</p></div>${select("flag-who-" + f.id, f.who, ["Admins", "Beta testers", "Everyone"].map((x) => [x, x]), "Audience for " + f.name)}<label class="acts"><input type="range" min="0" max="100" step="5" value="${f.pct}" data-change="flag-pct" data-v="${f.id}" aria-label="Rollout for ${f.name}" ${f.on ? "" : "disabled"}><output style="width:42px" class="n">${f.pct}%</output></label><input type="checkbox" role="switch" class="sw" data-change="flag" data-v="${f.id}" aria-label="${f.name}" ${f.on ? "checked" : ""}></div>`).join("") });
+    + sec("Feature flags", { sub: "Changes reach people on their next page load", s: "flags", body: flags.map((f) => `<div class="set-row"><div><b>${f.name}</b> <code class="sub">${f.id}</code><p>${f.note}</p></div>${select("flag-who-" + f.id, f.who, ["Admins", "Beta testers", "Everyone"].map((x) => [x, x]), "Audience for " + f.name)}<label class="acts"><input type="range" min="0" max="100" step="5" value="${f.pct}" data-change="flag-pct" data-v="${f.id}" aria-label="Rollout for ${f.name}" ${f.on ? "" : "disabled"}>${ring(f.pct, 44)}</label><input type="checkbox" role="switch" class="sw" data-change="flag" data-v="${f.id}" aria-label="${f.name}" ${f.on ? "checked" : ""}></div>`).join("") });
 };
 
 const D = { title: "Version 0.9.5 is on its way", body: "We fixed the lost offline saves. Update the app to get it.", audience: "Beta testers", kind: "Update" };
 const annPreview = () => `<div><div class="meta" style="margin-bottom:6px">${chip(D.kind === "Issue" ? "warn" : "ok", D.kind)}<span>Shown to: ${D.audience.toLowerCase()}</span></div><b>${esc(D.title) || "Title"}</b><p>${esc(D.body) || "Message"}</p></div>`;
 V.announcements = () => head("Announcements", "Short messages shown at the top of the app.")
   + `<div>${src("announce")}</div><div class="cols"><section><form data-form="announce"><label class="field"><span>Title</span><input id="ann-title" data-ann="title" maxlength="60" value="${esc(D.title)}" required></label><label class="field"><span>Message</span><textarea id="ann-body" data-ann="body" maxlength="200" required>${esc(D.body)}</textarea><small>Up to 200 characters</small></label><div class="bar"><label class="field"><span>Show to</span><select id="ann-aud" data-ann="audience">${["Beta testers", "Everyone"].map((x) => `<option ${x === D.audience ? "selected" : ""}>${x}</option>`).join("")}</select></label><label class="field"><span>Type</span><select id="ann-kind" data-ann="kind">${["Update", "Issue"].map((x) => `<option ${x === D.kind ? "selected" : ""}>${x}</option>`).join("")}</select></label></div><div class="acts"><button class="btn main">Publish</button><button type="button" class="btn" data-act="ann-draft">Save as draft</button></div></form></section><section><p class="lbl" style="margin-bottom:6px">Preview</p><div class="preview" id="ann-preview">${annPreview()}</div></section></div>`
-  + sec("Sent and saved", { body: table([["Message", (a) => `<b>${esc(a.title)}</b><br><span class="sub">${esc(a.body)}</span>`, { bare: 1 }], ["State", (a) => chip(a.state)], ["Shown to", (a) => a.audience], ["Seen by", (a) => (a.state === "Draft" ? "–" : a.seen), { n: 1 }], ["Date", (a) => day(a.at)], [`<span class="sr">Action</span>`, (a) => (a.state === "Live" ? `<button class="link" data-act="ann-end" data-v="${announcements.indexOf(a)}">End</button>` : a.state === "Draft" ? `<button class="link" data-act="ann-pub" data-v="${announcements.indexOf(a)}">Publish</button>` : ""), { bare: 1 }]], announcements) });
+  + sec("Sent and saved", { body: table([["Message", (a) => `<b>${esc(a.title)}</b><br><span class="sub">${esc(a.body)}</span>`, { bare: 1 }], ["State", (a) => chip(a.state)], ["Shown to", (a) => a.audience], ["Seen by", (a) => { const of = a.audience === "Everyone" ? users.length : active().length; return a.state === "Draft" ? "Not sent" : meter(Math.min(a.seen, of), of, `${a.seen} of ${of}`); }], ["Date", (a) => day(a.at)], [`<span class="sr">Action</span>`, (a) => (a.state === "Live" ? `<button class="link" data-act="ann-end" data-v="${announcements.indexOf(a)}">End</button>` : a.state === "Draft" ? `<button class="link" data-act="ann-pub" data-v="${announcements.indexOf(a)}">Publish</button>` : ""), { bare: 1 }]], announcements) });
 
 V.team = () => {
   const P = [["Read and triage feedback", 1, 1, 0], ["See user accounts and counts", 1, 1, 0], ["Invite and revoke testers", 1, 1, 0], ["See insights and health", 1, 1, 1], ["Suspend or delete accounts", 1, 0, 0], ["Change flags and settings", 1, 0, 0], ["Release and announce", 1, 0, 0], ["Manage admins", 1, 0, 0]];
@@ -216,7 +233,7 @@ V.team = () => {
 V.audit = () => {
   const rows = audit.filter((a) => (!S.auArea || a.area === S.auArea) && (a.what + a.who).toLowerCase().includes(S.auQ.toLowerCase()));
   return head("Audit log", "Every admin action, newest first. Entries cannot be edited. Actions you take in this demo appear here too.")
-    + `<div>${src("audit")}<div class="bar"><input type="search" id="auQ" data-input="auQ" placeholder="Search actions or people" aria-label="Search audit log" value="${esc(S.auQ)}">${select("auArea", S.auArea, [["", "All areas"], ...[...new Set(audit.map((a) => a.area))].sort().map((x) => [x, x])], "Area")}</div>${rows.length ? table([["Action", (a) => `<b>${esc(a.what)}</b>`, { bare: 1 }], ["Area", (a) => a.area], ["Person", (a) => a.who], ["When", (a) => `${day(a.at)}, ${clock(a.at)}`]], rows) : empty("No actions match", "Try another area or search.")}</div>`;
+    + sec("Last 7 days", { s: "audit", body: lanes(audit) }) + `<section class="sec"><div class="bar"><input type="search" id="auQ" data-input="auQ" placeholder="Search actions or people" aria-label="Search audit log" value="${esc(S.auQ)}">${select("auArea", S.auArea, [["", "All areas"], ...[...new Set(audit.map((a) => a.area))].sort().map((x) => [x, x])], "Area")}</div>${rows.length ? table([["Action", (a) => `<b>${esc(a.what)}</b>`, { bare: 1 }], ["Area", (a) => a.area], ["Person", (a) => a.who], ["When", (a) => `${day(a.at)}, ${clock(a.at)}`]], rows) : empty("No actions match", "Try another area or search.")}</section>`;
 };
 
 V.preferences = () => {

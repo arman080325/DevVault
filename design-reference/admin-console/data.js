@@ -39,7 +39,7 @@ for (let i = 0; i < 186; i++) {
   const joinedAgo = i < 2 ? 76 : tester ? 28 - Math.floor((i - 2) / 13) * 9 - Math.floor(rnd() * 4) : 1 + Math.floor(rnd() * 72);
   const engaged = i < 2 || (tester ? rnd() < 0.86 : rnd() < 0.42);
   const lastAgo = i < 2 ? 0 : engaged ? Math.floor(rnd() * rnd() * 5) : Math.min(joinedAgo, 4 + Math.floor(rnd() * 40));
-  const n = engaged ? 12 + Math.floor(rnd() * rnd() * 90) : Math.floor(rnd() * 9);
+  const n = engaged ? 12 + Math.floor(rnd() * rnd() * 90) : !tester && i % 6 === 0 ? 14 + (i % 47) : Math.floor(rnd() * 9);
   const u = {
     id: "u" + i,
     name: i === 0 ? "Alex Lin" : i === 1 ? "Priya Nair" : name,

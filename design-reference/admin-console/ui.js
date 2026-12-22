@@ -71,17 +71,17 @@ function plot(type, labels, series, w, h) {
   const every = Math.ceil(n / Math.max(2, Math.floor(iw / 78)));
   labels.forEach((l, i) => { if ((n - 1 - i) % every === 0) g += `<text x="${x(i)}" y="${h - 5}" text-anchor="${type === "line" && i === n - 1 ? "end" : type === "line" && i === 0 ? "start" : "middle"}">${l}</text>`; });
   g += `<line class="hair" y1="${T}" y2="${T + ih}" stroke="var(--rule-strong)" visibility="hidden"/>`;
-  if (type === "line") series.forEach((s) => {
+  if (type === "line") [...series].reverse().forEach((s) => {
     const p = s.vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("L");
-    if (series.length === 1) g += `<path d="M${L},${y(0)}L${p}L${x(n - 1)},${y(0)}Z" fill="${s.color}" opacity=".1"/>`;
-    g += `<path d="M${p}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${x(n - 1)}" cy="${y(s.vals[n - 1])}" r="4" fill="${s.color}" stroke="var(--canvas)" stroke-width="2"/>`;
+    if (s === series[0]) g += `<path d="M${L},${y(0)}L${p}L${x(n - 1)},${y(0)}Z" class="area" fill="${s.color}" opacity=".1"/>`;
+    g += `<path class="ln" pathLength="1" d="M${p}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${x(n - 1)}" cy="${y(s.vals[n - 1])}" r="4" fill="${s.color}" stroke="var(--canvas)" stroke-width="2"/>`;
   });
   else {
     const bw = Math.min(22, (band * 0.7) / series.length);
     series.forEach((s, k) => s.vals.forEach((v, i) => {
       if (!v) return;
       const bx = x(i) - (bw * series.length + 2 * (series.length - 1)) / 2 + k * (bw + 2), by = y(v), r = Math.min(4, y(0) - by);
-      g += `<path d="M${bx},${y(0)}V${by + r}q0,${-r} ${r},${-r}h${bw - 2 * r}q${r},0 ${r},${r}V${y(0)}Z" fill="${s.color}"/>`;
+      g += `<path class="br" style="--i:${i}" d="M${bx},${y(0)}V${by + r}q0,${-r} ${r},${-r}h${bw - 2 * r}q${r},0 ${r},${r}V${y(0)}Z" fill="${s.color}"/>`;
     }));
   }
   return `<svg viewBox="0 0 ${w} ${h}" data-l="${L}" data-iw="${iw}" data-type="${type}" aria-hidden="true">${g}</svg>`;
@@ -98,4 +98,4 @@ function showTip(html, x, y) {
   t.style.left = Math.max(8, Math.min(innerWidth - t.offsetWidth - 8, x + 14)) + "px"; t.style.top = Math.max(8, y - t.offsetHeight - 10) + "px";
 }
 const hideTip = () => { $("#tip").hidden = true; document.querySelectorAll(".hair").forEach((h) => h.setAttribute("visibility", "hidden")); };
-const hbars = (rows, color = "var(--s1)", unit = "") => { const m = Math.max(...rows.map((r) => r[1])); return `<ul class="hbars">${rows.map(([l, v]) => `<li><span>${l}</span><u style="width:${(v / m) * 100}%;background:${color}"></u><b>${num(v)}${unit}</b></li>`).join("")}</ul>`; };
+const hbars = (rows, color = "var(--s1)", unit = "") => { const m = Math.max(...rows.map((r) => r[1])); return `<ul class="hbars">${rows.map(([l, v], i) => `<li style="--i:${i}"><span>${l}</span><u style="width:${(v / m) * 100}%;background:${color}"></u><b>${num(v)}${unit}</b></li>`).join("")}</ul>`; };
