@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DevVault admin console</title>
+<meta name="claude:search" content="Clickable front-end prototype of the DevVault admin console. An admin triages beta feedback, manages testers and users, watches link metadata and system health, and tracks a release gate drawn as a lock. Parchment, espresso and rust palette in light and dark. Also called an admin dashboard or back office. All data is sample data.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,500&display=swap">
+<link rel="stylesheet" href="styles.css">
+<script>
+  try { const t = localStorage.getItem("dv-admin-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}
+</script>
+</head>
+<body>
+<a class="skip" href="#main" data-act="skip">Skip to content</a>
+<div class="shell">
+  <aside class="side" id="side">
+    <div class="brand">
+      <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M7 2h14l5 5v14l-5 5H7l-5-5V7l5-5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.5 7.5v13h4.5a6.5 6.5 0 0 0 0-13H8.5z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" fill="currentColor" fill-opacity=".1"/><path d="M13 13.5l3.75 7 3.75-7" stroke="#e0785e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="13" cy="14" r="1.8" fill="#e0785e"/></svg>
+      <span class="word"><b>Dev</b><i>Vault</i></span><span class="tag-admin">Admin</span>
+    </div>
+    <nav id="nav" aria-label="Admin sections"></nav>
+    <div class="me"><span class="ava">AL</span><span><b>Alex Lin</b><small>Admin</small></span></div>
+  </aside>
+  <div class="scrim" data-act="nav-close"></div>
+  <div class="body">
+    <header class="top">
+      <button class="icon-btn menu" data-act="nav-open" aria-label="Open menu" id="menu"></button>
+      <button class="search" data-act="palette" id="search-btn"></button>
+      <span class="sample" title="Every person and number here is made up">Sample data</span>
+      <button class="btn ghost notes-btn" data-act="notes" id="notes-btn" aria-pressed="false"></button>
+      <button class="icon-btn" data-act="theme" id="theme-btn" aria-label="Switch theme"></button>
+      <button class="icon-btn" data-act="bell" id="bell" aria-label="Needs attention" aria-expanded="false"></button>
+      <div class="pop" id="bell-pop" hidden></div>
+    </header>
+    <main id="main" tabindex="-1"></main>
+  </div>
+</div>
+<dialog id="drawer" class="drawer" aria-label="Details"></dialog>
+<dialog id="modal" class="modal" aria-label="Dialog"></dialog>
+<dialog id="palette" class="palette" aria-label="Search the console"></dialog>
+<div id="toasts" role="status" aria-live="polite"></div>
+<div id="tip" hidden></div>
+<script src="data.js"></script>
+<script src="ui.js"></script>
+<script src="views.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
