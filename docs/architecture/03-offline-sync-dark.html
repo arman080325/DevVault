@@ -38,50 +38,41 @@ svg{display:block;width:100%;min-width:1000px;height:auto}
 <marker id="arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="#b0a79c" stroke-width="1.2"/></marker>
 </defs>
 <rect x="0" y="80" width="1000" height="576" fill="#191613"/>
-<path d="M 62,152 H 152" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path d="M 320,140 H 448" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path d="M 448,168 H 320" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path d="M 616,152 H 760" fill="none" stroke="#e88c74" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
-<path d="M 504,184 V 320" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path d="M 560,320 V 184" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path d="M 616,172 H 680 Q 688,172 688,180 V 344 Q 688,352 696,352 H 760" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path d="M 264,184 V 424 Q 264,432 272,432 H 808 Q 816,432 816,424 V 384" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path d="M 872,384 V 472 Q 872,480 864,480 H 208 Q 200,480 200,472 V 184" fill="none" stroke="#b0a79c" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
-<path d="M 928,152 H 948" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
-<rect x="73.8" y="133" width="64.3" height="12" rx="2" fill="#191613" class="mask"/>
-<text x="106" y="142" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SAVE QUEUED</text>
-<rect x="351.9" y="121" width="64.3" height="12" rx="2" fill="#191613" class="mask"/>
-<text x="384" y="130" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">LEASE TAKEN</text>
-<rect x="343.9" y="177" width="80.2" height="12" rx="2" fill="#191613" class="mask"/>
-<text x="384" y="186" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">LEASE RELEASED</text>
-<rect x="661.1" y="133" width="53.7" height="12" rx="2" fill="#191613" class="mask"/>
-<text x="688" y="142" fill="#e88c74" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">CONFIRMED</text>
-<rect x="424.1" y="247" width="74.9" height="12" rx="2" fill="#191613" class="mask"/>
-<text x="496" y="256" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="end" letter-spacing="0.06em">TEMPORARY ERR</text>
-<rect x="565.0" y="247" width="69.6" height="12" rx="2" fill="#191613" class="mask"/>
-<text x="568" y="256" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">WAIT IS OVER</text>
-<rect x="693.0" y="223" width="80.2" height="12" rx="2" fill="#191613" class="mask"/>
-<text x="696" y="232" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">REJECTED OR 5×</text>
-<rect x="502.6" y="413" width="74.9" height="12" rx="2" fill="#191613" class="mask"/>
-<text x="540" y="422" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PARENT FAILED</text>
-<rect x="502.6" y="461" width="74.9" height="12" rx="2" fill="#191613" class="mask"/>
-<text x="540" y="470" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">NOT IN UI YET</text>
+<path data-e="start" d="M 62,152 H 152" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="lease" d="M 320,140 H 448" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="release" d="M 448,168 H 320" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="confirm" d="M 616,152 H 760" fill="none" stroke="#e88c74" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+<path data-e="temp" d="M 504,184 V 320" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="wait" d="M 560,320 V 184" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="rejected" d="M 616,172 H 680 Q 688,172 688,180 V 344 Q 688,352 696,352 H 760" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="parent" d="M 264,184 V 424 Q 264,432 272,432 H 808 Q 816,432 816,424 V 384" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="retry" d="M 872,384 V 472 Q 872,480 864,480 H 208 Q 200,480 200,472 V 184" fill="none" stroke="#b0a79c" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<path data-e="end" d="M 928,152 H 948" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<g data-l="start"><rect x="73.8" y="133" width="64.3" height="12" rx="2" fill="#191613" class="mask"/><text x="106" y="142" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SAVE QUEUED</text></g>
+<g data-l="lease"><rect x="351.9" y="121" width="64.3" height="12" rx="2" fill="#191613" class="mask"/><text x="384" y="130" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">LEASE TAKEN</text></g>
+<g data-l="release"><rect x="343.9" y="177" width="80.2" height="12" rx="2" fill="#191613" class="mask"/><text x="384" y="186" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">LEASE RELEASED</text></g>
+<g data-l="confirm"><rect x="661.1" y="133" width="53.7" height="12" rx="2" fill="#191613" class="mask"/><text x="688" y="142" fill="#e88c74" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">CONFIRMED</text></g>
+<g data-l="temp"><rect x="424.1" y="247" width="74.9" height="12" rx="2" fill="#191613" class="mask"/><text x="496" y="256" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="end" letter-spacing="0.06em">TEMPORARY ERR</text></g>
+<g data-l="wait"><rect x="565.0" y="247" width="69.6" height="12" rx="2" fill="#191613" class="mask"/><text x="568" y="256" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">WAIT IS OVER</text></g>
+<g data-l="rejected"><rect x="693.0" y="223" width="80.2" height="12" rx="2" fill="#191613" class="mask"/><text x="696" y="232" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">REJECTED OR 5×</text></g>
+<g data-l="parent"><rect x="502.6" y="413" width="74.9" height="12" rx="2" fill="#191613" class="mask"/><text x="540" y="422" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PARENT FAILED</text></g>
+<g data-l="retry"><rect x="502.6" y="461" width="74.9" height="12" rx="2" fill="#191613" class="mask"/><text x="540" y="470" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">NOT IN UI YET</text></g>
 <circle cx="56" cy="152" r="6" fill="#f1ece2"/>
-<rect x="152" y="120" width="168" height="64" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<g data-n="pending"><rect x="152" y="120" width="168" height="64" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
 <text x="236" y="150" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Pending</text>
-<text x="236" y="164" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">waits for a connection</text>
-<rect x="448" y="120" width="168" height="64" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<text x="236" y="164" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">waits for a connection</text></g>
+<g data-n="processing"><rect x="448" y="120" width="168" height="64" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
 <text x="532" y="150" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Processing</text>
-<text x="532" y="164" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">one tab holds the lease</text>
-<rect x="760" y="120" width="168" height="64" rx="6" fill="#45291f" stroke="#e88c74" stroke-width="1"/>
+<text x="532" y="164" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">one tab holds the lease</text></g>
+<g data-n="saved"><rect x="760" y="120" width="168" height="64" rx="6" fill="#45291f" stroke="#e88c74" stroke-width="1"/>
 <text x="844" y="150" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Saved, removed</text>
-<text x="844" y="164" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">row is in Postgres</text>
-<rect x="448" y="320" width="168" height="64" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<text x="844" y="164" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">row is in Postgres</text></g>
+<g data-n="waiting"><rect x="448" y="320" width="168" height="64" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
 <text x="532" y="350" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Waiting to retry</text>
-<text x="532" y="364" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">1 s doubling, 60 s max</text>
-<rect x="760" y="320" width="168" height="64" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<text x="532" y="364" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">1 s doubling, 60 s max</text></g>
+<g data-n="failed"><rect x="760" y="320" width="168" height="64" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
 <text x="844" y="350" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Failed</text>
-<text x="844" y="364" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">no automatic retry</text>
+<text x="844" y="364" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">no automatic retry</text></g>
 <circle cx="956" cy="152" r="8" fill="none" stroke="#f1ece2" stroke-width="1"/><circle cx="956" cy="152" r="5" fill="#f1ece2"/>
 <text x="152" y="536" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">LEASE RELEASED: the sign-in expired mid-sync, or the lease ran out.</text>
 <text x="152" y="554" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">PARENT FAILED: the item needed another queued item first, such as its new collection.</text>
