@@ -139,30 +139,23 @@ section.sec { margin-top: 36px }
 .up { color: var(--good); font-weight: 600 } .down { color: var(--bad); font-weight: 600 }
 
 /* The release lock: each pin is one v1 requirement. A pin that is met splits exactly at the shear line. */
-.lock { background: #241e1a; color: #f1ece2; border-radius: 10px; overflow: hidden; border: 1px solid light-dark(#241e1a, #3c3730) }
-.lock-h { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; padding: 20px 24px 16px }
-.lock-h h2 { font: 400 25px/1.15 var(--serif); letter-spacing: -.02em }
-.lock-h p { color: #b9ad9f }
-.lock-h > div { flex: 1 1 300px }
-.pins { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)) }
-.pin { display: flex; flex-direction: column; justify-content: flex-start; color: inherit; text-align: center; position: relative }
-.pin:focus-visible { outline-offset: -4px; outline-color: #f0a08b }
-.bore { display: block; height: 152px; position: relative; overflow: hidden; background: linear-gradient(#372e27 0 76px, #97774a 76px 100%) }
-.bore::before { content: ""; position: absolute; left: 50%; width: 30px; margin-left: -15px; top: 0; bottom: 0; background: #17120f }
-.bore::after { content: ""; position: absolute; left: 0; right: 0; top: 75px; height: 2px; background: #f0dcb4 }
-.bore i { position: absolute; left: 50%; width: 24px; margin-left: -12px; transition: transform .5s cubic-bezier(.3, 1.5, .5, 1) }
-.spring { top: -40px; height: 74px; background: repeating-linear-gradient(172deg, #8f867b 0 2px, transparent 2px 7px) }
-.driver { top: 34px; height: 40px; background: linear-gradient(90deg, #8d867d, #d3ccc2 40%, #827a71); border-radius: 2px }
-.key { top: 78px; background: linear-gradient(90deg, #a87c36, #ecc983 40%, #9b7130); border-radius: 2px 2px 12px 12px }
-.blade { width: 100% !important; left: 0 !important; margin: 0 !important; height: 90px; background: linear-gradient(#cfc7bb, #a89f93) }
-.pin.no .spring, .pin.no .driver, .pin.no .key, .pin.no .blade { transform: translateY(-19px) }
-.pin.no .key { background: linear-gradient(90deg, #9c3b26, #ee8a70 40%, #8c3421) }
-.pin-t { display: block; padding: 12px 6px 16px; line-height: 1.3 }
-.pin-t b { display: block; font-size: 13px; font-weight: 500; color: #cfc4b6 }
-.pin-t strong { display: block; font-size: 17px; font-weight: 600; margin: 2px 0 }
-.pin-t em { font-style: normal; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; color: #a9d3b5 }
-.pin.no em { color: #f5a893 }
-button.pin:hover .pin-t { background: #2f2721 }
+.gate { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px }
+.gate-top { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 36px; align-items: center; padding: 24px 28px }
+.gring { position: relative } .gring svg { width: 100% } .gring path { fill: none; stroke: var(--bad); stroke-width: 13; transition: stroke .6s, stroke-width .15s } .gring path.ok { stroke: var(--good) } .gring path:hover { stroke-width: 17 }
+.gring p { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: var(--muted); pointer-events: none } .gring strong { display: block; font-size: 46px; line-height: 1; font-weight: 600; letter-spacing: -.04em; color: var(--ink) }
+.gate-top:has(.req:nth-child(6)) { align-items: start }
+.gate-h { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; margin-bottom: 14px } .gate-h > div { flex: 1 1 260px } .gate-h h2 { font: 400 25px/1.2 var(--serif); letter-spacing: -.02em } .gate-h p { color: var(--muted) }
+.req-key, .reqs .req { display: grid; grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1.15fr) 124px; gap: 12px; align-items: center }
+.req-key span { grid-column: 3; display: grid; grid-template-columns: 60fr 40fr; font-size: 13px; color: var(--muted) } .req-key em { font-style: normal } .req-key em + em { color: var(--good); padding-left: 8px }
+.reqs .req { padding: 9px 0; border-top: 1px solid var(--rule) } .reqs .req-key + .req { border: 0 } .reqs .req > :last-child { justify-self: end }
+.req-ic { color: var(--good) } .req.no .req-ic { color: var(--bad) } .req-t b { display: block; font-weight: 600 } .req-t small { color: var(--muted); font-size: 13px; overflow-wrap: anywhere }
+.gauge { position: relative; height: 34px; border-radius: 6px; background: linear-gradient(90deg, var(--sunken) 60%, var(--good-bg) 60%) } .gauge i { position: absolute }
+.gauge .line { left: 60%; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink) } .gauge .gap { top: 50%; height: 4px; margin-top: -2px; background: var(--good) }
+.gauge b { position: absolute; left: var(--at); top: 50%; transform: translate(-50%, -50%); padding: 2px 9px; border-radius: 12px; background: var(--good); color: var(--surface); font-size: 13px; font-weight: 600; white-space: nowrap }
+.no .gauge b { background: var(--bad) } .no .gauge .gap { background: repeating-linear-gradient(90deg, var(--bad) 0 5px, transparent 5px 9px) }
+.mets { border-top: 1px solid var(--rule); padding: 14px 28px 16px } .mets h3 { font: 500 13px/1.4 var(--sans); color: var(--muted); margin-bottom: 6px } .mets ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 4px 12px }
+.mets .four { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+.mets button { display: flex; gap: 10px; width: 100%; padding: 6px 8px; margin-left: -8px; border-radius: 6px } .mets button:hover { background: var(--sunken) } .mets .req-ic { padding-top: 2px } .mets strong { display: block; font-size: 17px; font-weight: 600; line-height: 1.3 }
 
 /* Lists and labels */
 .rows li, .row { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--rule) }
@@ -340,10 +333,9 @@ dialog::backdrop { background: rgba(24, 18, 14, .45) }
 .play .dot, .play .cell button, .play .coin, .play .lanes i { transform-box: fill-box; transform-origin: center; animation: pop .4s calc(var(--i) * 22ms) cubic-bezier(.3, 1.5, .5, 1) backwards } .play .coin { animation-name: pop, fill; animation-duration: .4s, .9s; animation-delay: calc(var(--i) * 28ms) }
 .play .ring { animation: fill 1s ease-out } .play .tile, .play .cal i, .play .heat td span { animation: pop .35s calc(var(--i, 1) * 40ms) ease-out backwards } .play .node { animation: pop .4s calc(var(--i) * 60ms) cubic-bezier(.3, 1.4, .5, 1) backwards } .play .wave, .play .stages li { animation: wipe .5s calc(var(--i) * .16s) ease-out backwards }
 .play .stop { animation: fade .4s calc(var(--i) * .13s + .2s) backwards }
-.play .blade { animation: slot .16s calc(var(--i) * 95ms) linear backwards } @keyframes slot { from { translate: -100% 0 } }
-.play :is(.spring, .driver, .key) { animation: seat .55s calc(var(--i) * 95ms + 60ms) cubic-bezier(.3, 1.6, .5, 1) backwards } @keyframes seat { from { translate: 0 28px } }
-.lock.open .bore::after { background: #ffe9b0; box-shadow: 0 0 14px 3px #ecc983 } .lock.open .bore::before { background: #2a2118 }
-.pin .bore { transition: filter .2s } .pin:hover .bore { filter: brightness(1.15) }
+.play .gring path { animation: fade .3s calc(var(--i) * 80ms) backwards }
+.play .gauge b { animation: cross .8s calc(var(--i) * 90ms + .25s) cubic-bezier(.3, 1.2, .4, 1) backwards } @keyframes cross { from { left: 8%; opacity: 0 } } .play .gauge .gap { animation: fade .4s calc(var(--i) * 90ms + .9s) backwards }
+.moved { animation: moved 1.6s ease-out } @keyframes moved { from { background: var(--good-bg) } } .moved.no { animation-name: movedno } @keyframes movedno { from { background: var(--bad-bg) } }
 #events .fresh { animation: arrive .6s ease-out } @keyframes arrive { from { opacity: 0; background: var(--accent-soft); translate: 0 -18px } }
 #toasts div { animation: rise .25s ease-out } .modal[open], .palette[open] { animation: rise .2s ease-out } .btn:active { transform: scale(.97) } .btn { transition: transform .1s, border-color .15s, background .15s }
 .rows .link svg, .link svg { transition: transform .15s } .link:hover svg { transform: translateX(3px) }
@@ -363,7 +355,6 @@ dialog::backdrop { background: rgba(24, 18, 14, .45) }
   .nav-open .scrim { display: block; position: fixed; inset: 0; background: rgba(24, 18, 14, .45); z-index: 39 }
   .icon-btn.menu { display: grid } .side nav a { min-height: 44px }
   .top { padding: 10px 16px } main { padding: 22px 16px 56px } .pop { right: 16px }
-  .pins { grid-template-columns: repeat(4, minmax(0, 1fr)) }
 }
 @media (max-width: 720px) {
   .side .pill { height: 44px } .coins { display: block } .coins > b { display: block; padding: 0 0 8px } .fmap { grid-template-columns: 72px repeat(var(--n), minmax(0, 1fr)) } .fmap small { font-size: 12px; overflow-wrap: anywhere } .cell button { width: 24px; height: 24px }
@@ -374,7 +365,8 @@ dialog::backdrop { background: rgba(24, 18, 14, .45) }
   .icon-btn { width: 44px } .sample, .search kbd, .notes-btn span { display: none }
   .notes-btn { padding: 0; width: 44px } .search { flex: 1 }
   .figs { grid-template-columns: repeat(2, minmax(0, 1fr)) } .figs > div { padding: 12px 14px } .figs > div:nth-child(odd) { border: 0; padding-left: 0 } .figs > div:nth-child(n+3) { border-top: 1px solid var(--rule) }
-  .bore { height: 142px } .pins .bore { width: 100% }
+  .gate-top { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 18px 16px } .gring { width: 150px; margin: 0 auto } .mets { padding: 12px 16px } .mets ul, .mets .four { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .reqs .req { grid-template-columns: 20px minmax(0, 1fr) auto; padding: 12px 0 } .req .gauge { grid-column: 1 / -1; grid-row: 2 } .req-key { grid-template-columns: minmax(0, 1fr) } .req-key span { grid-column: 1 }
   .desk { grid-template-columns: minmax(0, 1fr); height: auto } .desk > ul { border: 0 } .desk .det { display: none; padding: 16px }
   .desk.open > ul { display: none } .desk.open .det { display: block } .back { display: inline-flex }
   .stack thead { display: none } .stack tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; padding: 14px 0; border-bottom: 1px solid var(--rule); position: relative }

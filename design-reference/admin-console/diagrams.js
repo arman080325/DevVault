@@ -80,7 +80,7 @@ function calendar() {
   const cell = (w, d) => { const back = (weeks - 1 - w) * 7 + dow - d; return back < 0 || back >= days.length ? null : [back, days[days.length - 1 - back]]; };
   const month = (w) => { const m = (k) => new Date(+NOW - ((weeks - 1 - k) * 7 + dow) * DAY).toLocaleDateString("en-GB", { month: "short" }); return w === 0 || m(w) !== m(w - 1) ? m(w) : ""; };
   const best = days.indexOf(max);
-  return `<div class="cal" role="img" aria-label="Links saved per day over ${weeks} weeks. Busiest day ${day(new Date(+NOW - (days.length - 1 - best) * DAY))} with ${max}"><span></span>${Array.from({ length: weeks }, (_, w) => `<small>${month(w)}</small>`).join("")}${["Mon", "", "Wed", "", "Fri", "", "Sun"].map((n, d) => `<small>${n}</small>${Array.from({ length: weeks }, (_, w) => { const c = cell(w, d); return c ? `<i style="--k:${c[1] ? Math.round(14 + (c[1] / max) * 86) : 0}%;--i:${w}" data-tip="${day(new Date(+NOW - c[0] * DAY))}: ${plural(c[1], "link")}"></i>` : "<span></span>"; }).join("")}`).join("")}</div><p class="hint" style="margin-top:10px">Darker means more links saved. Busiest day: ${day(new Date(+NOW - (days.length - 1 - best) * DAY))}, with ${max}.</p>`;
+  return `<div class="cal" role="img" aria-label="Links saved per day over ${weeks} weeks. Busiest day ${day(new Date(+NOW - (days.length - 1 - best) * DAY))} with ${max}"><span></span>${Array.from({ length: weeks }, (_, w) => `<small>${month(w)}</small>`).join("")}${["Mon", "", "Wed", "", "Fri", "", "Sun"].map((n, d) => `<small>${n}</small>${Array.from({ length: weeks }, (_, w) => { const c = cell(w, d); return c ? `<i style="--k:${c[1] ? Math.round(14 + (c[1] / max) * 86) : 0}%;--i:${w}" data-tip="${day(new Date(+NOW - c[0] * DAY))}: ${plural(c[1], "link")}"></i>` : "<span></span>"; }).join("")}`).join("")}</div><p class="hint" style="margin-top:10px">Stronger color means more links saved. Busiest day: ${day(new Date(+NOW - (days.length - 1 - best) * DAY))}, with ${max}.</p>`;
 }
 
 /* Each open report is a dot, placed by severity and category. */
@@ -102,9 +102,9 @@ const seen = typeof IntersectionObserver === "function" ? new IntersectionObserv
 function play(el) {
   if (calm()) return;
   el.classList.add("play"); setTimeout(() => el.classList.remove("play"), 2600);
-  el.querySelectorAll(".figs dd, .pin strong, .funnel strong, .stages strong, .ring b").forEach(count);
+  el.querySelectorAll(".figs dd, .gring strong, .funnel strong, .stages strong, .ring b").forEach(count);
 }
-function animate() { if (seen) { seen.disconnect(); document.querySelectorAll("main .sec, main .figs, main .lock, main .head, main .moves").forEach((e) => seen.observe(e)); } }
+function animate() { if (seen) { seen.disconnect(); document.querySelectorAll("main .sec, main .figs, main .gate, main .head, main .moves").forEach((e) => seen.observe(e)); } }
 function count(el) {
   const full = el.textContent, m = full.match(/^([\d,]+(?:\.\d+)?)(%?)$/); if (!m) return;
   const to = +m[1].replace(/,/g, ""), dp = (m[1].split(".")[1] || "").length, t0 = performance.now();

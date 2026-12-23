@@ -14,22 +14,33 @@ function gate() {
   const crit = feedback.filter((f) => open(f) && f.severity === "critical").length;
   const high = feedback.filter((f) => open(f) && f.severity === "high").length;
   const act = active().length, eng = active().filter((t) => userOf(t.user).count >= 10).length, m = metaRate();
-  const manual = signoffs.map((s) => ({ id: s.id, name: s.name, short: s.short, ok: s.done, val: s.done ? "Signed" : "Not yet", goal: s.done ? `Signed by ${s.by} on ${day(s.at)}` : "Needs a sign-off", go: "release", manual: s }));
+  const manual = signoffs.map((s) => ({ id: s.id, name: s.name, short: s.short, ok: s.done, val: s.done ? "Signed" : "Not yet", goal: s.done ? `Signed by ${s.by} on ${day(s.at)}` : "Goal: signed off", m: s.done ? 1 : -1, todo: `Run and sign off the ${s.short.toLowerCase()}`, go: "release", manual: s }));
   return [
-    { name: "No critical reports open", short: "Critical reports", ok: crit === 0, val: String(crit), goal: "Goal: 0", go: "feedback" },
-    { name: "Two or fewer high reports open", short: "High reports", ok: high <= 2, val: String(high), goal: "Goal: 2 or fewer", go: "feedback" },
-    { name: "At least 30 active testers", short: "Active testers", ok: act >= 30, val: String(act), goal: "Goal: 30 or more", go: "testers" },
-    { name: "70% of testers saved 10 links", short: "Saved 10 links", ok: pct(eng, act) >= 70, val: pct(eng, act) + "%", goal: "Goal: 70% or more", go: "testers" },
-    { name: "95% of link lookups succeed", short: "Link lookups", ok: m >= 95, val: m.toFixed(1) + "%", goal: "Goal: 95% or more", go: "metadata" },
-    { name: "Fewer than 5 lost saves this week", short: "Lost saves", ok: deadLetters < 5, val: String(deadLetters), goal: "Goal: fewer than 5", go: "health" },
+    { name: "No critical reports open", short: "Critical reports", ok: crit === 0, val: String(crit), goal: "Goal: 0", m: (0.5 - crit) / 4, todo: `Close ${plural(crit, "critical report")}`, go: "feedback" },
+    { name: "Two or fewer high reports open", short: "High reports", ok: high <= 2, val: String(high), goal: "Goal: 2 or fewer", m: (2.5 - high) / 5, todo: `Close ${plural(high - 2, "high report")}`, go: "feedback" },
+    { name: "At least 30 active testers", short: "Active testers", ok: act >= 30, val: String(act), goal: "Goal: 30 or more", m: (act - 29.5) / 15, todo: `Add ${plural(30 - act, "active tester")}`, go: "testers" },
+    { name: "70% of testers saved 10 links", short: "Saved 10 links", ok: pct(eng, act) >= 70, val: pct(eng, act) + "%", goal: "Goal: 70% or more", m: (pct(eng, act) - 69.5) / 30, todo: "Help more testers save 10 links", go: "testers" },
+    { name: "95% of link lookups succeed", short: "Link lookups", ok: m >= 95, val: m.toFixed(1) + "%", goal: "Goal: 95% or more", m: (m - 94.9) / 5, todo: "Fix failing lookups", go: "metadata" },
+    { name: "Fewer than 5 lost saves this week", short: "Lost saves", ok: deadLetters < 5, val: String(deadLetters), goal: "Goal: fewer than 5", m: (4.5 - deadLetters) / 5, todo: "Recover lost saves", go: "health" },
     ...manual
   ];
 }
+/* One row, one rule: a marker right of the goal line is met. "Fewer is better" goals are flipped, so the rule never changes. */
+const gauge = (p) => { const at = 60 + Math.sign(p.m) * (13 + 17 * Math.min(1, Math.abs(p.m))) * (p.m < 0 ? 1.4 : 1); return `<span class="gauge" aria-hidden="true" style="--at:${at.toFixed(1)}%"><i class="gap" style="left:${Math.min(at, 60)}%;width:${Math.abs(at - 60)}%"></i><i class="line"></i><b>${p.val}</b></span>`; };
+/* The ring has one segment per requirement, met ones first. */
+function gateRing(list) {
+  const n = list.length, met = list.filter((p) => p.ok).length, r = 62, step = 360 / n;
+  const pt = (d) => { const a = ((d - 90) * Math.PI) / 180; return `${(75 + r * Math.cos(a)).toFixed(2)},${(75 + r * Math.sin(a)).toFixed(2)}`; };
+  return `<div class="gring" role="img" aria-label="${met} of ${n} requirements met"><svg viewBox="0 0 150 150">${list.map((p, i) => `<path class="${p.ok ? "ok" : ""}" style="--i:${i}" d="M${pt(i * step + 4.5)}A${r},${r} 0 0 1 ${pt((i + 1) * step - 4.5)}" data-tip="${p.short}: ${p.ok ? "met" : "blocking"}"/>`).join("")}</svg><p><strong>${met}</strong>of ${n} met</p></div>`;
+}
 function lock(big) {
-  const g = gate(), met = g.filter((x) => x.ok).length, left = g.length - met;
-  const H = [38, 26, 46, 31, 22, 42, 28, 36];
-  return `${src("gate")}<div class="lock ${left ? "" : "open"}"><div class="lock-h"><div><h2>${left ? `${plural(left, "pin")} still ${left === 1 ? "blocks" : "block"} version 1` : "Every pin is set. Version 1 can ship"}</h2><p>${met} of ${g.length} requirements met. A pin sets when its requirement is met.</p></div>${big ? `<button class="btn main" data-act="ship" ${left ? "disabled" : ""}>${icon("lock", 16)}Release version 1</button>` : `<a class="btn" style="background:none;color:inherit;border-color:#6d6156" href="#release">Open release</a>`}</div>
-  <div class="pins">${g.map((p, i) => `<button class="pin ${p.ok ? "" : "no"}" data-act="go" data-v="${p.go}" data-pin="${i}" style="--i:${i}" aria-label="${p.name}: ${p.val}. ${p.goal}. ${p.ok ? "Met" : "Blocking"}"><span class="bore" aria-hidden="true"><i class="blade" style="top:${78 + H[i]}px"></i><i class="spring"></i><i class="driver"></i><i class="key" style="height:${H[i] + 3}px"></i></span><span class="pin-t"><b>${p.short}</b><strong>${p.val}</strong><em>${icon(p.ok ? "check" : "block", 13)}${p.ok ? "Met" : "Blocking"}</em></span></button>`).join("")}</div></div>`;
+  const g = gate(), yes = g.filter((p) => p.ok), no = g.filter((p) => !p.ok), left = no.length;
+  const act = (p) => (big && p.manual ? `<button class="btn" data-act="sign" data-v="${p.id}">${p.ok ? "Undo sign-off" : "Sign off"}</button>` : `<button class="link" data-act="go" data-v="${p.go}" aria-label="Open ${p.short}">Open${icon("right", 14)}</button>`);
+  const row = (p, i) => `<li class="req ${p.ok ? "" : "no"}" data-req="${p.short}" style="--i:${i}"><span class="req-ic">${icon(p.ok ? "check" : "block", 18)}<span class="sr">${p.ok ? "Met" : "Blocking"}</span></span><span class="req-t"><b>${p.ok ? p.name : p.todo}</b><small>${p.ok ? "" : p.short + ". "}<span class="sr">Now: ${p.val}. </span>${p.goal}${big && p.manual ? `. Guide: docs/${p.manual.doc}` : ""}</small></span>${gauge(p)}${act(p)}</li>`;
+  const rows = big ? [...no, ...yes] : no;
+  return `${src("gate")}<div class="gate"><div class="gate-top">${gateRing([...yes, ...no])}<div class="gate-main"><div class="gate-h"><div><h2>${left ? `${left} ${left === 1 ? "thing blocks" : "things block"} version 1` : "Version 1 is ready to release"}</h2><p>${left ? "Each marker must cross the goal line." : `All ${g.length} requirements are met.`}</p></div>${big ? `<button class="btn main" data-act="ship" ${left ? "disabled" : ""}>${icon("lock", 16)}Release version 1</button>` : `<a class="btn" href="#release">Open release</a>`}</div>
+  ${rows.length ? `<ul class="reqs"><li class="req-key" aria-hidden="true"><span><em>Not there yet</em><em>Goal met</em></span></li>${rows.map(row).join("")}</ul>` : ""}</div></div>
+  ${big || !yes.length ? "" : `<div class="mets"><h3>${left ? "Already met" : "Requirements"}</h3><ul class="${yes.length > 6 ? "four" : ""}">${yes.map((p) => `<li class="req" data-req="${p.short}"><button data-act="go" data-v="${p.go}" aria-label="${p.name}: ${p.val}. Met"><span class="req-ic">${icon("check", 16)}</span><span>${p.short}<strong>${p.val}</strong></span></button></li>`).join("")}</ul></div>`}</div>`;
 }
 
 function attention() {
@@ -209,10 +220,8 @@ V.health = () => {
 };
 
 V.release = () => {
-  const g = gate();
   return head("Release", "What must be true before version 1, and which features are switched on.") + `<div>${lock(true)}</div>`
     + sec("The road to version 1", { body: road() })
-    + sec("Requirements", { body: `<ul class="rows">${g.map((p) => `<li>${chip(p.ok ? "ok" : "new", p.ok ? "Met" : "Blocking")}<span class="grow"><b>${p.name}</b><br><small>${p.goal}${p.manual ? `. Guide: docs/${p.manual.doc}` : `. Now: ${p.val}`}</small></span>${p.manual ? `<button class="btn" data-act="sign" data-v="${p.id}">${p.ok ? "Undo sign-off" : "Sign off"}</button>` : `<button class="link" data-act="go" data-v="${p.go}" aria-label="Open ${p.short}">Open${icon("right", 14)}</button>`}</li>`).join("")}</ul>` })
     + sec("Feature flags", { sub: "Changes reach people on their next page load", s: "flags", body: flags.map((f) => `<div class="set-row"><div><b>${f.name}</b> <code class="sub">${f.id}</code><p>${f.note}</p></div>${select("flag-who-" + f.id, f.who, ["Admins", "Beta testers", "Everyone"].map((x) => [x, x]), "Audience for " + f.name)}<label class="acts"><input type="range" min="0" max="100" step="5" value="${f.pct}" data-change="flag-pct" data-v="${f.id}" aria-label="Rollout for ${f.name}" ${f.on ? "" : "disabled"}>${ring(f.pct, 44)}</label><input type="checkbox" role="switch" class="sw" data-change="flag" data-v="${f.id}" aria-label="${f.name}" ${f.on ? "checked" : ""}></div>`).join("") });
 };
 

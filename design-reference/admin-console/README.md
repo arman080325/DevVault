@@ -9,7 +9,7 @@ A clickable design demo. It uses sample data, never talks to a server and is not
 
 | Section | What it is for |
 |---|---|
-| Overview | The version 1 lock, what needs attention, key numbers |
+| Overview | What blocks version 1, what needs attention, key numbers |
 | Feedback | Triage beta reports as a list or a board |
 | Beta testers | Invite, remind, revoke, restore; funnel and retention |
 | Announcements | Write, preview and publish in-app messages |

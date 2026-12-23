@@ -11,14 +11,14 @@ let page = "overview", drawerUser = null;
 
 function render(fresh, anim = fresh) {
   const main = $("#main"), a = document.activeElement, keep = {}, top = main.scrollTop;
-  const fid = a && a.id, pos = a && /search|text/.test(a.type) ? a.selectionStart : null, fk = a && a.dataset?.act ? [a.dataset.act, a.dataset.v, a.dataset.pin] : null;
+  const fid = a && a.id, pos = a && /search|text/.test(a.type) ? a.selectionStart : null, fk = a && a.dataset?.act ? [a.dataset.act, a.dataset.v] : null;
   document.querySelectorAll("main [data-keep]").forEach((e) => (keep[e.dataset.keep] = [e.scrollTop, e.scrollLeft]));
   draws = [];
   main.innerHTML = V[page]();
   document.querySelectorAll("main [data-keep]").forEach((e) => { const k = keep[e.dataset.keep]; if (k) [e.scrollTop, e.scrollLeft] = k; });
   main.scrollTop = fresh ? 0 : top;
   if (!fresh && fid && main.contains($("#" + CSS.escape(fid)))) { const e = $("#" + CSS.escape(fid)); e.focus({ preventScroll: true }); if (pos != null) e.setSelectionRange(pos, pos); }
-  else if (!fresh && fk) [...main.querySelectorAll(`[data-act="${fk[0]}"]`)].find((e) => e.dataset.v === fk[1] && e.dataset.pin === fk[2])?.focus({ preventScroll: true });
+  else if (!fresh && fk) [...main.querySelectorAll(`[data-act="${fk[0]}"]`)].find((e) => e.dataset.v === fk[1])?.focus({ preventScroll: true });
   $("#nav").innerHTML = NAV.map(([g, items]) => (g ? `<h2>${g}</h2>` : "") + items.map(([id, t, ic, n]) => { const c = n ? n() : 0; return `<a href="#${id}" ${id === page ? 'aria-current="page"' : ""}>${icon(ic)}${t}${c ? `<small aria-label="${c} ${id === "release" ? "blocking" : "new"}">${c}</small>` : ""}</a>`; }).join("")).join("");
   $("#bell").innerHTML = icon("bell") + (attention().length ? '<span class="dot"></span>' : "");
   document.title = PAGES.find((p) => p[0] === page)[1] + ", DevVault admin console";
@@ -103,10 +103,12 @@ const ACT = {
   ungrant: (v) => { const u = userOf(v); ask(`Remove ${u.name}'s admin access?`, "They keep their normal account.", "Remove access", () => { u.role = "Member"; log("Access", `Removed admin access for ${u.name}`); toast("Admin access removed", () => { u.role = "Admin"; log("Access", `Gave ${u.name} the Admin role`); }); }, { danger: true }); }
 };
 ["fbTab", "fbView", "tTab", "uTab", "logLevel"].forEach((k) => (ACT[k] = (v) => { S[k] = v; if (k === "uTab") S.uPage = 0; if (k === "tTab") { S.tSel.clear(); S.tPage = 0; } if (k === "fbTab") S.fbOpen = false; render(false, k === "fbView"); }));
-/* Re-render, then replay the pin that just changed so the lock is seen to move. */
+/* Re-render, then show what changed: the ring segment fills or empties, and the requirement lights up. */
 function setPin(msg, undo) {
-  const was = [...document.querySelectorAll(".pin")].map((p) => p.classList.contains("no")); render();
-  document.querySelectorAll(".pin").forEach((p, i) => { const now = p.classList.contains("no"); if (was[i] !== undefined && now !== was[i]) { p.classList.toggle("no", was[i]); p.getBoundingClientRect(); requestAnimationFrame(() => p.classList.toggle("no", now)); } });
+  const read = () => Object.fromEntries([...document.querySelectorAll(".req")].map((r) => [r.dataset.req, r.classList.contains("no")]));
+  const was = read(), segs = [...document.querySelectorAll(".gring path")].map((p) => p.classList.contains("ok")); render();
+  document.querySelectorAll(".req").forEach((r) => { const k = r.dataset.req; if (k in was && was[k] !== r.classList.contains("no")) r.classList.add("moved"); });
+  document.querySelectorAll(".gring path").forEach((p, i) => { const now = p.classList.contains("ok"); if (segs[i] !== undefined && segs[i] !== now) { p.classList.toggle("ok", segs[i]); p.getBoundingClientRect(); requestAnimationFrame(() => p.classList.toggle("ok", now)); } });
   toast(msg, undo);
 }
 
