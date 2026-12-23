@@ -36,6 +36,13 @@ svg{display:block;width:100%;min-width:1080px;height:auto}
 <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 8 3, 0 6" fill="#e88c74"/></marker>
 <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 8 3, 0 6" fill="#4db8d0"/></marker>
 <marker id="arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="#b0a79c" stroke-width="1.2"/></marker>
+<symbol id="i-message-square" viewBox="0 0 24 24"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" /></symbol>
+<symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551" /></symbol>
+<symbol id="i-reply" viewBox="0 0 24 24"><path d="M20 18v-2a4 4 0 0 0-4-4H4" /> <path d="m9 17-5-5 5-5" /></symbol>
+<symbol id="i-scroll-text" viewBox="0 0 24 24"><path d="M15 12h-5" /> <path d="M15 8h-5" /> <path d="M19 17V5a2 2 0 0 0-2-2H4" /> <path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3" /></symbol>
+<symbol id="i-supabase" viewBox="0 0 24 24"><path d="M11.9 1.036c-.015-.986-1.26-1.41-1.874-.637L.764 12.05C-.33 13.427.65 15.455 2.409 15.455h9.579l.113 7.51c.014.985 1.259 1.408 1.873.636l9.262-11.653c1.093-1.375.113-3.403-1.645-3.403h-9.642z"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /> <circle cx="12" cy="7" r="4" /></symbol>
+<symbol id="i-user-check" viewBox="0 0 24 24"><path d="m16 11 2 2 4-4" /> <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /> <circle cx="9" cy="7" r="4" /></symbol>
 </defs>
 <rect x="0" y="16" width="1080" height="616" fill="#191613"/>
 <path data-e="role" d="M 144,208 V 156" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
@@ -59,38 +66,38 @@ svg{display:block;width:100%;min-width:1080px;height:auto}
 <g data-l="att"><rect x="788.4" y="109" width="11.3" height="12" rx="2" fill="#191613" class="mask"/><text x="794" y="118" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text></g>
 <g data-l="reply"><rect x="648.4" y="329" width="11.3" height="12" rx="2" fill="#191613" class="mask"/><text x="654" y="338" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1</text></g>
 <g data-l="reply"><rect x="788.4" y="409" width="11.3" height="12" rx="2" fill="#191613" class="mask"/><text x="794" y="418" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text></g>
-<g data-n="roles"><rect x="40" y="56" width="208" height="100" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
-<text x="52" y="77" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">user_roles</text>
+<g data-n="roles"><rect x="40" y="56" width="208" height="100" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/><use href="#i-user-check" x="50" y="64" width="16" height="16" fill="none" stroke="#b0a79c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="74" y="77" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">user_roles</text>
 <line x1="40" y1="88" x2="248" y2="88" stroke="#b0a79c" stroke-width="0.8" stroke-opacity="0.45"/>
 <text x="52" y="104" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace"># user_id</text>
 <text x="52" y="118" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">role: admin only</text>
 <text x="52" y="132" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">→ granted_by</text>
 <text x="52" y="146" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">created_at</text></g>
-<g data-n="account"><rect x="40" y="208" width="208" height="100" rx="6" fill="#2c2823" stroke="#a39a8e" stroke-width="1"/>
-<text x="52" y="229" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Account</text>
+<g data-n="account"><rect x="40" y="208" width="208" height="100" rx="6" fill="#2c2823" stroke="#a39a8e" stroke-width="1"/><use href="#i-supabase" x="50" y="216" width="16" height="16" fill="#3ecf8e"/>
+<text x="74" y="229" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Account</text>
 <line x1="40" y1="240" x2="248" y2="240" stroke="#a39a8e" stroke-width="0.8" stroke-opacity="0.45"/>
 <text x="52" y="256" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">auth.users.id</text>
 <text x="52" y="270" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">= profiles.id</text>
 <text x="52" y="284" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace"></text>
 <text x="52" y="298" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">managed by Supabase Auth</text></g>
-<g data-n="audit"><rect x="40" y="392" width="208" height="114" rx="6" fill="#191613" stroke="#a39a8e" stroke-width="1" stroke-dasharray="4,3"/>
-<text x="52" y="413" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">admin_audit_log</text>
+<g data-n="audit"><rect x="40" y="392" width="208" height="114" rx="6" fill="#191613" stroke="#a39a8e" stroke-width="1" stroke-dasharray="4,3"/><use href="#i-scroll-text" x="50" y="400" width="16" height="16" fill="none" stroke="#b0a79c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="74" y="413" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">admin_audit_log</text>
 <line x1="40" y1="424" x2="248" y2="424" stroke="#a39a8e" stroke-width="0.8" stroke-opacity="0.45"/>
 <text x="52" y="440" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
 <text x="52" y="454" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">→ actor_id</text>
 <text x="52" y="468" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">area, action</text>
 <text x="52" y="482" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">target_id</text>
 <text x="52" y="496" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">add only</text></g>
-<g data-n="testers"><rect x="424" y="56" width="216" height="114" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
-<text x="436" y="77" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">beta_testers</text>
+<g data-n="testers"><rect x="424" y="56" width="216" height="114" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/><use href="#i-user" x="434" y="64" width="16" height="16" fill="none" stroke="#b0a79c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="458" y="77" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">beta_testers</text>
 <line x1="424" y1="88" x2="640" y2="88" stroke="#b0a79c" stroke-width="0.8" stroke-opacity="0.45"/>
 <text x="436" y="104" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
 <text x="436" y="118" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">→ user_id, optional</text>
 <text x="436" y="132" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">email</text>
 <text x="436" y="146" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">status: invited, active,</text>
 <text x="436" y="160" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">  revoked</text></g>
-<g data-n="feedback"><rect x="424" y="224" width="216" height="156" rx="6" fill="#45291f" stroke="#e88c74" stroke-width="1"/>
-<text x="436" y="245" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">beta_feedback</text>
+<g data-n="feedback"><rect x="424" y="224" width="216" height="156" rx="6" fill="#45291f" stroke="#e88c74" stroke-width="1"/><use href="#i-message-square" x="434" y="232" width="16" height="16" fill="none" stroke="#e88c74" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="458" y="245" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">beta_feedback</text>
 <line x1="424" y1="256" x2="640" y2="256" stroke="#e88c74" stroke-width="0.8" stroke-opacity="0.45"/>
 <text x="436" y="272" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
 <text x="436" y="286" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">→ user_id</text>
@@ -100,16 +107,16 @@ svg{display:block;width:100%;min-width:1080px;height:auto}
 <text x="436" y="342" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">status</text>
 <text x="436" y="356" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">browser and sync details</text>
 <text x="436" y="370" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">idempotency_key</text></g>
-<g data-n="attachments"><rect x="808" y="64" width="232" height="114" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
-<text x="820" y="85" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">beta_feedback_attachments</text>
+<g data-n="attachments"><rect x="808" y="64" width="232" height="114" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/><use href="#i-paperclip" x="818" y="72" width="16" height="16" fill="none" stroke="#b0a79c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="842" y="85" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">beta_feedback_attachments</text>
 <line x1="808" y1="96" x2="1040" y2="96" stroke="#b0a79c" stroke-width="0.8" stroke-opacity="0.45"/>
 <text x="820" y="112" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
 <text x="820" y="126" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">→ feedback_id, → user_id</text>
 <text x="820" y="140" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">storage_path, private</text>
 <text x="820" y="154" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">mime_type</text>
 <text x="820" y="168" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">size_bytes, 5 MB at most</text></g>
-<g data-n="replies"><rect x="808" y="376" width="232" height="100" rx="6" fill="#191613" stroke="#a39a8e" stroke-width="1" stroke-dasharray="4,3"/>
-<text x="820" y="397" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">beta_feedback_replies</text>
+<g data-n="replies"><rect x="808" y="376" width="232" height="100" rx="6" fill="#191613" stroke="#a39a8e" stroke-width="1" stroke-dasharray="4,3"/><use href="#i-reply" x="818" y="384" width="16" height="16" fill="none" stroke="#b0a79c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="842" y="397" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">beta_feedback_replies</text>
 <line x1="808" y1="408" x2="1040" y2="408" stroke="#a39a8e" stroke-width="0.8" stroke-opacity="0.45"/>
 <text x="820" y="424" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
 <text x="820" y="438" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">→ feedback_id</text>

@@ -1,6 +1,6 @@
 # DevVault architecture diagrams
 
-Open `index.html` in a browser to see all seven diagrams on one page. Pick an operation and watch its data travel, step by step. The page follows your light or dark setting.
+Open `index.html` in a browser to see all seven diagrams on one page. Each diagram plays by itself when you reach it, one operation after another. Choose an operation to jump to it, and click a diagram to pause or continue. The Light and Dark buttons change the colours, and `index.html?mode=light` always opens in light. Links, names and values in the small app screen and the data panel are examples. The field names are the real ones.
 
 The numbered files are still versions of the same diagrams, for printing and slides. Each has a light and a dark file.
 
@@ -138,4 +138,4 @@ Line numbers are for the commits above.
 
 ## Credits
 
-Made with the method and checks of [diagram-design](https://github.com/cathrynlavery/diagram-design) (MIT), using DevVault's own colours and fonts. The numbered files pass its checks. The player in `index.html` is our own, because the plugin's player allows one sequence per page.
+Made with the method and checks of [diagram-design](https://github.com/cathrynlavery/diagram-design) (MIT), using DevVault's own colours and fonts. The numbered files pass its checks. Product logos come from [Simple Icons](https://simpleicons.org) (CC0) and belong to their owners. Other icons come from [Lucide](https://lucide.dev) (ISC). The player in `index.html` is our own, because the plugin's player allows one sequence per page.

@@ -28,7 +28,7 @@ svg{display:block;width:100%;min-width:1280px;height:auto}
 <h1>How DevVault fits together</h1>
 <p class="lede">The browser app does most of the work and talks to Supabase directly. The Vercel server only handles jobs a browser must not do itself.</p>
 <div class="diagram-container" role="region" tabindex="0" aria-label="DevVault system architecture, scrolls sideways on small screens">
-<svg viewBox="0 24 1280 872" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="system-architecture-title system-architecture-desc">
+<svg viewBox="0 24 1280 960" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="system-architecture-title system-architecture-desc">
 <title id="system-architecture-title">DevVault system architecture</title>
 <desc id="system-architecture-desc">The browser app reads and writes the Supabase database directly under row level security, while a small Vercel server handles link metadata, beta feedback and telemetry.</desc>
 <defs>
@@ -36,176 +36,194 @@ svg{display:block;width:100%;min-width:1280px;height:auto}
 <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 8 3, 0 6" fill="#a5432d"/></marker>
 <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 8 3, 0 6" fill="#00657f"/></marker>
 <marker id="arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="#685f55" stroke-width="1.2"/></marker>
+<symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" /></symbol>
+<symbol id="i-boxes" viewBox="0 0 24 24"><path d="M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3z" /> <path d="m7 16.5-4.74-2.85" /> <path d="m7 16.5 5-3" /> <path d="M7 16.5v5.17" /> <path d="M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5z" /> <path d="m17 16.5-5-3" /> <path d="m17 16.5 4.74-2.85" /> <path d="M17 16.5v5.17" /> <path d="M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0z" /> <path d="M12 8 7.26 5.15" /> <path d="m12 8 4.74-2.85" /> <path d="M12 13.5V8" /></symbol>
+<symbol id="i-devvault" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#171512"/><path d="M148 64h216l96 96v192l-96 96H148l-96-96V160z" stroke="#f1ece2" stroke-width="24" stroke-linejoin="round" fill="#211e1a"/><path d="M176 144v224h88a112 112 0 0 0 0-224z" stroke="#f1ece2" stroke-width="20" stroke-linejoin="round" fill="none"/><path d="M256 244l64 124 64-124" stroke="#b6503a" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="256" cy="256" r="32" fill="#b6503a"/></symbol>
+<symbol id="i-folder-lock" viewBox="0 0 24 24"><rect width="8" height="5" x="14" y="17" rx="1" /> <path d="M10 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v2.5" /> <path d="M20 17v-2a2 2 0 1 0-4 0v2" /></symbol>
+<symbol id="i-github" viewBox="0 0 24 24"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></symbol>
+<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /> <path d="M2 12h20" /></symbol>
+<symbol id="i-hard-drive" viewBox="0 0 24 24"><path d="M10 16h.01" /> <path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /> <path d="M21.946 12.013H2.054" /> <path d="M6 16h.01" /></symbol>
+<symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" ry="2" /> <circle cx="9" cy="9" r="2" /> <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /></symbol>
+<symbol id="i-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /> <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11" /></symbol>
+<symbol id="i-instagram" viewBox="0 0 24 24"><path d="M7.0301.084c-1.2768.0602-2.1487.264-2.911.5634-.7888.3075-1.4575.72-2.1228 1.3877-.6652.6677-1.075 1.3368-1.3802 2.127-.2954.7638-.4956 1.6365-.552 2.914-.0564 1.2775-.0689 1.6882-.0626 4.947.0062 3.2586.0206 3.6671.0825 4.9473.061 1.2765.264 2.1482.5635 2.9107.308.7889.72 1.4573 1.388 2.1228.6679.6655 1.3365 1.0743 2.1285 1.38.7632.295 1.6361.4961 2.9134.552 1.2773.056 1.6884.069 4.9462.0627 3.2578-.0062 3.668-.0207 4.9478-.0814 1.28-.0607 2.147-.2652 2.9098-.5633.7889-.3086 1.4578-.72 2.1228-1.3881.665-.6682 1.0745-1.3378 1.3795-2.1284.2957-.7632.4966-1.636.552-2.9124.056-1.2809.0692-1.6898.063-4.948-.0063-3.2583-.021-3.6668-.0817-4.9465-.0607-1.2797-.264-2.1487-.5633-2.9117-.3084-.7889-.72-1.4568-1.3876-2.1228C21.2982 1.33 20.628.9208 19.8378.6165 19.074.321 18.2017.1197 16.9244.0645 15.6471.0093 15.236-.005 11.977.0014 8.718.0076 8.31.0215 7.0301.0839m.1402 21.6932c-1.17-.0509-1.8053-.2453-2.2287-.408-.5606-.216-.96-.4771-1.3819-.895-.422-.4178-.6811-.8186-.9-1.378-.1644-.4234-.3624-1.058-.4171-2.228-.0595-1.2645-.072-1.6442-.079-4.848-.007-3.2037.0053-3.583.0607-4.848.05-1.169.2456-1.805.408-2.2282.216-.5613.4762-.96.895-1.3816.4188-.4217.8184-.6814 1.3783-.9003.423-.1651 1.0575-.3614 2.227-.4171 1.2655-.06 1.6447-.072 4.848-.079 3.2033-.007 3.5835.005 4.8495.0608 1.169.0508 1.8053.2445 2.228.408.5608.216.96.4754 1.3816.895.4217.4194.6816.8176.9005 1.3787.1653.4217.3617 1.056.4169 2.2263.0602 1.2655.0739 1.645.0796 4.848.0058 3.203-.0055 3.5834-.061 4.848-.051 1.17-.245 1.8055-.408 2.2294-.216.5604-.4763.96-.8954 1.3814-.419.4215-.8181.6811-1.3783.9-.4224.1649-1.0577.3617-2.2262.4174-1.2656.0595-1.6448.072-4.8493.079-3.2045.007-3.5825-.006-4.848-.0608M16.953 5.5864A1.44 1.44 0 1 0 18.39 4.144a1.44 1.44 0 0 0-1.437 1.4424M5.8385 12.012c.0067 3.4032 2.7706 6.1557 6.173 6.1493 3.4026-.0065 6.157-2.7701 6.1506-6.1733-.0065-3.4032-2.771-6.1565-6.174-6.1498-3.403.0067-6.156 2.771-6.1496 6.1738M8 12.0077a4 4 0 1 1 4.008 3.9921A3.9996 3.9996 0 0 1 8 12.0077"/></symbol>
+<symbol id="i-key-round" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /> <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></symbol>
+<symbol id="i-layout-dashboard" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1" /> <rect width="7" height="5" x="14" y="3" rx="1" /> <rect width="7" height="9" x="14" y="12" rx="1" /> <rect width="7" height="5" x="3" y="16" rx="1" /></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13" /> <path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11" /> <path d="m9 15 6-6" /></symbol>
+<symbol id="i-message-square" viewBox="0 0 24 24"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" /></symbol>
+<symbol id="i-nextdotjs" viewBox="0 0 24 24"><path d="M18.665 21.978C16.758 23.255 14.465 24 12 24 5.377 24 0 18.623 0 12S5.377 0 12 0s12 5.377 12 12c0 3.583-1.574 6.801-4.067 9.001L9.219 7.2H7.2v9.596h1.615V9.251l9.85 12.727Zm-3.332-8.533 1.6 2.061V7.2h-1.6v6.245Z"/></symbol>
+<symbol id="i-postgresql" viewBox="0 0 24 24"><path d="M23.5594 14.7228a.5269.5269 0 0 0-.0563-.1191c-.139-.2632-.4768-.3418-1.0074-.2321-1.6533.3411-2.2935.1312-2.5256-.0191 1.342-2.0482 2.445-4.522 3.0411-6.8297.2714-1.0507.7982-3.5237.1222-4.7316a1.5641 1.5641 0 0 0-.1509-.235C21.6931.9086 19.8007.0248 17.5099.0005c-1.4947-.0158-2.7705.3461-3.1161.4794a9.449 9.449 0 0 0-.5159-.0816 8.044 8.044 0 0 0-1.3114-.1278c-1.1822-.0184-2.2038.2642-3.0498.8406-.8573-.3211-4.7888-1.645-7.2219.0788C.9359 2.1526.3086 3.8733.4302 6.3043c.0409.818.5069 3.334 1.2423 5.7436.4598 1.5065.9387 2.7019 1.4334 3.582.553.9942 1.1259 1.5933 1.7143 1.7895.4474.1491 1.1327.1441 1.8581-.7279.8012-.9635 1.5903-1.8258 1.9446-2.2069.4351.2355.9064.3625 1.39.3772a.0569.0569 0 0 0 .0004.0041 11.0312 11.0312 0 0 0-.2472.3054c-.3389.4302-.4094.5197-1.5002.7443-.3102.064-1.1344.2339-1.1464.8115-.0025.1224.0329.2309.0919.3268.2269.4231.9216.6097 1.015.6331 1.3345.3335 2.5044.092 3.3714-.6787-.017 2.231.0775 4.4174.3454 5.0874.2212.5529.7618 1.9045 2.4692 1.9043.2505 0 .5263-.0291.8296-.0941 1.7819-.3821 2.5557-1.1696 2.855-2.9059.1503-.8707.4016-2.8753.5388-4.1012.0169-.0703.0357-.1207.057-.1362.0007-.0005.0697-.0471.4272.0307a.3673.3673 0 0 0 .0443.0068l.2539.0223.0149.001c.8468.0384 1.9114-.1426 2.5312-.4308.6438-.2988 1.8057-1.0323 1.5951-1.6698zM2.371 11.8765c-.7435-2.4358-1.1779-4.8851-1.2123-5.5719-.1086-2.1714.4171-3.6829 1.5623-4.4927 1.8367-1.2986 4.8398-.5408 6.108-.13-.0032.0032-.0066.0061-.0098.0094-2.0238 2.044-1.9758 5.536-1.9708 5.7495-.0002.0823.0066.1989.0162.3593.0348.5873.0996 1.6804-.0735 2.9184-.1609 1.1504.1937 2.2764.9728 3.0892.0806.0841.1648.1631.2518.2374-.3468.3714-1.1004 1.1926-1.9025 2.1576-.5677.6825-.9597.5517-1.0886.5087-.3919-.1307-.813-.5871-1.2381-1.3223-.4796-.839-.9635-2.0317-1.4155-3.5126zm6.0072 5.0871c-.1711-.0428-.3271-.1132-.4322-.1772.0889-.0394.2374-.0902.4833-.1409 1.2833-.2641 1.4815-.4506 1.9143-1.0002.0992-.126.2116-.2687.3673-.4426a.3549.3549 0 0 0 .0737-.1298c.1708-.1513.2724-.1099.4369-.0417.156.0646.3078.26.3695.4752.0291.1016.0619.2945-.0452.4444-.9043 1.2658-2.2216 1.2494-3.1676 1.0128zm2.094-3.988-.0525.141c-.133.3566-.2567.6881-.3334 1.003-.6674-.0021-1.3168-.2872-1.8105-.8024-.6279-.6551-.9131-1.5664-.7825-2.5004.1828-1.3079.1153-2.4468.079-3.0586-.005-.0857-.0095-.1607-.0122-.2199.2957-.2621 1.6659-.9962 2.6429-.7724.4459.1022.7176.4057.8305.928.5846 2.7038.0774 3.8307-.3302 4.7363-.084.1866-.1633.3629-.2311.5454zm7.3637 4.5725c-.0169.1768-.0358.376-.0618.5959l-.146.4383a.3547.3547 0 0 0-.0182.1077c-.0059.4747-.054.6489-.115.8693-.0634.2292-.1353.4891-.1794 1.0575-.11 1.4143-.8782 2.2267-2.4172 2.5565-1.5155.3251-1.7843-.4968-2.0212-1.2217a6.5824 6.5824 0 0 0-.0769-.2266c-.2154-.5858-.1911-1.4119-.1574-2.5551.0165-.5612-.0249-1.9013-.3302-2.6462.0044-.2932.0106-.5909.019-.8918a.3529.3529 0 0 0-.0153-.1126 1.4927 1.4927 0 0 0-.0439-.208c-.1226-.4283-.4213-.7866-.7797-.9351-.1424-.059-.4038-.1672-.7178-.0869.067-.276.1831-.5875.309-.9249l.0529-.142c.0595-.16.134-.3257.213-.5012.4265-.9476 1.0106-2.2453.3766-5.1772-.2374-1.0981-1.0304-1.6343-2.2324-1.5098-.7207.0746-1.3799.3654-1.7088.5321a5.6716 5.6716 0 0 0-.1958.1041c.0918-1.1064.4386-3.1741 1.7357-4.4823a4.0306 4.0306 0 0 1 .3033-.276.3532.3532 0 0 0 .1447-.0644c.7524-.5706 1.6945-.8506 2.802-.8325.4091.0067.8017.0339 1.1742.081 1.939.3544 3.2439 1.4468 4.0359 2.3827.8143.9623 1.2552 1.9315 1.4312 2.4543-1.3232-.1346-2.2234.1268-2.6797.779-.9926 1.4189.543 4.1729 1.2811 5.4964.1353.2426.2522.4522.2889.5413.2403.5825.5515.9713.7787 1.2552.0696.087.1372.1714.1885.245-.4008.1155-1.1208.3825-1.0552 1.717-.0123.1563-.0423.4469-.0834.8148-.0461.2077-.0702.4603-.0994.7662zm.8905-1.6211c-.0405-.8316.2691-.9185.5967-1.0105a2.8566 2.8566 0 0 0 .135-.0406 1.202 1.202 0 0 0 .1342.103c.5703.3765 1.5823.4213 3.0068.1344-.2016.1769-.5189.3994-.9533.6011-.4098.1903-1.0957.333-1.7473.3636-.7197.0336-1.0859-.0807-1.1721-.151zm.5695-9.2712c-.0059.3508-.0542.6692-.1054 1.0017-.055.3576-.112.7274-.1264 1.1762-.0142.4368.0404.8909.0932 1.3301.1066.887.216 1.8003-.2075 2.7014a3.5272 3.5272 0 0 1-.1876-.3856c-.0527-.1276-.1669-.3326-.3251-.6162-.6156-1.1041-2.0574-3.6896-1.3193-4.7446.3795-.5427 1.3408-.5661 2.1781-.463zm.2284 7.0137a12.3762 12.3762 0 0 0-.0853-.1074l-.0355-.0444c.7262-1.1995.5842-2.3862.4578-3.4385-.0519-.4318-.1009-.8396-.0885-1.2226.0129-.4061.0666-.7543.1185-1.0911.0639-.415.1288-.8443.1109-1.3505.0134-.0531.0188-.1158.0118-.1902-.0457-.4855-.5999-1.938-1.7294-3.253-.6076-.7073-1.4896-1.4972-2.6889-2.0395.5251-.1066 1.2328-.2035 2.0244-.1859 2.0515.0456 3.6746.8135 4.8242 2.2824a.908.908 0 0 1 .0667.1002c.7231 1.3556-.2762 6.2751-2.9867 10.5405zm-8.8166-6.1162c-.025.1794-.3089.4225-.6211.4225a.5821.5821 0 0 1-.0809-.0056c-.1873-.026-.3765-.144-.5059-.3156-.0458-.0605-.1203-.178-.1055-.2844.0055-.0401.0261-.0985.0925-.1488.1182-.0894.3518-.1226.6096-.0867.3163.0441.6426.1938.6113.4186zm7.9305-.4114c.0111.0792-.049.201-.1531.3102-.0683.0717-.212.1961-.4079.2232a.5456.5456 0 0 1-.075.0052c-.2935 0-.5414-.2344-.5607-.3717-.024-.1765.2641-.3106.5611-.352.297-.0414.6111.0088.6356.1851z"/></symbol>
+<symbol id="i-pwa" viewBox="0 0 24 24"><path d="M20.5967 7.482L24 16.518h-2.5098l-.5816-1.6184h-3.2452l.6933-1.7532h2.0019l-.95-2.6597 1.1881-3.0047zm-8.111 0l1.7722 5.8393L16.75 7.482h2.4154l-3.6433 9.036h-2.3833l-1.6395-5.2366-1.7196 5.2366h-2.377l-1.233-2.1161 1.2144-3.7415 1.342 2.6609 1.9029-5.8393h1.8566zm-8.7453 0c1.0635 0 1.8713.3055 2.4234.9166a2.647 2.647 0 01.2806.3684l-1.0753 3.3128-.3847 1.1854c-.352.1006-.7533.1509-1.204.1509H2.2928v3.102H0V7.482zm-.5816 1.7532h-.866v2.4276h.8597c.5577 0 .9406-.1194 1.1485-.3582.1896-.215.2845-.5058.2845-.8724 0-.364-.1079-.6544-.3235-.8714-.2157-.217-.5834-.3256-1.1032-.3256z"/></symbol>
+<symbol id="i-refresh-cw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /> <path d="M8 16H3v5" /></symbol>
+<symbol id="i-scan-search" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2" /> <path d="M17 3h2a2 2 0 0 1 2 2v2" /> <path d="M21 17v2a2 2 0 0 1-2 2h-2" /> <path d="M7 21H5a2 2 0 0 1-2-2v-2" /> <circle cx="12" cy="12" r="3" /> <path d="m16 16-1.9-1.9" /></symbol>
+<symbol id="i-sentry" viewBox="0 0 24 24"><path d="M13.91 2.505c-.873-1.448-2.972-1.448-3.844 0L6.904 7.92a15.478 15.478 0 0 1 8.53 12.811h-2.221A13.301 13.301 0 0 0 5.784 9.814l-2.926 5.06a7.65 7.65 0 0 1 4.435 5.848H2.194a.365.365 0 0 1-.298-.534l1.413-2.402a5.16 5.16 0 0 0-1.614-.913L.296 19.275a2.182 2.182 0 0 0 .812 2.999 2.24 2.24 0 0 0 1.086.288h6.983a9.322 9.322 0 0 0-3.845-8.318l1.11-1.922a11.47 11.47 0 0 1 4.95 10.24h5.915a17.242 17.242 0 0 0-7.885-15.28l2.244-3.845a.37.37 0 0 1 .504-.13c.255.14 9.75 16.708 9.928 16.9a.365.365 0 0 1-.327.543h-2.287c.029.612.029 1.223 0 1.831h2.297a2.206 2.206 0 0 0 1.922-3.31z"/></symbol>
+<symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /> <path d="m9 12 2 2 4-4" /></symbol>
+<symbol id="i-supabase" viewBox="0 0 24 24"><path d="M11.9 1.036c-.015-.986-1.26-1.41-1.874-.637L.764 12.05C-.33 13.427.65 15.455 2.409 15.455h9.579l.113 7.51c.014.985 1.259 1.408 1.873.636l9.262-11.653c1.093-1.375.113-3.403-1.645-3.403h-9.642z"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /> <circle cx="12" cy="7" r="4" /></symbol>
+<symbol id="i-vercel" viewBox="0 0 24 24"><path d="m12 1.608 12 20.784H0Z"/></symbol>
+<symbol id="i-youtube" viewBox="0 0 24 24"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></symbol>
 </defs>
-<rect x="0" y="24" width="1280" height="872" fill="#f5f1e9"/>
-<rect x="200" y="56" width="1040" height="240" rx="8" fill="#f2eee6" stroke="#e2dace" stroke-width="1"/>
-<text x="216" y="76" fill="#6f665b" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.12em">BROWSER · INSTALLABLE APP</text>
-<rect x="200" y="384" width="592" height="456" rx="8" fill="#f2eee6" stroke="#e2dace" stroke-width="1"/>
-<text x="216" y="404" fill="#6f665b" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.12em">VERCEL · NEXT.JS SERVER</text>
-<rect x="816" y="384" width="424" height="456" rx="8" fill="#f2eee6" stroke="#e2dace" stroke-width="1"/>
-<text x="1156" y="404" fill="#6f665b" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.12em">SUPABASE</text>
-<path data-e="open" d="M 152,124 H 552 Q 560,124 560,132 V 216" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path data-e="registers" d="M 456,244 H 384" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path data-e="rw" d="M 664,244 H 744" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path data-e="cache" d="M 800,216 V 152" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path data-e="offq" d="M 960,216 V 152" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path data-e="lease" d="M 1088,216 V 152" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path data-e="pages" d="M 368,272 V 424" fill="none" stroke="#00657f" stroke-width="1.2" marker-end="url(#arrow-link)"/>
-<path data-e="link" d="M 512,272 V 424" fill="none" stroke="#00657f" stroke-width="1.2" marker-end="url(#arrow-link)"/>
-<path data-e="fb" d="M 648,272 V 424" fill="none" stroke="#00657f" stroke-width="1.2" marker-end="url(#arrow-link)"/>
-<path data-e="avatar" d="M 864,272 V 424" fill="none" stroke="#00657f" stroke-width="1.2" marker-end="url(#arrow-link)"/>
-<path data-e="sql" d="M 956,272 V 544" fill="none" stroke="#a5432d" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
-<path data-e="signin" d="M 988,272 V 424" fill="none" stroke="#00657f" stroke-width="1.2" marker-end="url(#arrow-link)"/>
-<path data-e="replay" d="M 1120,272 V 544" fill="none" stroke="#00657f" stroke-width="1.2" marker-end="url(#arrow-link)"/>
-<path data-e="newprofile" d="M 1032,480 V 544" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path data-e="valid" d="M 512,480 V 544" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path data-e="engfetch" d="M 432,572 H 384" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path data-e="https" d="M 224,572 H 152" fill="none" stroke="#00657f" stroke-width="1.2" marker-end="url(#arrow-link)"/>
-<path data-e="events" d="M 512,600 V 684 Q 512,692 504,692 H 384" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path data-e="sentry" d="M 224,692 H 152" fill="none" stroke="#00657f" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-link)"/>
-<path data-e="deploy" d="M 152,452 H 224" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path data-e="fbdb" d="M 752,480 V 564 Q 752,572 760,572 H 840" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path data-e="fbfiles" d="M 720,480 V 684 Q 720,692 728,692 H 840" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
-<path data-e="admin" d="M 696,780 H 1132 Q 1140,780 1140,772 V 624" fill="none" stroke="#685f55" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
-<g data-l="open"><rect x="306.6" y="107" width="74.9" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="344" y="116" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">OPENS THE APP</text></g>
-<g data-l="registers"><rect x="393.1" y="225" width="53.7" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="420" y="234" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">REGISTERS</text></g>
-<g data-l="rw"><rect x="669.2" y="225" width="69.6" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="704" y="234" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">READ / WRITE</text></g>
-<g data-l="cache"><rect x="762.5" y="179" width="32.5" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="792" y="188" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="end" letter-spacing="0.06em">CACHE</text></g>
-<g data-l="offq"><rect x="885.4" y="179" width="69.6" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="952" y="188" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="end" letter-spacing="0.06em">OFFLINE SAVE</text></g>
-<g data-l="lease"><rect x="1093.0" y="179" width="64.3" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="1096" y="188" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">LEASE ITEMS</text></g>
-<g data-l="pages"><rect x="373.0" y="331" width="74.9" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="376" y="340" fill="#00657f" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">NETWORK FIRST</text></g>
-<g data-l="link"><rect x="517.0" y="331" width="64.3" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="520" y="340" fill="#00657f" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">PASTED LINK</text></g>
-<g data-l="fb"><rect x="653.0" y="331" width="74.9" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="656" y="340" fill="#00657f" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">BETA FEEDBACK</text></g>
-<g data-l="avatar"><rect x="815.9" y="331" width="43.1" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="856" y="340" fill="#00657f" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="end" letter-spacing="0.06em">AVATARS</text></g>
-<g data-l="sql"><rect x="897.3" y="331" width="53.7" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="948" y="340" fill="#a5432d" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="end" letter-spacing="0.06em">SQL + RPC</text></g>
-<g data-l="signin"><rect x="993.0" y="331" width="43.1" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="996" y="340" fill="#00657f" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">SIGN IN</text></g>
-<g data-l="replay"><rect x="1125.0" y="331" width="37.8" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="1128" y="340" fill="#00657f" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">REPLAY</text></g>
-<g data-l="newprofile"><rect x="1037.0" y="507" width="64.3" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="1040" y="516" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">NEW PROFILE</text></g>
-<g data-l="valid"><rect x="517.0" y="507" width="59.0" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="520" y="516" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">VALID LINK</text></g>
-<g data-l="https"><rect x="163.8" y="553" width="32.5" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="180" y="562" fill="#00657f" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">HTTPS</text></g>
-<g data-l="events"><rect x="429.1" y="673" width="37.8" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="448" y="682" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">EVENTS</text></g>
-<g data-l="sentry"><rect x="161.1" y="673" width="37.8" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="180" y="682" fill="#00657f" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">IF SET</text></g>
-<g data-l="deploy"><rect x="161.1" y="433" width="37.8" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="180" y="442" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">DEPLOY</text></g>
-<g data-l="admin"><rect x="885.2" y="763" width="69.6" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="920" y="772" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SERVICE ROLE</text></g>
-<g data-n="you"><rect x="40" y="96" width="112" height="56" rx="6" fill="#eee8de" stroke="#6f665b" stroke-width="1"/>
-<rect x="48" y="102" width="28" height="12" rx="2" fill="none" stroke="#6f665b" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="62.0" y="111" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">USER</text>
-<text x="96" y="128" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">You</text>
-<text x="96" y="142" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">phone or desktop</text></g>
-<g data-n="cache"><rect x="720" y="96" width="168" height="56" rx="6" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
-<rect x="728" y="102" width="32" height="12" rx="2" fill="none" stroke="#685f55" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="744.0" y="111" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CACHE</text>
-<text x="804" y="128" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Local cache</text>
-<text x="804" y="142" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">localStorage, per user</text></g>
-<g data-n="queue"><rect x="912" y="96" width="240" height="56" rx="6" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
-<rect x="920" y="102" width="32" height="12" rx="2" fill="none" stroke="#685f55" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="936.0" y="111" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">QUEUE</text>
-<text x="1032" y="128" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Offline queue</text>
-<text x="1032" y="142" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">IndexedDB: devvault_pwa_db</text></g>
-<g data-n="sw"><rect x="224" y="216" width="160" height="56" rx="6" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
-<rect x="232" y="222" width="24" height="12" rx="2" fill="none" stroke="#685f55" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="244.0" y="231" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">PWA</text>
-<text x="304" y="248" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Service worker</text>
-<text x="304" y="262" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">public/sw.js</text></g>
-<g data-n="shell"><rect x="456" y="216" width="208" height="56" rx="6" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
-<rect x="464" y="222" width="18" height="12" rx="2" fill="none" stroke="#685f55" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="473.0" y="231" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">UI</text>
-<text x="560" y="248" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">App shell and six views</text>
-<text x="560" y="262" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">src/app/page.tsx</text></g>
-<g data-n="services"><rect x="744" y="216" width="256" height="56" rx="6" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
-<rect x="752" y="222" width="28" height="12" rx="2" fill="none" stroke="#685f55" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="766.0" y="231" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DATA</text>
-<text x="872" y="248" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Services</text>
-<text x="872" y="262" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">src/services, Supabase client</text></g>
-<g data-n="sync"><rect x="1064" y="216" width="152" height="56" rx="6" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
-<rect x="1072" y="222" width="28" height="12" rx="2" fill="none" stroke="#685f55" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="1086.0" y="231" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SYNC</text>
-<text x="1140" y="248" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Sync engine</text>
-<text x="1140" y="262" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">offline-sync-service</text></g>
-<g data-n="github"><rect x="40" y="424" width="112" height="56" rx="6" fill="#eee8de" stroke="#6f665b" stroke-width="1"/>
-<rect x="48" y="430" width="18" height="12" rx="2" fill="none" stroke="#6f665b" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="57.0" y="439" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CI</text>
-<text x="96" y="456" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">GitHub</text>
-<text x="96" y="470" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">main branch + CI</text></g>
-<g data-n="pages"><rect x="224" y="424" width="160" height="56" rx="6" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
-<rect x="232" y="430" width="24" height="12" rx="2" fill="none" stroke="#685f55" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="244.0" y="439" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">WEB</text>
-<text x="304" y="456" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Pages and assets</text>
-<text x="304" y="470" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">security headers, CSP</text></g>
-<g data-n="mapi"><rect x="432" y="424" width="168" height="56" rx="6" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
-<rect x="440" y="430" width="24" height="12" rx="2" fill="none" stroke="#685f55" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="452.0" y="439" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
-<text x="516" y="456" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Metadata API</text>
-<text x="516" y="470" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">session, 30 calls a min</text></g>
-<g data-n="fbapi"><rect x="624" y="424" width="152" height="56" rx="6" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
-<rect x="632" y="430" width="24" height="12" rx="2" fill="none" stroke="#685f55" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="644.0" y="439" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
-<text x="700" y="456" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Feedback API</text>
-<text x="700" y="470" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">service role, server</text></g>
-<g data-n="sources"><rect x="40" y="544" width="112" height="56" rx="6" fill="#eee8de" stroke="#6f665b" stroke-width="1"/>
-<rect x="48" y="550" width="24" height="12" rx="2" fill="none" stroke="#6f665b" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="60.0" y="559" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
-<text x="96" y="576" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Link sources</text>
-<text x="96" y="590" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">any public site</text></g>
-<g data-n="fetch"><rect x="224" y="544" width="160" height="56" rx="6" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
-<rect x="232" y="550" width="28" height="12" rx="2" fill="none" stroke="#685f55" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="246.0" y="559" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SSRF</text>
-<text x="304" y="576" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Safe fetch</text>
-<text x="304" y="590" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">blocks private IPs</text></g>
-<g data-n="engine"><rect x="432" y="544" width="168" height="56" rx="6" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
-<rect x="440" y="550" width="24" height="12" rx="2" fill="none" stroke="#685f55" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="452.0" y="559" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">LIB</text>
-<text x="516" y="576" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Metadata engine</text>
-<text x="516" y="590" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">cache + 4 providers</text></g>
-<g data-n="sentry"><rect x="40" y="664" width="112" height="56" rx="6" fill="#eee8de" stroke="#6f665b" stroke-width="1"/>
-<rect x="48" y="670" width="24" height="12" rx="2" fill="none" stroke="#6f665b" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="60.0" y="679" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
-<text x="96" y="696" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Sentry</text>
-<text x="96" y="710" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">needs a DSN</text></g>
-<g data-n="telemetry"><rect x="224" y="664" width="160" height="56" rx="6" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
-<rect x="232" y="670" width="24" height="12" rx="2" fill="none" stroke="#685f55" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="244.0" y="679" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">LOG</text>
-<text x="304" y="696" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Telemetry</text>
-<text x="304" y="710" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">removes private data</text></g>
-<g data-n="admin"><rect x="456" y="752" width="240" height="56" rx="6" fill="#f5f1e9" stroke="#6f665b" stroke-width="1" stroke-dasharray="4,3"/>
-<rect x="464" y="758" width="28" height="12" rx="2" fill="none" stroke="#6f665b" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="478.0" y="767" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">PLAN</text>
-<text x="576" y="784" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Admin console</text>
-<text x="576" y="798" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">/admin: on a branch, not merged</text></g>
-<g data-n="avatars"><rect x="840" y="424" width="96" height="56" rx="6" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
-<rect x="848" y="430" width="32" height="12" rx="2" fill="none" stroke="#685f55" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="864.0" y="439" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">FILES</text>
-<text x="888" y="456" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Avatars</text>
-<text x="888" y="470" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">public files</text></g>
-<g data-n="auth"><rect x="976" y="424" width="120" height="56" rx="6" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
-<rect x="984" y="430" width="28" height="12" rx="2" fill="none" stroke="#685f55" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="998.0" y="439" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">AUTH</text>
-<text x="1036" y="456" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Auth</text>
-<text x="1036" y="470" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">email + password</text></g>
-<g data-n="postgres"><rect x="840" y="544" width="376" height="80" rx="6" fill="#f1dfd9" stroke="#a5432d" stroke-width="1"/>
-<rect x="848" y="550" width="48" height="12" rx="2" fill="none" stroke="#a5432d" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="872.0" y="559" fill="#a5432d" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DATABASE</text>
-<text x="1028" y="581" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Postgres</text>
-<text x="1028" y="595" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">12 tables, every one with row level security</text>
-<text x="1028" y="608" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">search_user_resources · create_resource_atomic</text></g>
-<g data-n="files"><rect x="840" y="664" width="208" height="56" rx="6" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
-<rect x="848" y="670" width="32" height="12" rx="2" fill="none" stroke="#685f55" stroke-width="0.8" stroke-opacity="0.5"/>
-<text x="864.0" y="679" fill="#6f665b" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">FILES</text>
-<text x="944" y="696" fill="#29241f" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Feedback files</text>
-<text x="944" y="710" fill="#685f55" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">private bucket</text></g>
-<line x1="40" y1="856" x2="1240" y2="856" stroke="#d8cfc1" stroke-width="0.8"/>
-<line x1="40" y1="878" x2="64" y2="878" stroke="#a5432d" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
-<text x="72" y="882" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">Main data path</text>
-<line x1="175.60000000000002" y1="878" x2="199.60000000000002" y2="878" stroke="#00657f" stroke-width="1.2" marker-end="url(#arrow-link)"/>
-<text x="207.60000000000002" y="882" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">Network call</text>
-<line x1="300.40000000000003" y1="878" x2="324.40000000000003" y2="878" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
-<text x="332.40000000000003" y="882" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">Inside the system</text>
-<line x1="452.20000000000005" y1="878" x2="476.20000000000005" y2="878" stroke="#00657f" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-link)"/>
-<text x="484.20000000000005" y="882" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">Optional</text>
-<rect x="555.4000000000001" y="872" width="20" height="12" rx="3" fill="#f5f1e9" stroke="#6f665b" stroke-width="1" stroke-dasharray="4,3"/>
-<text x="587.4000000000001" y="882" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">Built, not merged</text>
-<rect x="707.2" y="872" width="20" height="12" rx="3" fill="#eee8de" stroke="#6f665b" stroke-width="1"/>
-<text x="739.2" y="882" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">Outside DevVault</text>
+<rect x="0" y="24" width="1280" height="960" fill="#f5f1e9"/>
+<rect x="200" y="40" width="1056" height="328" rx="12" fill="#f2eee6" stroke="#e2dace" stroke-width="1"/><path d="M 200,80 H 1256" stroke="#e2dace" stroke-width="1"/><circle cx="220" cy="60" r="5" fill="#ec6a5e"/><circle cx="238" cy="60" r="5" fill="#f4bf4f"/><circle cx="256" cy="60" r="5" fill="#61c554"/><rect x="432" y="48" width="240" height="24" rx="12" fill="#fffcf6" stroke="#e2dace" stroke-width="1"/><use href="#i-devvault" x="442" y="53" width="14" height="14"/>
+<text x="464" y="64" fill="#29241f" font-size="11" font-family="'Instrument Sans', sans-serif">DevVault</text>
+<text x="1240" y="64" fill="#685f55" font-size="11" font-family="'Instrument Sans', sans-serif" text-anchor="end">Your browser</text>
+<rect x="200" y="448" width="592" height="464" rx="12" fill="#f2eee6" stroke="#e2dace" stroke-width="1"/><use href="#i-vercel" x="216" y="461" width="16" height="16" fill="#29241f"/>
+<text x="240" y="474" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Vercel server</text>
+<use href="#i-nextdotjs" x="760" y="461" width="16" height="16" fill="#29241f"/>
+<text x="752" y="474" fill="#685f55" font-size="11" font-family="'Instrument Sans', sans-serif" text-anchor="end">runs Next.js</text>
+<rect x="816" y="448" width="440" height="464" rx="12" fill="#f2eee6" stroke="#e2dace" stroke-width="1"/><use href="#i-supabase" x="1052" y="461" width="16" height="16" fill="#3ecf8e"/>
+<text x="1076" y="474" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Supabase</text>
+<path data-e="open" d="M 168,128 H 432" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="registers" d="M 432,312 H 376" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="rw" d="M 672,312 H 752" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="cache" d="M 800,280 V 160" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="offq" d="M 968,280 V 160" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="lease" d="M 1096,280 V 160" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="pages" d="M 352,344 V 504" fill="none" stroke="#00657f" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path data-e="link" d="M 512,344 V 504" fill="none" stroke="#00657f" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path data-e="fb" d="M 648,344 V 504" fill="none" stroke="#00657f" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path data-e="avatar" d="M 880,344 V 504" fill="none" stroke="#00657f" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path data-e="sql" d="M 996,344 V 624" fill="none" stroke="#a5432d" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+<path data-e="signin" d="M 1028,344 V 504" fill="none" stroke="#00657f" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path data-e="replay" d="M 1196,344 V 624" fill="none" stroke="#00657f" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path data-e="newprofile" d="M 1088,568 V 624" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="valid" d="M 512,568 V 624" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="engfetch" d="M 424,656 H 384" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="https" d="M 224,656 H 168" fill="none" stroke="#00657f" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path data-e="events" d="M 512,688 V 768 Q 512,776 504,776 H 384" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="sentry" d="M 224,776 H 168" fill="none" stroke="#00657f" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-link)"/>
+<path data-e="deploy" d="M 168,536 H 224" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="fbdb" d="M 752,568 V 648 Q 752,656 760,656 H 832" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="fbfiles" d="M 720,568 V 768 Q 720,776 728,776 H 832" fill="none" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-e="admin" d="M 704,864 H 1144 Q 1152,864 1152,856 V 704" fill="none" stroke="#685f55" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<g data-l="open"><rect x="262.6" y="109" width="74.9" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="300" y="118" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">OPENS THE APP</text></g>
+<g data-l="registers"><rect x="377.1" y="293" width="53.7" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="404" y="302" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">REGISTERS</text></g>
+<g data-l="rw"><rect x="677.2" y="293" width="69.6" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="712" y="302" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">READ / WRITE</text></g>
+<g data-l="cache"><rect x="762.5" y="215" width="32.5" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="792" y="224" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="end" letter-spacing="0.06em">CACHE</text></g>
+<g data-l="offq"><rect x="893.4" y="215" width="69.6" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="960" y="224" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="end" letter-spacing="0.06em">OFFLINE SAVE</text></g>
+<g data-l="lease"><rect x="1101.0" y="215" width="64.3" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="1104" y="224" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">LEASE ITEMS</text></g>
+<g data-l="pages"><rect x="357.0" y="411" width="74.9" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="360" y="420" fill="#00657f" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">NETWORK FIRST</text></g>
+<g data-l="link"><rect x="517.0" y="411" width="64.3" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="520" y="420" fill="#00657f" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">PASTED LINK</text></g>
+<g data-l="fb"><rect x="653.0" y="411" width="74.9" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="656" y="420" fill="#00657f" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">BETA FEEDBACK</text></g>
+<g data-l="avatar"><rect x="831.9" y="411" width="43.1" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="872" y="420" fill="#00657f" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="end" letter-spacing="0.06em">AVATARS</text></g>
+<g data-l="sql"><rect x="937.3" y="411" width="53.7" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="988" y="420" fill="#a5432d" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="end" letter-spacing="0.06em">SQL + RPC</text></g>
+<g data-l="signin"><rect x="1033.0" y="411" width="43.1" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="1036" y="420" fill="#00657f" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">SIGN IN</text></g>
+<g data-l="replay"><rect x="1153.2" y="411" width="37.8" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="1188" y="420" fill="#00657f" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="end" letter-spacing="0.06em">REPLAY</text></g>
+<g data-l="newprofile"><rect x="1093.0" y="591" width="64.3" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="1096" y="600" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">NEW PROFILE</text></g>
+<g data-l="valid"><rect x="517.0" y="591" width="59.0" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="520" y="600" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">VALID LINK</text></g>
+<g data-l="https"><rect x="167.8" y="637" width="32.5" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="184" y="646" fill="#00657f" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">HTTPS</text></g>
+<g data-l="events"><rect x="429.1" y="757" width="37.8" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="448" y="766" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">EVENTS</text></g>
+<g data-l="sentry"><rect x="172.1" y="757" width="37.8" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="191" y="766" fill="#00657f" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">IF SET</text></g>
+<g data-l="deploy"><rect x="172.1" y="517" width="37.8" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="191" y="526" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">DEPLOY</text></g>
+<g data-l="admin"><rect x="893.2" y="845" width="69.6" height="12" rx="2" fill="#f5f1e9" class="mask"/><text x="928" y="854" fill="#685f55" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SERVICE ROLE</text></g>
+<g data-n="you"><rect x="24" y="96" width="144" height="64" rx="10" fill="#eee8de" stroke="#6f665b" stroke-width="1"/>
+<rect x="34" y="112" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-user" x="40" y="118" width="20" height="20" fill="none" stroke="#685f55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="76" y="125" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">You</text>
+<text x="76" y="140" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">on any device</text></g>
+<g data-n="cache"><rect x="728" y="96" width="176" height="64" rx="10" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
+<rect x="738" y="112" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-hard-drive" x="744" y="118" width="20" height="20" fill="none" stroke="#685f55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="780" y="125" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Local cache</text>
+<text x="780" y="140" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">kept in this browser</text></g>
+<g data-n="queue"><rect x="920" y="96" width="216" height="64" rx="10" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
+<rect x="930" y="112" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-inbox" x="936" y="118" width="20" height="20" fill="none" stroke="#685f55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="972" y="125" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Offline queue</text>
+<text x="972" y="140" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">IndexedDB, waits for signal</text></g>
+<g data-n="sw"><rect x="216" y="280" width="160" height="64" rx="10" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
+<rect x="226" y="296" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-pwa" x="232" y="302" width="20" height="20" fill="#5a0fc8"/>
+<text x="268" y="309" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Service worker</text>
+<text x="268" y="324" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">offline fallback</text></g>
+<g data-n="shell"><rect x="432" y="96" width="240" height="248" rx="12" fill="#fffcf6" stroke="#685f55" stroke-width="1"/><use href="#i-devvault" x="444" y="106" width="20" height="20"/>
+<text x="472" y="120" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">DevVault app</text>
+<text x="660" y="120" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif" text-anchor="end">six views</text>
+<path d="M 432,136 H 672" stroke="#d8cfc1" stroke-width="1"/><g class="screen">
+<rect x="444" y="152" width="216" height="48" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-github" x="456" y="166" width="20" height="20" fill="#29241f"/>
+<text x="488" y="173" fill="#29241f" font-size="11" font-family="'Instrument Sans', sans-serif" font-weight="600">vercel/next.js</text>
+<text x="488" y="188" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">react, web</text>
+<rect x="444" y="208" width="216" height="48" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-youtube" x="456" y="222" width="20" height="20" fill="#ff0000"/>
+<text x="488" y="229" fill="#29241f" font-size="11" font-family="'Instrument Sans', sans-serif" font-weight="600">React hooks explained</text>
+<text x="488" y="244" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">react, video</text>
+<rect x="444" y="264" width="216" height="48" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-globe" x="456" y="278" width="20" height="20" fill="none" stroke="#685f55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="488" y="285" fill="#29241f" font-size="11" font-family="'Instrument Sans', sans-serif" font-weight="600">Postgres row security</text>
+<text x="488" y="300" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">database</text></g></g>
+<g data-n="services"><rect x="752" y="280" width="288" height="64" rx="10" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
+<rect x="762" y="296" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-boxes" x="768" y="302" width="20" height="20" fill="none" stroke="#685f55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="804" y="309" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Services</text>
+<text x="804" y="324" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">the code that reads and saves your data</text></g>
+<g data-n="sync"><rect x="1064" y="280" width="168" height="64" rx="10" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
+<rect x="1074" y="296" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-refresh-cw" x="1080" y="302" width="20" height="20" fill="none" stroke="#685f55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1116" y="309" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Sync engine</text>
+<text x="1116" y="324" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">sends queued items</text></g>
+<g data-n="github"><rect x="24" y="504" width="144" height="64" rx="10" fill="#eee8de" stroke="#6f665b" stroke-width="1"/>
+<rect x="34" y="520" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-github" x="40" y="526" width="20" height="20" fill="#29241f"/>
+<text x="76" y="533" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">GitHub</text>
+<text x="76" y="548" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">main branch, CI</text></g>
+<g data-n="pages"><rect x="224" y="504" width="160" height="64" rx="10" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
+<rect x="234" y="520" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-nextdotjs" x="240" y="526" width="20" height="20" fill="#29241f"/>
+<text x="276" y="533" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">App pages</text>
+<text x="276" y="548" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">security headers</text></g>
+<g data-n="mapi"><rect x="424" y="504" width="176" height="64" rx="10" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
+<rect x="434" y="520" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-link" x="440" y="526" width="20" height="20" fill="none" stroke="#685f55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="476" y="533" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Metadata API</text>
+<text x="476" y="548" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">30 lookups a minute</text></g>
+<g data-n="fbapi"><rect x="624" y="504" width="152" height="64" rx="10" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
+<rect x="634" y="520" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-message-square" x="640" y="526" width="20" height="20" fill="none" stroke="#685f55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="676" y="533" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Feedback API</text>
+<text x="676" y="548" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">testers only</text></g>
+<g data-n="sources"><rect x="24" y="624" width="144" height="64" rx="10" fill="#eee8de" stroke="#6f665b" stroke-width="1"/>
+<rect x="34" y="640" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-globe" x="40" y="646" width="20" height="20" fill="none" stroke="#685f55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="76" y="653" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Link sources</text>
+<text x="76" y="668" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">any public site</text></g>
+<g data-n="fetch"><rect x="224" y="624" width="160" height="64" rx="10" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
+<rect x="234" y="640" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-shield-check" x="240" y="646" width="20" height="20" fill="none" stroke="#685f55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="276" y="653" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Safe fetch</text>
+<text x="276" y="668" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">blocks private IPs</text></g>
+<g data-n="engine"><rect x="424" y="624" width="176" height="64" rx="10" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
+<rect x="434" y="640" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-scan-search" x="440" y="646" width="20" height="20" fill="none" stroke="#685f55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="476" y="653" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Metadata engine</text>
+<text x="476" y="668" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">cache, 4 providers</text></g>
+<g data-n="sentry"><rect x="24" y="744" width="144" height="64" rx="10" fill="#eee8de" stroke="#6f665b" stroke-width="1"/>
+<rect x="34" y="760" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-sentry" x="40" y="766" width="20" height="20" fill="#362d59"/>
+<text x="76" y="773" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Sentry</text>
+<text x="76" y="788" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">needs a DSN</text></g>
+<g data-n="telemetry"><rect x="224" y="744" width="160" height="64" rx="10" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
+<rect x="234" y="760" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-activity" x="240" y="766" width="20" height="20" fill="none" stroke="#685f55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="276" y="773" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Telemetry</text>
+<text x="276" y="788" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">no private data</text></g>
+<g data-n="admin"><rect x="456" y="832" width="248" height="64" rx="10" fill="#f5f1e9" stroke="#6f665b" stroke-width="1" stroke-dasharray="4,3"/>
+<rect x="466" y="848" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-layout-dashboard" x="472" y="854" width="20" height="20" fill="none" stroke="#685f55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="508" y="861" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Admin console</text>
+<text x="508" y="876" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">on its own branch, not merged</text></g>
+<g data-n="avatars"><rect x="832" y="504" width="144" height="64" rx="10" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
+<rect x="842" y="520" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-image" x="848" y="526" width="20" height="20" fill="none" stroke="#685f55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="884" y="533" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Avatars</text>
+<text x="884" y="548" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">public bucket</text></g>
+<g data-n="auth"><rect x="1016" y="504" width="144" height="64" rx="10" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
+<rect x="1026" y="520" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-key-round" x="1032" y="526" width="20" height="20" fill="none" stroke="#685f55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1068" y="533" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Auth</text>
+<text x="1068" y="548" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">email, password</text></g>
+<g data-n="postgres"><rect x="832" y="624" width="400" height="80" rx="10" fill="#f1dfd9" stroke="#a5432d" stroke-width="1"/>
+<rect x="842" y="648" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-postgresql" x="848" y="654" width="20" height="20" fill="#4169e1"/>
+<text x="884" y="654" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Postgres</text>
+<text x="884" y="669" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">12 tables, every one with row level security</text>
+<text x="884" y="683" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">search_user_resources, create_resource_atomic</text></g>
+<g data-n="files"><rect x="832" y="744" width="208" height="64" rx="10" fill="#fffcf6" stroke="#685f55" stroke-width="1"/>
+<rect x="842" y="760" width="32" height="32" rx="8" fill="#f5f1e9" stroke="#d8cfc1" stroke-width="1"/><use href="#i-folder-lock" x="848" y="766" width="20" height="20" fill="none" stroke="#685f55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="884" y="773" fill="#29241f" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Feedback files</text>
+<text x="884" y="788" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">private bucket</text></g>
+<use href="#i-github" x="40" y="696" width="14" height="14" fill="#29241f"/><use href="#i-youtube" x="64" y="696" width="14" height="14" fill="#ff0000"/><use href="#i-instagram" x="88" y="696" width="14" height="14" fill="#ff0069"/>
+<text x="110" y="707" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">and the web</text>
+<line x1="40" y1="936" x2="1240" y2="936" stroke="#d8cfc1" stroke-width="0.8"/>
+<line x1="40" y1="958" x2="64" y2="958" stroke="#a5432d" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+<text x="72" y="962" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">Main data path</text>
+<line x1="175.60000000000002" y1="958" x2="199.60000000000002" y2="958" stroke="#00657f" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<text x="207.60000000000002" y="962" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">Network call</text>
+<line x1="300.40000000000003" y1="958" x2="324.40000000000003" y2="958" stroke="#685f55" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="332.40000000000003" y="962" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">Inside the system</text>
+<line x1="452.20000000000005" y1="958" x2="476.20000000000005" y2="958" stroke="#00657f" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-link)"/>
+<text x="484.20000000000005" y="962" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">Optional</text>
+<rect x="555.4000000000001" y="952" width="20" height="12" rx="3" fill="#f5f1e9" stroke="#6f665b" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="587.4000000000001" y="962" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">Built, not merged</text>
+<rect x="707.2" y="952" width="20" height="12" rx="3" fill="#eee8de" stroke="#6f665b" stroke-width="1"/>
+<text x="739.2" y="962" fill="#685f55" font-size="10" font-family="'Instrument Sans', sans-serif">Outside DevVault</text>
 </svg>
 </div>
 <ul class="notes"><li>The highlighted path carries almost every read and write. No DevVault server sits on it, so row level security in Postgres is what keeps one user’s vault away from another’s.</li><li>The admin console is drawn dashed because it is built on its own branch but not merged, and its two database migrations are not applied to production.</li></ul>

@@ -36,6 +36,11 @@ svg{display:block;width:100%;min-width:1000px;height:auto}
 <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 8 3, 0 6" fill="#e88c74"/></marker>
 <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 8 3, 0 6" fill="#4db8d0"/></marker>
 <marker id="arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="#b0a79c" stroke-width="1.2"/></marker>
+<symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="m16 9-5.5 5.5L8 12" /></symbol>
+<symbol id="i-circle-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="m15 9-6 6" /> <path d="m9 9 6 6" /></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="M12 6v6l4 2" /></symbol>
+<symbol id="i-loader" viewBox="0 0 24 24"><path d="M12 2v4" /> <path d="m16.2 7.8 2.9-2.9" /> <path d="M18 12h4" /> <path d="m16.2 16.2 2.9 2.9" /> <path d="M12 18v4" /> <path d="m4.9 19.1 2.9-2.9" /> <path d="M2 12h4" /> <path d="m4.9 4.9 2.9 2.9" /></symbol>
+<symbol id="i-refresh-cw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /> <path d="M8 16H3v5" /></symbol>
 </defs>
 <rect x="0" y="80" width="1000" height="576" fill="#191613"/>
 <path data-e="start" d="M 62,152 H 152" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
@@ -58,21 +63,26 @@ svg{display:block;width:100%;min-width:1000px;height:auto}
 <g data-l="parent"><rect x="502.6" y="413" width="74.9" height="12" rx="2" fill="#191613" class="mask"/><text x="540" y="422" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PARENT FAILED</text></g>
 <g data-l="retry"><rect x="502.6" y="461" width="74.9" height="12" rx="2" fill="#191613" class="mask"/><text x="540" y="470" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">NOT IN UI YET</text></g>
 <circle cx="56" cy="152" r="6" fill="#f1ece2"/>
-<g data-n="pending"><rect x="152" y="120" width="168" height="64" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
-<text x="236" y="150" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Pending</text>
-<text x="236" y="164" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">waits for a connection</text></g>
-<g data-n="processing"><rect x="448" y="120" width="168" height="64" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
-<text x="532" y="150" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Processing</text>
-<text x="532" y="164" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">one tab holds the lease</text></g>
-<g data-n="saved"><rect x="760" y="120" width="168" height="64" rx="6" fill="#45291f" stroke="#e88c74" stroke-width="1"/>
-<text x="844" y="150" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Saved, removed</text>
-<text x="844" y="164" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">row is in Postgres</text></g>
-<g data-n="waiting"><rect x="448" y="320" width="168" height="64" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
-<text x="532" y="350" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Waiting to retry</text>
-<text x="532" y="364" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">1 s doubling, 60 s max</text></g>
-<g data-n="failed"><rect x="760" y="320" width="168" height="64" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
-<text x="844" y="350" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Failed</text>
-<text x="844" y="364" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">no automatic retry</text></g>
+<g data-n="pending"><rect x="152" y="120" width="168" height="64" rx="10" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<rect x="162" y="136" width="32" height="32" rx="8" fill="#191613" stroke="#3c3730" stroke-width="1"/><use href="#i-clock" x="168" y="142" width="20" height="20" fill="none" stroke="#b0a79c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="204" y="149" fill="#f1ece2" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Pending</text>
+<text x="204" y="164" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">needs a connection</text></g>
+<g data-n="processing"><rect x="448" y="120" width="168" height="64" rx="10" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<rect x="458" y="136" width="32" height="32" rx="8" fill="#191613" stroke="#3c3730" stroke-width="1"/><use href="#i-loader" x="464" y="142" width="20" height="20" fill="none" stroke="#b0a79c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="500" y="149" fill="#f1ece2" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Processing</text>
+<text x="500" y="164" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">one tab has it</text></g>
+<g data-n="saved"><rect x="760" y="120" width="168" height="64" rx="10" fill="#45291f" stroke="#e88c74" stroke-width="1"/>
+<rect x="770" y="136" width="32" height="32" rx="8" fill="#191613" stroke="#3c3730" stroke-width="1"/><use href="#i-circle-check" x="776" y="142" width="20" height="20" fill="none" stroke="#b0a79c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="812" y="149" fill="#f1ece2" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Saved, removed</text>
+<text x="812" y="164" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">now in Postgres</text></g>
+<g data-n="waiting"><rect x="448" y="320" width="168" height="64" rx="10" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<rect x="458" y="336" width="32" height="32" rx="8" fill="#191613" stroke="#3c3730" stroke-width="1"/><use href="#i-refresh-cw" x="464" y="342" width="20" height="20" fill="none" stroke="#b0a79c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="500" y="349" fill="#f1ece2" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Waiting</text>
+<text x="500" y="364" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">1 s, up to 60 s</text></g>
+<g data-n="failed"><rect x="760" y="320" width="168" height="64" rx="10" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<rect x="770" y="336" width="32" height="32" rx="8" fill="#191613" stroke="#3c3730" stroke-width="1"/><use href="#i-circle-x" x="776" y="342" width="20" height="20" fill="none" stroke="#b0a79c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="812" y="349" fill="#f1ece2" font-size="13" font-family="'Instrument Sans', sans-serif" font-weight="600">Failed</text>
+<text x="812" y="364" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">no automatic retry</text></g>
 <circle cx="956" cy="152" r="8" fill="none" stroke="#f1ece2" stroke-width="1"/><circle cx="956" cy="152" r="5" fill="#f1ece2"/>
 <text x="152" y="536" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">LEASE RELEASED: the sign-in expired mid-sync, or the lease ran out.</text>
 <text x="152" y="554" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">PARENT FAILED: the item needed another queued item first, such as its new collection.</text>
