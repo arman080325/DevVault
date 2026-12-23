@@ -77,6 +77,7 @@ const {
   handleAdminUsersList,
 } = jiti("@/lib/admin/service");
 const { csvEscapeCell, toSafeCsv } = jiti("@/lib/admin/validation");
+const { handleAdminHealth, handleAdminOperationsGet, handleAdminOperationsPost } = jiti("@/lib/admin/operations");
 
 function makeUser(id, email = "admin@example.com") {
   return {
@@ -118,6 +119,7 @@ function createMockAdminEnv({
       order() { return b; },
       limit() { return b; },
       eq(col, val) { state.filters[col] = { op: "eq", val }; return b; },
+      neq(col, val) { state.filters[`neq_${col}`] = { op: "neq", col, val }; return b; },
       in(col, vals) { state.filters[col] = { op: "in", val: vals }; return b; },
       insert(row) { state.op = "insert"; state.patch = row; return b; },
       upsert(row) { state.op = "upsert"; state.patch = row; return b; },
@@ -139,9 +141,11 @@ function createMockAdminEnv({
 
     async function exec() {
       const match = (row) =>
-        Object.entries(state.filters).every(([k, f]) =>
-          f.op === "eq" ? row[k] === f.val : f.val.includes(row[k])
-        );
+        Object.entries(state.filters).every(([k, f]) => {
+          if (f.op === "eq") return row[k] === f.val;
+          if (f.op === "neq") return row[f.col] !== f.val;
+          return f.val.includes(row[k]);
+        });
 
       if (table === "user_roles") {
         if (state.op === "upsert") {
@@ -506,6 +510,85 @@ async function main() {
     const sw = fs.readFileSync(path.join(ROOT_DIR, "public/sw.js"), "utf8");
     assert.ok(sw.includes('url.pathname.startsWith("/admin")'));
     assert.ok(sw.includes('url.pathname.startsWith("/api/admin/")'));
+  });
+
+  console.log(`\n${BOLD}[6] Phase 4.6 Hardening: Motion Context, Triage & Operations${RESET}`);
+  it("shares AdminMotionProvider across shell and all motion charts", () => {
+    const ctxSrc = fs.readFileSync(path.join(ROOT_DIR, "src/components/admin/admin-motion-context.tsx"), "utf8");
+    assert.ok(ctxSrc.includes("export function AdminMotionProvider"));
+    assert.ok(ctxSrc.includes("useReducedMotion"));
+    const shellSrc = fs.readFileSync(path.join(ROOT_DIR, "src/components/admin/admin-shell.tsx"), "utf8");
+    assert.ok(shellSrc.includes("<AdminMotionProvider>"));
+    assert.ok(shellSrc.includes('data-still={shouldPause ? "true" : "false"}'));
+    const chartsSrc = fs.readFileSync(path.join(ROOT_DIR, "src/components/admin/admin-charts.tsx"), "utf8");
+    assert.ok(chartsSrc.includes("useAdminMotion"));
+  });
+
+  await itAsync("rejects non-admin feedback assignee and circular duplicate links", async () => {
+    const fb2 = "66666666-6666-4666-8666-666666666666";
+    const env = createMockAdminEnv({
+      user: makeUser(adminId),
+      adminIds: [adminId],
+      feedback: [
+        { id: fbId, user_id: memberId, category: "bug", severity: "low", title: "A", description: "Desc A 12345", status: "new", duplicate_of: null, updated_at: "2026-12-10T00:00:00Z" },
+        { id: fb2, user_id: memberId, category: "bug", severity: "low", title: "B", description: "Desc B 12345", status: "new", duplicate_of: fbId, updated_at: "2026-12-10T00:00:00Z" },
+      ],
+    });
+    const badAssignee = await handleAdminFeedbackUpdate(
+      new NextRequest(`https://devvault.local/api/admin/feedback/${fbId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ updatedAt: "2026-12-10T00:00:00Z", assigneeId: memberId }),
+      }),
+      fbId,
+      env.deps
+    );
+    assert.strictEqual(badAssignee.status, 400);
+
+    const circular = await handleAdminFeedbackUpdate(
+      new NextRequest(`https://devvault.local/api/admin/feedback/${fbId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ updatedAt: "2026-12-10T00:00:00Z", duplicateOf: fb2 }),
+      }),
+      fbId,
+      env.deps
+    );
+    assert.strictEqual(circular.status, 400);
+  });
+
+  await itAsync("health and operations APIs require admin and never expose env secret values", async () => {
+    const unauth = createMockAdminEnv({ user: null });
+    assert.strictEqual((await handleAdminHealth(new NextRequest("https://devvault.local/api/admin/health"), unauth.deps)).status, 401);
+    assert.strictEqual((await handleAdminOperationsGet(new NextRequest("https://devvault.local/api/admin/operations"), unauth.deps)).status, 401);
+    assert.strictEqual((await handleAdminOperationsPost(new NextRequest("https://devvault.local/api/admin/operations", { method: "POST", body: "{}" }), unauth.deps)).status, 401);
+
+    const prevKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "SUPER_SECRET_DO_NOT_LEAK_12345";
+    try {
+      const adm = createMockAdminEnv({ user: makeUser(adminId), adminIds: [adminId] });
+      const res = await handleAdminHealth(new NextRequest("https://devvault.local/api/admin/health"), adm.deps);
+      assert.strictEqual(res.status, 200);
+      const text = await res.text();
+      assert.ok(!text.includes("SUPER_SECRET_DO_NOT_LEAK_12345"));
+      const json = JSON.parse(text);
+      const sr = json.envKeys.find((k) => k.name === "SUPABASE_SERVICE_ROLE_KEY");
+      assert.strictEqual(sr.status, "set");
+    } finally {
+      if (prevKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      else process.env.SUPABASE_SERVICE_ROLE_KEY = prevKey;
+    }
+  });
+
+  it("operations migration includes advisory-locked revoke_admin_role_safe and RLS revokes", () => {
+    const sql = fs.readFileSync(
+      path.join(ROOT_DIR, "supabase/migrations/20261223010000_create_admin_operations.sql"),
+      "utf8"
+    );
+    assert.ok(sql.includes("pg_advisory_xact_lock"));
+    assert.ok(sql.includes("revoke_admin_role_safe"));
+    assert.ok(sql.includes("ENABLE ROW LEVEL SECURITY"));
+    assert.ok(sql.includes("REVOKE ALL ON TABLE public.%I FROM authenticated"));
   });
 
   console.log(

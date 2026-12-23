@@ -212,13 +212,68 @@ export async function handleAdminFeedbackUpdate(
     if (parsed.data.severity !== undefined) patch.severity = parsed.data.severity;
     if (parsed.data.category !== undefined) patch.category = parsed.data.category;
     if (parsed.data.adminNotes !== undefined) patch.admin_notes = parsed.data.adminNotes;
-    if (parsed.data.assigneeId !== undefined) patch.assignee_id = parsed.data.assigneeId;
+    if (parsed.data.assigneeId !== undefined) {
+      if (parsed.data.assigneeId !== null) {
+        const { data: roleRow, error: roleErr } = await auth.adminSupabase
+          .from("user_roles")
+          .select("user_id, role")
+          .eq("user_id", parsed.data.assigneeId)
+          .maybeSingle();
+        if (roleErr) return internalErrorResponse("Unable to verify assignee role.");
+        if (!roleRow || roleRow.role !== "admin") {
+          return NextResponse.json(
+            {
+              error: "Bad Request",
+              code: "INVALID_ASSIGNEE",
+              message: "Feedback can only be assigned to an administrator.",
+            },
+            { status: 400, headers: NO_STORE_HEADERS }
+          );
+        }
+      }
+      patch.assignee_id = parsed.data.assigneeId;
+    }
     if (parsed.data.duplicateOf !== undefined) {
       if (parsed.data.duplicateOf === id) {
         return NextResponse.json(
           { error: "Bad Request", code: "INVALID_DUPLICATE", message: "A report cannot duplicate itself." },
           { status: 400, headers: NO_STORE_HEADERS }
         );
+      }
+      if (parsed.data.duplicateOf !== null) {
+        let cursor: string | null = parsed.data.duplicateOf;
+        for (let hop = 0; hop < 10 && cursor; hop++) {
+          if (cursor === id) {
+            return NextResponse.json(
+              {
+                error: "Bad Request",
+                code: "CIRCULAR_DUPLICATE",
+                message: "This duplicate link would create a circular reference.",
+              },
+              { status: 400, headers: NO_STORE_HEADERS }
+            );
+          }
+          const targetRes: {
+            data: { id: string; duplicate_of: string | null } | null;
+            error: unknown;
+          } = await auth.adminSupabase
+            .from("beta_feedback")
+            .select("id, duplicate_of")
+            .eq("id", cursor)
+            .maybeSingle();
+          if (targetRes.error) return internalErrorResponse("Unable to verify duplicate target.");
+          if (!targetRes.data) {
+            return NextResponse.json(
+              {
+                error: "Bad Request",
+                code: "INVALID_DUPLICATE",
+                message: "Referenced duplicate report was not found.",
+              },
+              { status: 400, headers: NO_STORE_HEADERS }
+            );
+          }
+          cursor = targetRes.data.duplicate_of ?? null;
+        }
       }
       patch.duplicate_of = parsed.data.duplicateOf;
     }

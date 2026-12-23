@@ -8,6 +8,7 @@ import {
   BarChart3,
   Bell,
   FileText,
+  HeartPulse,
   Inbox,
   Menu,
   Moon,
@@ -15,12 +16,17 @@ import {
   Play,
   Search,
   ShieldCheck,
+  Sliders,
   Sun,
   Users,
   UserPlus,
   X,
   ArrowLeft,
 } from "lucide-react";
+import {
+  AdminMotionProvider,
+  useAdminMotion,
+} from "@/components/admin/admin-motion-context";
 
 interface AdminShellProps {
   adminName: string;
@@ -47,6 +53,8 @@ const NAV_GROUPS = [
   {
     label: "Governance",
     items: [
+      { href: "/admin/health", label: "System health", icon: HeartPulse },
+      { href: "/admin/operations", label: "Operations", icon: Sliders },
       { href: "/admin/access", label: "Admin access", icon: ShieldCheck },
       { href: "/admin/audit", label: "Audit log", icon: FileText },
     ],
@@ -67,16 +75,24 @@ interface AttentionItem {
   href: string;
 }
 
-export function AdminShell({
+export function AdminShell(props: AdminShellProps) {
+  return (
+    <AdminMotionProvider>
+      <AdminShellInner {...props} />
+    </AdminMotionProvider>
+  );
+}
+
+function AdminShellInner({
   adminName,
   adminEmail,
   children,
 }: AdminShellProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const { shouldPause, stillMotion, toggleMotion } = useAdminMotion();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isDark, setIsDark] = useState(false);
-  const [stillMotion, setStillMotion] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchResult | null>(null);
@@ -85,11 +101,6 @@ export function AdminShell({
 
   useEffect(() => {
     setIsDark(document.documentElement.classList.contains("dark"));
-    try {
-      setStillMotion(localStorage.getItem("devvault-admin-still") === "1");
-    } catch {
-      // Ignore storage errors
-    }
   }, []);
 
   useEffect(() => {
@@ -117,18 +128,6 @@ export function AdminShell({
     } catch {
       // Ignore storage errors
     }
-  }, []);
-
-  const toggleMotion = useCallback(() => {
-    setStillMotion((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem("devvault-admin-still", next ? "1" : "0");
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
   }, []);
 
   useEffect(() => {
@@ -206,7 +205,7 @@ export function AdminShell({
   return (
     <div
       className="admin-shell flex h-screen w-full overflow-hidden"
-      data-still={stillMotion ? "true" : "false"}
+      data-still={shouldPause ? "true" : "false"}
     >
       <a
         href="#admin-main"

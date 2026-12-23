@@ -2,8 +2,9 @@
 
 import React from "react";
 import Link from "next/link";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { Check, AlertCircle, ChevronRight } from "lucide-react";
+import { useAdminMotion } from "@/components/admin/admin-motion-context";
 import type {
   DailySeriesPoint,
   DistributionItem,
@@ -18,8 +19,8 @@ export function GateRing({
   gate: GateRequirement[];
   still?: boolean;
 }) {
-  const prefersReduced = useReducedMotion();
-  const quiet = still || prefersReduced;
+  const { shouldPause } = useAdminMotion();
+  const quiet = still || shouldPause;
   const n = Math.max(1, gate.length);
   const met = gate.filter((p) => p.ok).length;
   const r = 60;
@@ -175,8 +176,8 @@ export function Sparkline({
   points: DailySeriesPoint[];
   still?: boolean;
 }) {
-  const prefersReduced = useReducedMotion();
-  const quiet = still || prefersReduced;
+  const { shouldPause } = useAdminMotion();
+  const quiet = still || shouldPause;
   if (points.length === 0) return null;
   const max = Math.max(1, ...points.map((p) => p.count));
   const step = points.length > 1 ? 100 / (points.length - 1) : 100;
@@ -345,6 +346,8 @@ export function BetaFunnelRiver({
   };
   still?: boolean;
 }) {
+  const { shouldPause } = useAdminMotion();
+  const quiet = still || shouldPause;
   const stages = [
     { label: "Invited", count: funnel.invited, tone: "var(--s1)" },
     { label: "Activated", count: funnel.activated, tone: "var(--s1)" },
@@ -381,7 +384,7 @@ export function BetaFunnelRiver({
           stroke="var(--raised)"
           strokeWidth={3}
           strokeLinecap="round"
-          className={still ? undefined : "admin-flow-dash"}
+          className={quiet ? undefined : "admin-flow-dash"}
           opacity={0.45}
           style={{ ["--gap" as string]: "22px", ["--dur" as string]: "1.4s" }}
         />

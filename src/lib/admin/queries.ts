@@ -511,6 +511,32 @@ export async function getAdminFeedbackDetail(
     replies = [];
   }
 
+  const [rolesRes, candidatesRes] = await Promise.all([
+    adminSupabase.from("user_roles").select("user_id, role").eq("role", "admin"),
+    adminSupabase
+      .from("beta_feedback")
+      .select("id, title, status")
+      .neq("id", feedbackId)
+      .order("created_at", { ascending: false })
+      .limit(50),
+  ]);
+
+  let admins: Array<{ id: string; name: string }> = [];
+  if (!rolesRes.error && rolesRes.data && rolesRes.data.length > 0) {
+    const adminIds = rolesRes.data.map((r) => r.user_id);
+    const adminProfiles = await adminSupabase
+      .from("profiles")
+      .select("id, full_name, email")
+      .in("id", adminIds);
+    const pMap = new Map(
+      (adminProfiles.data || []).map((p) => [
+        p.id,
+        p.full_name || p.email?.split("@")[0] || p.id.slice(0, 8),
+      ])
+    );
+    admins = adminIds.map((id) => ({ id, name: pMap.get(id) || id.slice(0, 8) }));
+  }
+
   return {
     feedback: {
       ...fbRes.data,
@@ -520,6 +546,8 @@ export async function getAdminFeedbackDetail(
     },
     attachments,
     replies,
+    admins,
+    duplicate_candidates: candidatesRes.data || [],
   };
 }
 

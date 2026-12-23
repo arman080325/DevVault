@@ -27,6 +27,8 @@ interface FeedbackDetail {
     is_online: boolean | null;
     sync_status: string | null;
     admin_notes: string | null;
+    assignee_id?: string | null;
+    duplicate_of?: string | null;
     triaged_at: string | null;
   };
   attachments: Array<{
@@ -41,6 +43,8 @@ interface FeedbackDetail {
     body: string;
     created_at: string;
   }>;
+  admins?: Array<{ id: string; name: string }>;
+  duplicate_candidates?: Array<{ id: string; title: string; status: string }>;
 }
 
 const STATUSES = ["new", "triaged", "in_progress", "resolved", "wont_fix"] as const;
@@ -402,6 +406,57 @@ export default function AdminFeedbackPage() {
                       {SEVERITIES.map((s) => (
                         <option key={s} value={s}>
                           {s}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[var(--muted)]">Category</span>
+                    <select
+                      value={detail.feedback.category}
+                      disabled={saving}
+                      onChange={(e) => updateReport({ category: e.target.value })}
+                      className="h-9 w-full rounded-md border border-[var(--rule)] bg-[var(--canvas)] px-2"
+                    >
+                      {["bug", "ux", "feature", "performance", "other"].map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[var(--muted)]">Assignee</span>
+                    <select
+                      value={detail.feedback.assignee_id || ""}
+                      disabled={saving}
+                      onChange={(e) =>
+                        updateReport({ assigneeId: e.target.value || null })
+                      }
+                      className="h-9 w-full rounded-md border border-[var(--rule)] bg-[var(--canvas)] px-2"
+                    >
+                      <option value="">Unassigned</option>
+                      {(detail.admins || []).map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="col-span-2 space-y-1">
+                    <span className="text-[var(--muted)]">Duplicate of</span>
+                    <select
+                      value={detail.feedback.duplicate_of || ""}
+                      disabled={saving}
+                      onChange={(e) =>
+                        updateReport({ duplicateOf: e.target.value || null })
+                      }
+                      className="h-9 w-full rounded-md border border-[var(--rule)] bg-[var(--canvas)] px-2"
+                    >
+                      <option value="">Not a duplicate</option>
+                      {(detail.duplicate_candidates || []).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.title} ({c.status})
                         </option>
                       ))}
                     </select>
