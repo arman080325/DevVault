@@ -70,11 +70,11 @@ const ACT = {
   go: (v) => go(v), close: () => closeAll(), user: (v) => openUser(v),
   skip: () => $("#main").focus(),
   "nav-open": () => { document.body.classList.add("nav-open"); $("#nav a").focus(); }, "nav-close": () => document.body.classList.remove("nav-open"),
-  theme: () => { const dark = getComputedStyle(document.documentElement).getPropertyValue("color-scheme") === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches), t = dark ? "light" : "dark", set = () => { document.documentElement.dataset.theme = t; store("dv-admin-theme", t); };
+  theme: () => { const dark = getComputedStyle(document.documentElement).getPropertyValue("color-scheme") === "dark" || (!document.documentElement.dataset.theme && !document.documentElement.dataset.mode && matchMedia("(prefers-color-scheme: dark)").matches), t = dark ? "light" : "dark", set = () => { document.documentElement.dataset.mode = t; store("dv-admin-theme", t); };
     if (!document.startViewTransition || calm()) return set();
     const r = $("#theme-btn").getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
     document.startViewTransition(set).ready.then(() => document.documentElement.animate({ clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${Math.hypot(innerWidth, innerHeight)}px at ${x}px ${y}px)`] }, { duration: 480, easing: "ease-in-out", pseudoElement: "::view-transition-new(root)" })).catch(() => {}); },
-  "set-theme": (v) => { if (v === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = v; store("dv-admin-theme", v === "system" ? "" : v); $("#me-pop").hidden = true; ACT.me(); },
+  "set-theme": (v) => { if (v === "system") delete document.documentElement.dataset.mode; else document.documentElement.dataset.mode = v; store("dv-admin-theme", v === "system" ? "" : v); $("#me-pop").hidden = true; ACT.me(); },
   motion: () => { const on = document.body.classList.toggle("still"); store("dv-admin-still", on ? "1" : ""); render(); },
   "fb-tab": (v) => { Object.assign(S, { fbView: "list", fbTab: v }); render(true); },
   "t-find": (v) => { Object.assign(S, { tTab: "all", tQ: v, tPage: 0 }); render(); $("#tQ").scrollIntoView({ block: "center" }); },

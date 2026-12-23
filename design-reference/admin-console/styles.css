@@ -29,6 +29,9 @@
 }
 :root[data-theme=light] { color-scheme: light }
 :root[data-theme=dark] { color-scheme: dark }
+/* data-theme belongs to whatever page shows this one. data-mode is the person's own choice, so it always wins. */
+:root[data-mode=light] { color-scheme: light !important }
+:root[data-mode=dark] { color-scheme: dark !important }
 *, ::before, ::after { box-sizing: border-box; min-width: 0 }
 html, body { height: 100% }
 body { margin: 0; background: var(--canvas); color: var(--ink); font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased }

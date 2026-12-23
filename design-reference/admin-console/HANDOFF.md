@@ -50,7 +50,7 @@ src/lib/admin/                      queries, validation with zod, audit()
 
 - **Tailwind `text-muted`, `bg-muted` and `bg-accent` give an invalid color.** `tailwind.config.ts` wraps them as `hsl(var(--muted))`, but `globals.css` stores hex. Use `text-[var(--muted)]` and `bg-[var(--accent)]`.
 - `--destructive` is used in the Tailwind config but not defined in `globals.css`.
-- The app switches theme with a `dark` class and the `devvault-theme` key. The prototype uses `data-theme` and `light-dark()`. Move the values into `:root` and `.dark`.
+- The app switches theme with a `dark` class and the `devvault-theme` key. The prototype uses `data-mode` and `light-dark()`. Move the values into `:root` and `.dark`.
 - New tokens to add: `--rule-strong --accent-ink --on-accent --s1 --s2 --s3 --good --warn --bad --good-bg --warn-bg --bad-bg`. `--sunken` is the app's `--surface-secondary`.
 - The prototype's `--muted` (`#685f55`) and `--accent-soft` (`#f1dfd9`) are slightly different from the app's, to keep small text readable. Scope them to the admin shell.
 
