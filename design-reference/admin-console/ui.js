@@ -17,6 +17,7 @@ const ago = (d) => {
 };
 
 const ICONS = {
+  siren: "M7 18v-6a5 5 0 0110 0v6M4 18h16v3H4zM12 3v2M4.500 6L6 7.500M19.500 6L18 7.500", key: "M8 16a4 4 0 100-8 4 4 0 000 8zM12 12h9v3.500M17 12v2.500", eye: "M4 5h16v14H4zM4 9h16M7 7h.01", swatch: "M4 4h7v16H4zM11 8l5-3 4 7-9 6",
   home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", inbox: "M4 13l3-8h10l3 8v6H4zM4 13h5l1.5 3h3L15 13h5", ticket: "M4 7h16v3.5a1.5 1.5 0 000 3V17H4v-3.5a1.5 1.5 0 000-3zM14 7v10",
   users: "M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.5a3.5 3.5 0 010 6.500M18 14.500c2.200.8 3.500 2.800 3.500 5.500", library: "M5 4h3v16H5zM10 4h3v16h-3zM15.500 5l3-.7 3 15-3 .7z", link: "M10 14a4 4 0 005.700 0l3-3a4 4 0 00-5.700-5.700l-1 1M14 10a4 4 0 00-5.700 0l-3 3a4 4 0 005.700 5.700l1-1",
   pulse: "M3 12h4l3-7 4 14 3-7h4", lock: "M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 017 0v3M12 14.500v2", horn: "M4 10v4h3l8 4V6l-8 4zM18.500 9.500a4 4 0 010 5M8 14l1 5h2.500", shield: "M12 3l8 3v5.500c0 4.500-3.200 8-8 9.500-4.800-1.500-8-5-8-9.500V6z",
@@ -51,10 +52,10 @@ const table = (cols, rows, { row = () => "", sort, act = "sort" } = {}) => `<tab
 }).join("")}</tr></thead><tbody>${rows.map((r) => `<tr ${row(r)}>${cols.map(([l, f, o = {}]) => `<td data-l="${o.bare ? "" : l.replace(/<[^>]+>/g, "")}" class="${o.n ? "n" : ""}">${f(r)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 
 /* Charts. Each call returns HTML and queues a draw function that runs once the element has a width. */
-let draws = [];
+let draws = [], uid = 0;
 const legend = (series) => (series.length < 2 ? "" : `<div class="legend">${series.map((s) => `<span><i style="background:${s.color}"></i>${s.name}</span>`).join("")}</div>`);
 function chart(type, labels, series, small) {
-  const id = "c" + draws.length;
+  const id = "c" + uid++;
   draws.push(() => { const el = document.getElementById(id); if (el && el.clientWidth) el.innerHTML = plot(type, labels, series, el.clientWidth, el.clientHeight); });
   charts[id] = { labels, series };
   const data = `<details class="data"><summary>View as table</summary><div><table><thead><tr><th scope="col">Date</th>${series.map((s) => `<th scope="col" class="n">${s.name}</th>`).join("")}</tr></thead><tbody>${labels.map((l, i) => `<tr><td>${l}</td>${series.map((s) => `<td class="n">${s.vals[i]}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;

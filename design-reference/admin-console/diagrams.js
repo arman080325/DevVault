@@ -3,7 +3,7 @@ const calm = () => document.body.classList.contains("still") || matchMedia("(pre
 
 /* An empty box filled by fn(width, height) after layout and again on resize. */
 function canvas(h, fn, label = "", cls = "") {
-  const id = "c" + draws.length;
+  const id = "c" + uid++;
   draws.push(() => { const el = document.getElementById(id); if (!el || !el.clientWidth) return; const o = fn(el.clientWidth); el.style.height = (o.h || h) + "px"; el.innerHTML = o.html ?? o; });
   return `<div class="cv ${cls}" id="${id}" style="height:${h}px" ${label ? `role="group" aria-label="${esc(label)}"` : ""}></div>`;
 }

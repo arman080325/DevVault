@@ -185,7 +185,7 @@ const config = {
 
 /* Where each panel's data would come from. true = the table or endpoint exists in the repo today. */
 const SOURCES = {
-  gate: [false, "New view over beta_feedback and beta_testers, plus a release_signoffs table"],
+  gate: [false, "Counts from beta_feedback and beta_testers. Sign-offs, lookups and lost saves need new tables"],
   attention: [false, "New endpoint that combines feedback, invites and telemetry"],
   kpis: [true, "Counts from profiles, resources and beta_feedback"],
   captures: [true, "resources.created_at, grouped by day"],
@@ -195,7 +195,7 @@ const SOURCES = {
   testers: [true, "beta_testers. Cohort lives in notes today and needs its own column"],
   funnel: [true, "beta_testers joined to resources and beta_feedback"],
   retention: [true, "beta_testers joined to resources.created_at"],
-  users: [true, "profiles, user_roles and counts per user. Suspend needs a new column"],
+  users: [true, "profiles, user_roles and counts per user. Suspend uses the Supabase Auth admin API. Sync state is not stored on the server yet"],
   library: [true, "resources.platform, category and status, as totals only"],
   adoption: [false, "Collections, tags and saved searches exist. Install and offline use need new events"],
   metadata: [false, "Telemetry events exist but are not stored yet. Needs a telemetry table or the Sentry API"],
@@ -209,3 +209,53 @@ const SOURCES = {
   matrix: [false, "Support and Analyst need a change to the user_roles role check"],
   config: [false, "Fixed in code today. Needs an app_settings table"]
 };
+
+/* Incidents. Severities, response targets and playbooks follow docs/INCIDENT_AND_SECURITY_RESPONSE_RUNBOOK.md. */
+const minsAgo = (m) => new Date(+NOW - m * 6e4);
+const PHASES = ["Detected", "Contained", "Fixed", "Reviewed"];
+const INC_SEV = { 1: ["Critical", 15, "15 minutes"], 2: ["High", 60, "1 hour"], 3: ["Medium", 1440, "Next business day"] };
+const PLAYBOOKS = {
+  outage: ["Site down or many server errors", ["Check Vercel status and the latest deployment", "Roll back if a recent release caused it", "Read the function logs and match request IDs", "Confirm /api/health answers 200", "Test sign-in and saving a link"]],
+  auth: ["Database or sign-in failure", ["Check the Supabase project and its status page", "Check the Supabase URL and public key in Vercel", "Check the sign-in redirect addresses", "Redeploy if a variable changed", "Confirm offline saves sync again"]],
+  metadata: ["Link metadata failing or abused", ["Confirm the test sign-in variable is off in Production", "Check which provider or error code is spiking", "Check the provider access token", "Add a firewall rate limit if it is abuse", "Confirm success is back above 95%"]],
+  isolation: ["Someone saw another person's data", ["Turn off the affected endpoint now", "Keep cleaned database logs, with no personal data", "Check the row level security policies", "Release the fix with a migration", "Pass smoke tests SMK-09, SMK-10 and SMK-11"]],
+  secret: ["A key or token leaked", ["Revoke the key at its provider now", "Do not paste the key anywhere, chat included", "Save the new key in Vercel and redeploy", "Read the access logs", "Confirm the old key is refused"]],
+  offline: ["Offline saves lost or storage full", ["Ask the person to keep the tab open", "Ask them to free browser storage", "Have them export the vault from Settings", "Ask them to press Retry recovery", "Check the service worker and queue events"]],
+  sentry: ["Too many or no error reports", ["Lower the trace sample rate", "Turn reporting off if the quota is at risk", "Check expected errors are not reported as crashes", "Confirm new errors arrive again"]]
+};
+const incidents = [
+  { id: "INC-4", title: "Instagram links save without a preview", sev: 3, kind: "metadata", phase: 1, started: minsAgo(3010), responded: 95, lead: "Alex Lin", done: [0, 1], impact: "27 of 96 Instagram lookups failed this week. Links are still saved.", log: [[2915, "Alex Lin", "Confirmed only Instagram is affected. The access token is missing in Production."], [2880, "Alex Lin", "Contained. Links save with the plain address as the title."], [190, "Priya Nair", "Asked Meta for a new app token."]] },
+  { id: "INC-3", title: "Link metadata was down for 11 minutes", sev: 2, kind: "metadata", phase: 3, started: daysAgo(17, 14, 20), responded: 9, mins: 11, lead: "Alex Lin", done: [0, 1, 2, 3, 4], impact: "All lookups failed. 31 links were saved without a preview.", log: [] },
+  { id: "INC-2", title: "New accounts had no profile after 0.9.1", sev: 1, kind: "auth", phase: 3, started: daysAgo(21, 11, 5), responded: 12, mins: 38, lead: "Alex Lin", done: [0, 1, 2, 3, 4], impact: "Four people could not open their vault until 0.9.1 was rolled back.", log: [] },
+  { id: "INC-1", title: "Error reports flooded by blocked requests", sev: 3, kind: "sentry", phase: 3, started: daysAgo(26, 16, 40), responded: 210, mins: 260, lead: "Priya Nair", done: [0, 1, 2, 3], impact: "No effect on users.", log: [] }
+];
+
+/* docs/PRODUCTION_SMOKE_TEST_EVIDENCE_REGISTER.md. Results here are samples, not your real evidence. */
+const smokes = [
+  ["SMK-01", "Metadata refuses people who are not signed in"], ["SMK-02", "Metadata works when signed in"], ["SMK-03", "A link, its collection and tags save together"],
+  ["SMK-04", "Tags match whatever the letter case"], ["SMK-05", "The same link is not saved twice"], ["SMK-06", "Search and filters return the right links"],
+  ["SMK-07", "Offline saves sync when back online"], ["SMK-08", "Clear vault removes activity too"], ["SMK-09", "Search never shows another person's links"],
+  ["SMK-10", "Nobody can save into another person's collection"], ["SMK-11", "Nobody can delete another person's activity"]
+].map(([id, name]) => ({ id, name, state: "pass" }));
+
+/* docs/SUPABASE_BACKUP_AND_RECOVERY_RUNBOOK.md. The real schedule depends on the Supabase plan. */
+const backups = Array.from({ length: 14 }, (_, i) => ({ at: daysAgo(i, 3, 0), ok: i !== 9, mb: 48 - i }));
+const drill = [["Create a separate recovery project", true], ["Restore the latest backup into it", true], ["Check row counts and policies", false], ["Write down how traffic would move over", false], ["Record the time taken and tidy up", false]].map(([name, done]) => ({ name, done }));
+
+/* docs/PRODUCTION_ENVIRONMENT_REFERENCE.md. Only whether a value is set, never the value. */
+const envKeys = [
+  ["NEXT_PUBLIC_SUPABASE_URL", "Database address", "Browser", "set", "set", 76], ["NEXT_PUBLIC_SUPABASE_ANON_KEY", "Public database key", "Browser", "set", "set", 76],
+  ["SUPABASE_SERVICE_ROLE_KEY", "Admin and feedback routes", "Server", "set", "set", 28, "Supabase"], ["GITHUB_TOKEN", "GitHub previews", "Server", "set", "set", 112, "GitHub"],
+  ["YOUTUBE_API_KEY", "YouTube previews", "Server", "set", "missing", 64, "Google Cloud"], ["META_APP_TOKEN", "Instagram previews", "Server", "missing", "missing", null, "Meta"],
+  ["SENTRY_DSN", "Server error reports", "Server", "set", "set", 40], ["NEXT_PUBLIC_SENTRY_DSN", "Browser error reports", "Browser", "set", "set", 40],
+  ["SENTRY_AUTH_TOKEN", "Readable error reports", "Build", "set", "missing", 40, "Sentry"], ["METADATA_EXTRACTION_DEADLINE_MS", "Lookup time limit", "Server", "default", "default", null],
+  ["ALLOW_DEV_METADATA_TEST_AUTH", "Test sign-in. Must stay off", "Server", "off", "off", null]
+].map(([id, use, where, prod, preview, age, provider]) => ({ id, use, where, prod, preview, age, provider }));
+
+Object.assign(SOURCES, {
+  incidents: [false, "New incidents table. Playbooks come from the incident runbook"],
+  smokes: [false, "New smoke_test_runs table. Test names come from the evidence register"],
+  backups: [false, "Supabase Management API. Confirm your plan includes daily backups first"],
+  keys: [false, "A server route that checks if each variable is set. It must never return a value"],
+  fbextra: [false, "Assignee, replies and duplicates need new columns or tables. Status, severity and notes exist"]
+});

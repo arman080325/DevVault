@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>DevVault admin console</title>
-<meta name="claude:search" content="Clickable front-end prototype of the DevVault admin console. An admin triages beta feedback, manages testers and users, watches link metadata and system health, and tracks what still blocks version 1 on a progress ring with goal gauges. Moving flow diagrams show link lookups and system traffic. Parchment, espresso and rust palette in light and dark. Also called an admin dashboard or back office. All data is sample data.">
+<meta name="claude:search" content="Clickable front-end prototype of the DevVault admin console. An admin triages beta feedback, manages testers and users, watches link metadata and system health, runs incidents from playbooks, checks backups and keys, and tracks what still blocks version 1 on a progress ring with goal gauges. Moving flow diagrams show link lookups and system traffic. Includes page states and a live design system for building it. Parchment, espresso and rust palette in light and dark. Also called an admin dashboard or back office. All data is sample data.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,500&display=swap">
@@ -22,7 +22,7 @@
     </div>
     <span class="pill" id="pill" aria-hidden="true"></span>
     <nav id="nav" aria-label="Admin sections"></nav>
-    <div class="me"><span class="ava">AL</span><span><b>Alex Lin</b><small>Admin</small></span></div>
+    <div class="me-wrap"><div class="me-pop" id="me-pop" hidden></div><button class="me" id="me" data-act="me" aria-expanded="false" aria-controls="me-pop"><span class="ava">AL</span><span><b>Alex Lin</b><small>Admin</small></span></button></div>
   </aside>
   <div class="scrim" data-act="nav-close"></div>
   <div class="body">
@@ -47,6 +47,7 @@
 <script src="ui.js"></script>
 <script src="diagrams.js"></script>
 <script src="views.js"></script>
+<script src="ops.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
