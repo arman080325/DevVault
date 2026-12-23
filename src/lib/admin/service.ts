@@ -636,24 +636,65 @@ export async function handleAdminAccessUpdate(
 
   try {
     if (action === "revoke") {
-      const { count, error: countErr } = await auth.adminSupabase
-        .from("user_roles")
-        .select("user_id", { count: "exact", head: true })
-        .eq("role", "admin");
-      if (countErr) return internalErrorResponse("Unable to verify admin count.");
-      if ((count ?? 0) <= 1) {
-        return NextResponse.json(
-          { error: "Conflict", code: "LAST_ADMIN_PROTECTED", message: "Cannot remove the last administrator." },
-          { status: 409, headers: NO_STORE_HEADERS }
+      let rpcHandled = false;
+      const rpcClient = auth.adminSupabase as unknown as {
+        rpc?: (
+          fn: string,
+          args: Record<string, unknown>
+        ) => Promise<{ data: string | null; error: { code?: string; message?: string } | null }>;
+      };
+
+      if (typeof rpcClient.rpc === "function") {
+        const { data: rpcStatus, error: rpcErr } = await rpcClient.rpc(
+          "revoke_admin_role_safe",
+          {
+            p_target_user_id: userId,
+            p_actor_id: auth.user.id,
+          }
         );
+
+        if (!rpcErr) {
+          rpcHandled = true;
+          if (rpcStatus === "SELF_REVOKE_DENIED") {
+            return NextResponse.json(
+              { error: "Conflict", code: "SELF_REVOKE_DENIED", message: "You cannot remove your own admin access." },
+              { status: 409, headers: NO_STORE_HEADERS }
+            );
+          }
+          if (rpcStatus === "LAST_ADMIN_PROTECTED") {
+            return NextResponse.json(
+              { error: "Conflict", code: "LAST_ADMIN_PROTECTED", message: "Cannot remove the last administrator." },
+              { status: 409, headers: NO_STORE_HEADERS }
+            );
+          }
+          if (rpcStatus !== "OK") {
+            return internalErrorResponse("Unable to revoke admin role.");
+          }
+        } else if (rpcErr.code !== "PGRST202" && rpcErr.code !== "42883") {
+          return internalErrorResponse("Unable to revoke admin role.");
+        }
       }
 
-      const { error } = await auth.adminSupabase
-        .from("user_roles")
-        .delete()
-        .eq("user_id", userId)
-        .eq("role", "admin");
-      if (error) return internalErrorResponse("Unable to revoke admin role.");
+      if (!rpcHandled) {
+        const { count, error: countErr } = await auth.adminSupabase
+          .from("user_roles")
+          .select("user_id", { count: "exact", head: true })
+          .eq("role", "admin");
+        if (countErr) return internalErrorResponse("Unable to verify admin count.");
+        if ((count ?? 0) <= 1) {
+          return NextResponse.json(
+            { error: "Conflict", code: "LAST_ADMIN_PROTECTED", message: "Cannot remove the last administrator." },
+            { status: 409, headers: NO_STORE_HEADERS }
+          );
+        }
+
+        const { error } = await auth.adminSupabase
+          .from("user_roles")
+          .delete()
+          .eq("user_id", userId)
+          .eq("role", "admin");
+        if (error) return internalErrorResponse("Unable to revoke admin role.");
+      }
 
       await recordAuditLog(auth.adminSupabase, {
         actor: auth.user,

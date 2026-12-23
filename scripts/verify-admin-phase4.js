@@ -589,6 +589,8 @@ async function main() {
     assert.ok(sql.includes("revoke_admin_role_safe"));
     assert.ok(sql.includes("ENABLE ROW LEVEL SECURITY"));
     assert.ok(sql.includes("REVOKE ALL ON TABLE public.%I FROM authenticated"));
+    const svcSrc = fs.readFileSync(path.join(ROOT_DIR, "src/lib/admin/service.ts"), "utf8");
+    assert.ok(svcSrc.includes('"revoke_admin_role_safe"'));
   });
 
   console.log(
