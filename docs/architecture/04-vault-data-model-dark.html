@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vault data model</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Instrument Sans',system-ui,sans-serif;background:#191613;color:#f1ece2;min-height:100vh;padding:3rem 2rem;line-height:1.55}
+main{max-width:1280px;margin:0 auto}
+.eyebrow{font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:.7rem;letter-spacing:.12em;color:#b0a79c;margin-bottom:.75rem}
+h1,h2{font-family:'Newsreader',Georgia,serif;font-weight:400;letter-spacing:-.02em;line-height:1.12;text-wrap:balance}
+h1{font-size:clamp(1.75rem,3vw + 1rem,2.5rem)}h2{font-size:clamp(1.5rem,2vw + 1rem,2rem)}
+.lede{color:#b0a79c;max-width:64ch;margin:.5rem 0 1.75rem}
+.diagram-container{overflow-x:auto}
+.diagram-container:focus-visible,a:focus-visible,button:focus-visible{outline:2px solid #e88c74;outline-offset:3px}
+.notes{list-style:none;margin-top:1.25rem;padding-top:1rem;border-top:1px solid #3c3730;display:grid;gap:.6rem;color:#b0a79c;font-size:.9375rem}
+.notes li{max-width:78ch}a{color:#4db8d0}
+@media(max-width:700px){body{padding:2rem 1rem}}
+svg{display:block;width:100%;min-width:1080px;height:auto}
+@media print{.diagram-container{overflow-x:visible}svg{min-width:0}}
+</style>
+</head>
+<body>
+<main>
+<p class="eyebrow">DATA MODEL · 16B45CF</p>
+<h1>What a vault is made of</h1>
+<p class="lede">A saved link is a “resource”. Everything else exists to group it, label it, find it again or record what happened to it.</p>
+<div class="diagram-container" role="region" tabindex="0" aria-label="Vault data model, scrolls sideways on small screens">
+<svg viewBox="0 16 1080 680" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="vault-data-model-title vault-data-model-desc">
+<title id="vault-data-model-title">Vault data model</title>
+<desc id="vault-data-model-desc">A profile owns resources, collections, tags, saved searches and activity, with two join tables linking resources to collections and tags.</desc>
+<defs>
+<marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 8 3, 0 6" fill="#b0a79c"/></marker>
+<marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 8 3, 0 6" fill="#e88c74"/></marker>
+<marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 8 3, 0 6" fill="#4db8d0"/></marker>
+<marker id="arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="#b0a79c" stroke-width="1.2"/></marker>
+</defs>
+<rect x="0" y="16" width="1080" height="680" fill="#191613"/>
+<path d="M 144,216 V 146" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 144,330 V 408" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 248,244 H 296 Q 304,244 304,236 V 112 Q 304,104 312,104 H 424" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 248,272 H 424" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 248,300 H 296 Q 304,300 304,308 V 536 Q 304,544 312,544 H 424" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 424,368 H 368 Q 360,368 360,376 V 448 Q 360,456 352,456 H 312 a 8,8 0 0,0 -16,0 H 248" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 640,104 H 808" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 640,256 H 712 Q 720,256 720,248 V 140 Q 720,132 728,132 H 808" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 640,360 H 712 Q 720,360 720,368 V 508 Q 720,516 728,516 H 808" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 640,544 H 808" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="149.0" y="197" width="11.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="152" y="206" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">1</text>
+<rect x="149.0" y="157" width="11.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="152" y="166" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">N</text>
+<rect x="149.0" y="335" width="11.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="152" y="344" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">1</text>
+<rect x="149.0" y="391" width="11.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="152" y="400" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">N</text>
+<rect x="256.4" y="229" width="11.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="262" y="238" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1</text>
+<rect x="404.4" y="89" width="11.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="410" y="98" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="256.4" y="257" width="11.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="262" y="266" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1</text>
+<rect x="404.4" y="257" width="11.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="410" y="266" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="256.4" y="307" width="11.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="262" y="316" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1</text>
+<rect x="404.4" y="529" width="11.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="410" y="538" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="394.4" y="353" width="27.2" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="408" y="362" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">0..1</text>
+<rect x="258.4" y="441" width="11.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="264" y="450" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="648.4" y="89" width="11.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="654" y="98" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1</text>
+<rect x="788.4" y="89" width="11.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="794" y="98" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="648.4" y="241" width="11.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="654" y="250" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1</text>
+<rect x="788.4" y="139" width="11.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="794" y="148" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="648.4" y="345" width="11.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="654" y="354" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1</text>
+<rect x="788.4" y="501" width="11.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="794" y="510" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="648.4" y="551" width="11.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="654" y="560" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1</text>
+<rect x="788.4" y="551" width="11.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="794" y="560" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="40" y="60" width="208" height="86" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<text x="52" y="81" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">saved_searches</text>
+<line x1="40" y1="92" x2="248" y2="92" stroke="#b0a79c" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="52" y="108" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">→ user_id</text>
+<text x="52" y="122" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">name, filters, sort_order</text>
+<text x="52" y="136" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">last_used_at</text>
+<rect x="40" y="216" width="208" height="114" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<text x="52" y="237" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">profiles</text>
+<line x1="40" y1="248" x2="248" y2="248" stroke="#b0a79c" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="52" y="264" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace"># id = auth.users.id</text>
+<text x="52" y="278" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">full_name, email</text>
+<text x="52" y="292" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">avatar_path</text>
+<text x="52" y="306" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">role_title</text>
+<text x="52" y="320" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">created_at</text>
+<rect x="40" y="408" width="208" height="114" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<text x="52" y="429" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">activity_events</text>
+<line x1="40" y1="440" x2="248" y2="440" stroke="#b0a79c" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="52" y="456" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
+<text x="52" y="470" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">→ user_id</text>
+<text x="52" y="484" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">→ resource_id, optional</text>
+<text x="52" y="498" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">event_type</text>
+<text x="52" y="512" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">metadata</text>
+<rect x="424" y="56" width="216" height="100" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<text x="436" y="77" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">collections</text>
+<line x1="424" y1="88" x2="640" y2="88" stroke="#b0a79c" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="436" y="104" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
+<text x="436" y="118" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">→ user_id</text>
+<text x="436" y="132" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">name, one per user</text>
+<text x="436" y="146" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">cover_tone</text>
+<rect x="424" y="216" width="216" height="170" rx="6" fill="#45291f" stroke="#e88c74" stroke-width="1"/>
+<text x="436" y="237" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">resources</text>
+<line x1="424" y1="248" x2="640" y2="248" stroke="#e88c74" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="436" y="264" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
+<text x="436" y="278" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">→ user_id</text>
+<text x="436" y="292" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">title, description</text>
+<text x="436" y="306" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">original_url</text>
+<text x="436" y="320" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">normalized_url, one per user</text>
+<text x="436" y="334" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">platform, category</text>
+<text x="436" y="348" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">status, progress</text>
+<text x="436" y="362" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">personal_notes</text>
+<text x="436" y="376" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">is_pinned, is_favorite</text>
+<rect x="424" y="488" width="216" height="100" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<text x="436" y="509" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">tags</text>
+<line x1="424" y1="520" x2="640" y2="520" stroke="#b0a79c" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="436" y="536" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
+<text x="436" y="550" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">→ user_id</text>
+<text x="436" y="564" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">name, one per user</text>
+<text x="436" y="578" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">created_at</text>
+<rect x="808" y="72" width="224" height="86" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<text x="820" y="93" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">collection_resources</text>
+<line x1="808" y1="104" x2="1032" y2="104" stroke="#b0a79c" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="820" y="120" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
+<text x="820" y="134" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">→ collection_id</text>
+<text x="820" y="148" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">→ resource_id</text>
+<rect x="808" y="484" width="224" height="86" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<text x="820" y="505" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">resource_tags</text>
+<line x1="808" y1="516" x2="1032" y2="516" stroke="#b0a79c" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="820" y="532" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">→ resource_id</text>
+<text x="820" y="546" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">→ tag_id</text>
+<text x="820" y="560" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace"># both ids together</text>
+<line x1="40" y1="632" x2="1040" y2="632" stroke="#3c3730" stroke-width="0.8"/>
+<rect x="40" y="648" width="20" height="12" rx="3" fill="#45291f" stroke="#e88c74" stroke-width="1"/>
+<text x="72" y="658" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">Centre of the model</text>
+<rect x="202.60000000000002" y="648" width="20" height="12" rx="3" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<text x="234.60000000000002" y="658" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">Vault table</text>
+<line x1="322.0" y1="654" x2="346.0" y2="654" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="354.0" y="658" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">One to many, arrow points at the many side</text>
+<text x="620" y="658" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace"># key    → link to another table</text>
+</svg>
+</div>
+<ul class="notes"><li>All eight tables use row level security. Six carry the owner’s id, and the two join tables check the owner of the rows they connect.</li><li>A user cannot hold the same link twice: the pair (user, cleaned-up URL) must be unique.</li><li>Deleting a resource clears its links to tags and collections but keeps its activity history.</li></ul>
+</main>
+</body>
+</html>

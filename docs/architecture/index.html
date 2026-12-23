@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DevVault architecture</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--paper:#f5f1e9;--card:#fffcf6;--sunk:#eee8de;--ink:#29241f;--muted:#685f55;--soft:#6f665b;--rule:#d8cfc1;--accent:#a5432d;--tint:#f1dfd9;--link:#00657f;--wash:#f2eee6;--zone:#e2dace;}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--paper:#191613;--card:#211e1a;--sunk:#2c2823;--ink:#f1ece2;--muted:#b0a79c;--soft:#a39a8e;--rule:#3c3730;--accent:#e88c74;--tint:#45291f;--link:#4db8d0;--wash:#1d1a16;--zone:#35302a;}}
+:root[data-theme="light"]{color-scheme:light;--paper:#f5f1e9;--card:#fffcf6;--sunk:#eee8de;--ink:#29241f;--muted:#685f55;--soft:#6f665b;--rule:#d8cfc1;--accent:#a5432d;--tint:#f1dfd9;--link:#00657f;--wash:#f2eee6;--zone:#e2dace;}
+:root[data-theme="dark"]{color-scheme:dark;--paper:#191613;--card:#211e1a;--sunk:#2c2823;--ink:#f1ece2;--muted:#b0a79c;--soft:#a39a8e;--rule:#3c3730;--accent:#e88c74;--tint:#45291f;--link:#4db8d0;--wash:#1d1a16;--zone:#35302a;}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Instrument Sans',system-ui,sans-serif;background:var(--paper);color:var(--ink);min-height:100vh;padding:3rem 2rem;line-height:1.55}
+main{max-width:1280px;margin:0 auto}
+.eyebrow{font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:.7rem;letter-spacing:.12em;color:var(--muted);margin-bottom:.75rem}
+h1,h2{font-family:'Newsreader',Georgia,serif;font-weight:400;letter-spacing:-.02em;line-height:1.12;text-wrap:balance}
+h1{font-size:clamp(1.75rem,3vw + 1rem,2.5rem)}h2{font-size:clamp(1.5rem,2vw + 1rem,2rem)}
+.lede{color:var(--muted);max-width:64ch;margin:.5rem 0 1.75rem}
+.diagram-container{overflow-x:auto}
+.diagram-container:focus-visible,a:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.notes{list-style:none;margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--rule);display:grid;gap:.6rem;color:var(--muted);font-size:.9375rem}
+.notes li{max-width:78ch}a{color:var(--link)}
+@media(max-width:700px){body{padding:2rem 1rem}}
+svg{display:block;width:100%;height:auto}
+section{margin-top:5rem;scroll-margin-top:1.5rem}
+nav{border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:1rem 0;columns:2;column-gap:3rem;max-width:64rem}
+nav a{display:block;padding:.3rem 0;color:var(--ink);text-decoration:none;break-inside:avoid}nav a:hover{color:var(--accent)}
+@media(max-width:700px){nav{columns:1}section{margin-top:3.5rem}}
+@media print{.diagram-container{overflow-x:visible}.diagram-container svg{min-width:0!important}nav{display:none}section{break-before:page;margin:0}}
+</style>
+</head>
+<body>
+<main>
+<h1>DevVault architecture</h1>
+<p class="lede">Seven diagrams drawn from the code on main at commit 16b45cf. Each one has its own key, and anything marked “not merged” is not live yet. The code reference for each connection is in README.md, next to this page.</p>
+<nav aria-label="Diagrams"><a href="#system-architecture">How DevVault fits together</a><a href="#save-a-link">What happens when you save a link</a><a href="#offline-sync">How an offline save reaches the cloud</a><a href="#vault-data-model">What a vault is made of</a><a href="#beta-and-admin-data">What the beta programme records</a><a href="#access-boundaries">What stands between a request and your data</a><a href="#beta-to-product">What changes between today and the product</a></nav>
+<section id="system-architecture">
+<h2>How DevVault fits together</h2>
+<p class="lede">The browser app does most of the work and talks to Supabase directly. The Vercel server only handles jobs a browser must not do itself.</p>
+<div class="diagram-container" role="region" tabindex="0" aria-label="DevVault system architecture, scrolls sideways on small screens">
+<svg style="min-width:1280px" viewBox="0 24 1280 872" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="system-architecture-title system-architecture-desc">
+<title id="system-architecture-title">DevVault system architecture</title>
+<desc id="system-architecture-desc">The browser app reads and writes the Supabase database directly under row level security, while a small Vercel server handles link metadata, beta feedback and telemetry.</desc>
+<defs>
+<marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 8 3, 0 6" fill="var(--muted)"/></marker>
+<marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 8 3, 0 6" fill="var(--accent)"/></marker>
+<marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 8 3, 0 6" fill="var(--link)"/></marker>
+<marker id="arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="var(--muted)" stroke-width="1.2"/></marker>
+</defs>
+<rect x="0" y="24" width="1280" height="872" fill="var(--paper)"/>
+<rect x="200" y="56" width="1040" height="240" rx="8" fill="var(--wash)" stroke="var(--zone)" stroke-width="1"/>
+<text x="216" y="76" fill="var(--soft)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.12em">BROWSER · INSTALLABLE APP</text>
+<rect x="200" y="384" width="592" height="456" rx="8" fill="var(--wash)" stroke="var(--zone)" stroke-width="1"/>
+<text x="216" y="404" fill="var(--soft)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.12em">VERCEL · NEXT.JS SERVER</text>
+<rect x="816" y="384" width="424" height="456" rx="8" fill="var(--wash)" stroke="var(--zone)" stroke-width="1"/>
+<text x="1156" y="404" fill="var(--soft)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.12em">SUPABASE</text>
+<path d="M 152,124 H 552 Q 560,124 560,132 V 216" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 456,244 H 384" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 664,244 H 744" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 800,216 V 152" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 960,216 V 152" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 1088,216 V 152" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 368,272 V 424" fill="none" stroke="var(--link)" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 512,272 V 424" fill="none" stroke="var(--link)" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 648,272 V 424" fill="none" stroke="var(--link)" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 864,272 V 424" fill="none" stroke="var(--link)" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 956,272 V 544" fill="none" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+<path d="M 988,272 V 424" fill="none" stroke="var(--link)" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 1120,272 V 544" fill="none" stroke="var(--link)" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 1032,480 V 544" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 512,480 V 544" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 432,572 H 384" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 224,572 H 152" fill="none" stroke="var(--link)" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 512,600 V 684 Q 512,692 504,692 H 384" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 224,692 H 152" fill="none" stroke="var(--link)" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-link)"/>
+<path d="M 152,452 H 224" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 752,480 V 564 Q 752,572 760,572 H 840" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 720,480 V 684 Q 720,692 728,692 H 840" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 696,780 H 1132 Q 1140,780 1140,772 V 624" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="306.6" y="107" width="74.9" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="344" y="116" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">OPENS THE APP</text>
+<rect x="393.1" y="225" width="53.7" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="420" y="234" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">REGISTERS</text>
+<rect x="669.2" y="225" width="69.6" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="704" y="234" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">READ / WRITE</text>
+<rect x="762.5" y="179" width="32.5" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="792" y="188" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="end" letter-spacing="0.06em">CACHE</text>
+<rect x="885.4" y="179" width="69.6" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="952" y="188" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="end" letter-spacing="0.06em">OFFLINE SAVE</text>
+<rect x="1093.0" y="179" width="64.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="1096" y="188" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">LEASE ITEMS</text>
+<rect x="373.0" y="331" width="74.9" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="376" y="340" fill="var(--link)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">NETWORK FIRST</text>
+<rect x="517.0" y="331" width="64.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="520" y="340" fill="var(--link)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">PASTED LINK</text>
+<rect x="653.0" y="331" width="74.9" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="656" y="340" fill="var(--link)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">BETA FEEDBACK</text>
+<rect x="815.9" y="331" width="43.1" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="856" y="340" fill="var(--link)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="end" letter-spacing="0.06em">AVATARS</text>
+<rect x="897.3" y="331" width="53.7" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="948" y="340" fill="var(--accent)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="end" letter-spacing="0.06em">SQL + RPC</text>
+<rect x="993.0" y="331" width="43.1" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="996" y="340" fill="var(--link)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">SIGN IN</text>
+<rect x="1125.0" y="331" width="37.8" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="1128" y="340" fill="var(--link)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">REPLAY</text>
+<rect x="1037.0" y="507" width="64.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="1040" y="516" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">NEW PROFILE</text>
+<rect x="517.0" y="507" width="59.0" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="520" y="516" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">VALID LINK</text>
+<rect x="163.8" y="553" width="32.5" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="180" y="562" fill="var(--link)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">HTTPS</text>
+<rect x="429.1" y="673" width="37.8" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="448" y="682" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">EVENTS</text>
+<rect x="161.1" y="673" width="37.8" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="180" y="682" fill="var(--link)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">IF SET</text>
+<rect x="161.1" y="433" width="37.8" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="180" y="442" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">DEPLOY</text>
+<rect x="885.2" y="763" width="69.6" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="920" y="772" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SERVICE ROLE</text>
+<rect x="40" y="96" width="112" height="56" rx="6" fill="var(--sunk)" stroke="var(--soft)" stroke-width="1"/>
+<rect x="48" y="102" width="28" height="12" rx="2" fill="none" stroke="var(--soft)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="62.0" y="111" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">USER</text>
+<text x="96" y="128" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">You</text>
+<text x="96" y="142" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">phone or desktop</text>
+<rect x="720" y="96" width="168" height="56" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="728" y="102" width="32" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="744.0" y="111" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CACHE</text>
+<text x="804" y="128" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Local cache</text>
+<text x="804" y="142" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">localStorage, per user</text>
+<rect x="912" y="96" width="240" height="56" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="920" y="102" width="32" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="936.0" y="111" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">QUEUE</text>
+<text x="1032" y="128" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Offline queue</text>
+<text x="1032" y="142" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">IndexedDB: devvault_pwa_db</text>
+<rect x="224" y="216" width="160" height="56" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="232" y="222" width="24" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="244.0" y="231" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">PWA</text>
+<text x="304" y="248" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Service worker</text>
+<text x="304" y="262" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">public/sw.js</text>
+<rect x="456" y="216" width="208" height="56" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="464" y="222" width="18" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="473.0" y="231" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">UI</text>
+<text x="560" y="248" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">App shell and six views</text>
+<text x="560" y="262" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">src/app/page.tsx</text>
+<rect x="744" y="216" width="256" height="56" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="752" y="222" width="28" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="766.0" y="231" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DATA</text>
+<text x="872" y="248" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Services</text>
+<text x="872" y="262" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">src/services, Supabase client</text>
+<rect x="1064" y="216" width="152" height="56" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="1072" y="222" width="28" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="1086.0" y="231" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SYNC</text>
+<text x="1140" y="248" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Sync engine</text>
+<text x="1140" y="262" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">offline-sync-service</text>
+<rect x="40" y="424" width="112" height="56" rx="6" fill="var(--sunk)" stroke="var(--soft)" stroke-width="1"/>
+<rect x="48" y="430" width="18" height="12" rx="2" fill="none" stroke="var(--soft)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="57.0" y="439" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CI</text>
+<text x="96" y="456" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">GitHub</text>
+<text x="96" y="470" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">main branch + CI</text>
+<rect x="224" y="424" width="160" height="56" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="232" y="430" width="24" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="244.0" y="439" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">WEB</text>
+<text x="304" y="456" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Pages and assets</text>
+<text x="304" y="470" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">security headers, CSP</text>
+<rect x="432" y="424" width="168" height="56" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="440" y="430" width="24" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="452.0" y="439" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
+<text x="516" y="456" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Metadata API</text>
+<text x="516" y="470" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">session, 30 calls a min</text>
+<rect x="624" y="424" width="152" height="56" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="632" y="430" width="24" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="644.0" y="439" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
+<text x="700" y="456" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Feedback API</text>
+<text x="700" y="470" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">service role, server</text>
+<rect x="40" y="544" width="112" height="56" rx="6" fill="var(--sunk)" stroke="var(--soft)" stroke-width="1"/>
+<rect x="48" y="550" width="24" height="12" rx="2" fill="none" stroke="var(--soft)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="60.0" y="559" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+<text x="96" y="576" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Link sources</text>
+<text x="96" y="590" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">any public site</text>
+<rect x="224" y="544" width="160" height="56" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="232" y="550" width="28" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="246.0" y="559" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SSRF</text>
+<text x="304" y="576" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Safe fetch</text>
+<text x="304" y="590" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">blocks private IPs</text>
+<rect x="432" y="544" width="168" height="56" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="440" y="550" width="24" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="452.0" y="559" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">LIB</text>
+<text x="516" y="576" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Metadata engine</text>
+<text x="516" y="590" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">cache + 4 providers</text>
+<rect x="40" y="664" width="112" height="56" rx="6" fill="var(--sunk)" stroke="var(--soft)" stroke-width="1"/>
+<rect x="48" y="670" width="24" height="12" rx="2" fill="none" stroke="var(--soft)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="60.0" y="679" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+<text x="96" y="696" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Sentry</text>
+<text x="96" y="710" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">needs a DSN</text>
+<rect x="224" y="664" width="160" height="56" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="232" y="670" width="24" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="244.0" y="679" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">LOG</text>
+<text x="304" y="696" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Telemetry</text>
+<text x="304" y="710" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">removes private data</text>
+<rect x="456" y="752" width="240" height="56" rx="6" fill="var(--paper)" stroke="var(--soft)" stroke-width="1" stroke-dasharray="4,3"/>
+<rect x="464" y="758" width="28" height="12" rx="2" fill="none" stroke="var(--soft)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="478.0" y="767" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">PLAN</text>
+<text x="576" y="784" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Admin console</text>
+<text x="576" y="798" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">/admin: on a branch, not merged</text>
+<rect x="840" y="424" width="96" height="56" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="848" y="430" width="32" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="864.0" y="439" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">FILES</text>
+<text x="888" y="456" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Avatars</text>
+<text x="888" y="470" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">public files</text>
+<rect x="976" y="424" width="120" height="56" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="984" y="430" width="28" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="998.0" y="439" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">AUTH</text>
+<text x="1036" y="456" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Auth</text>
+<text x="1036" y="470" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">email + password</text>
+<rect x="840" y="544" width="376" height="80" rx="6" fill="var(--tint)" stroke="var(--accent)" stroke-width="1"/>
+<rect x="848" y="550" width="48" height="12" rx="2" fill="none" stroke="var(--accent)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="872.0" y="559" fill="var(--accent)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DATABASE</text>
+<text x="1028" y="581" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Postgres</text>
+<text x="1028" y="595" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">12 tables, every one with row level security</text>
+<text x="1028" y="608" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">search_user_resources · create_resource_atomic</text>
+<rect x="840" y="664" width="208" height="56" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="848" y="670" width="32" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="864.0" y="679" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">FILES</text>
+<text x="944" y="696" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Feedback files</text>
+<text x="944" y="710" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">private bucket</text>
+<line x1="40" y1="856" x2="1240" y2="856" stroke="var(--rule)" stroke-width="0.8"/>
+<line x1="40" y1="878" x2="64" y2="878" stroke="var(--accent)" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+<text x="72" y="882" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Main data path</text>
+<line x1="175.60000000000002" y1="878" x2="199.60000000000002" y2="878" stroke="var(--link)" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<text x="207.60000000000002" y="882" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Network call</text>
+<line x1="300.40000000000003" y1="878" x2="324.40000000000003" y2="878" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="332.40000000000003" y="882" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Inside the system</text>
+<line x1="452.20000000000005" y1="878" x2="476.20000000000005" y2="878" stroke="var(--link)" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-link)"/>
+<text x="484.20000000000005" y="882" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Optional</text>
+<rect x="555.4000000000001" y="872" width="20" height="12" rx="3" fill="var(--paper)" stroke="var(--soft)" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="587.4000000000001" y="882" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Built, not merged</text>
+<rect x="707.2" y="872" width="20" height="12" rx="3" fill="var(--sunk)" stroke="var(--soft)" stroke-width="1"/>
+<text x="739.2" y="882" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Outside DevVault</text>
+</svg>
+</div>
+<ul class="notes"><li>The highlighted path carries almost every read and write. No DevVault server sits on it, so row level security in Postgres is what keeps one user’s vault away from another’s.</li><li>The admin console is drawn dashed because it is built on its own branch but not merged, and its two database migrations are not applied to production.</li></ul>
+</section>
+<section id="save-a-link">
+<h2>What happens when you save a link</h2>
+<p class="lede">The server only looks up the title and image. The save itself goes from the browser to the database, or into the offline queue.</p>
+<div class="diagram-container" role="region" tabindex="0" aria-label="Saving a link, step by step, scrolls sideways on small screens">
+<svg style="min-width:1120px" viewBox="0 0 1120 760" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="save-a-link-title save-a-link-desc">
+<title id="save-a-link-title">Saving a link, step by step</title>
+<desc id="save-a-link-desc">The server looks up the pasted link, then the browser saves it straight to Supabase, or into the offline queue when the network is unavailable.</desc>
+<rect x="0" y="0" width="1120" height="760" fill="var(--paper)"/>
+<rect x="56" y="384" width="796" height="272" rx="4" fill="var(--wash)" stroke="var(--soft)" stroke-width="1" stroke-opacity="0.5"/>
+<line x1="120" y1="96" x2="120" y2="672" stroke="var(--rule)" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="340" y1="96" x2="340" y2="672" stroke="var(--rule)" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="560" y1="96" x2="560" y2="672" stroke="var(--rule)" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="780" y1="96" x2="780" y2="672" stroke="var(--rule)" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="1000" y1="96" x2="1000" y2="320" stroke="var(--rule)" stroke-width="1" stroke-dasharray="3,3"/>
+<rect x="336" y="120" width="8" height="528" fill="var(--sunk)" stroke="var(--muted)" stroke-width="0.8"/>
+<rect x="556" y="128" width="8" height="216" fill="var(--sunk)" stroke="var(--muted)" stroke-width="0.8"/>
+<rect x="776" y="168" width="8" height="40" fill="var(--sunk)" stroke="var(--muted)" stroke-width="0.8"/>
+<rect x="996" y="248" width="8" height="40" fill="var(--sunk)" stroke="var(--muted)" stroke-width="0.8"/>
+<rect x="776" y="440" width="8" height="96" fill="var(--sunk)" stroke="var(--muted)" stroke-width="0.8"/>
+<rect x="116" y="592" width="8" height="48" fill="var(--sunk)" stroke="var(--muted)" stroke-width="0.8"/>
+<line x1="64" y1="560" x2="844" y2="560" stroke="var(--soft)" stroke-width="1" stroke-dasharray="4,3" stroke-opacity="0.6"/>
+<path d="M 344,136 H 556" fill="none" stroke="var(--link)" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 564,176 H 776" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 776,200 H 564" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<path d="M 564,256 H 996" fill="none" stroke="var(--link)" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 996,280 H 564" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<path d="M 556,336 H 344" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<path d="M 344,448 H 776" fill="none" stroke="var(--link)" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 344,488 H 776" fill="none" stroke="var(--link)" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 776,528 H 344" fill="none" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+<path d="M 336,600 H 124" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 124,632 H 336" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="412.6" y="119" width="74.9" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="450" y="128" fill="var(--link)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1 PASTED LINK</text>
+<rect x="629.9" y="159" width="80.2" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="670" y="168" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">2 WHO IS THIS?</text>
+<rect x="651.1" y="183" width="37.8" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="670" y="192" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">3 USER</text>
+<rect x="855.2" y="239" width="69.6" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="890" y="248" fill="var(--link)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">4 SAFE FETCH</text>
+<rect x="849.9" y="287" width="80.2" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="890" y="296" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">5 TITLE, IMAGE</text>
+<rect x="417.9" y="319" width="64.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="450" y="328" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">6 FILL FORM</text>
+<rect x="415.2" y="431" width="69.6" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="450" y="440" fill="var(--link)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">7 DUPLICATE?</text>
+<rect x="420.5" y="471" width="59.0" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="450" y="480" fill="var(--link)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">8 SAVE ALL</text>
+<rect x="428.4" y="511" width="43.1" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="450" y="520" fill="var(--accent)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">9 SAVED</text>
+<rect x="197.8" y="583" width="64.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="230" y="592" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">10 QUEUE IT</text>
+<rect x="200.5" y="615" width="59.0" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="230" y="624" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">11 PENDING</text>
+<rect x="56" y="384" width="40" height="16" rx="2" fill="var(--paper)" stroke="var(--soft)" stroke-width="1" stroke-opacity="0.5"/>
+<rect x="48" y="40" width="144" height="56" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="120" y="66" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Offline queue</text>
+<text x="120" y="80" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">IndexedDB</text>
+<rect x="268" y="40" width="144" height="56" rx="6" fill="var(--tint)" stroke="var(--accent)" stroke-width="1"/>
+<text x="340" y="66" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Browser</text>
+<text x="340" y="80" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">Quick Capture</text>
+<rect x="488" y="40" width="144" height="56" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="560" y="66" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Metadata API</text>
+<text x="560" y="80" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">Vercel</text>
+<rect x="708" y="40" width="144" height="56" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="780" y="66" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Supabase</text>
+<text x="780" y="80" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">Auth + Postgres</text>
+<rect x="928" y="40" width="144" height="56" rx="6" fill="var(--sunk)" stroke="var(--soft)" stroke-width="1"/>
+<text x="1000" y="66" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Link source</text>
+<text x="1000" y="80" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">GitHub, web page</text>
+<text x="76" y="396" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.12em">ALT</text>
+<text x="132" y="396" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace">[online]</text>
+<text x="132" y="576" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace">[offline, or a temporary or sign-in error]</text>
+<text x="864" y="492" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">create_resource_atomic: resource,</text>
+<text x="864" y="506" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">tags, collection and activity</text>
+<text x="864" y="520" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">in one transaction</text>
+<line x1="40" y1="700" x2="1080" y2="700" stroke="var(--rule)" stroke-width="0.8"/>
+<line x1="40" y1="722" x2="64" y2="722" stroke="var(--link)" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<text x="72" y="726" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Network call</text>
+<line x1="164.8" y1="722" x2="188.8" y2="722" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="196.8" y="726" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Inside the system</text>
+<line x1="316.6" y1="722" x2="340.6" y2="722" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<text x="348.6" y="726" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Reply</text>
+<line x1="403.6" y1="722" x2="427.6" y2="722" stroke="var(--accent)" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+<text x="435.6" y="726" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Saved for good</text>
+</svg>
+</div>
+<ul class="notes"><li>If the lookup fails or times out, you can still type the details and save. Signed out, there is no lookup and the save stays on this device.</li><li>Known results come from a one-hour cache in server memory, so steps 4 and 5 are skipped.</li></ul>
+</section>
+<section id="offline-sync">
+<h2>How an offline save reaches the cloud</h2>
+<p class="lede">Each change made offline waits in IndexedDB. One browser tab at a time leases it, sends it and removes it once Supabase confirms.</p>
+<div class="diagram-container" role="region" tabindex="0" aria-label="Life of an offline save, scrolls sideways on small screens">
+<svg style="min-width:1000px" viewBox="0 80 1000 576" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="offline-sync-title offline-sync-desc">
+<title id="offline-sync-title">Life of an offline save</title>
+<desc id="offline-sync-desc">A queued save moves from pending to processing, then leaves the queue once Supabase confirms it, waits and retries, or stops as failed.</desc>
+<rect x="0" y="80" width="1000" height="576" fill="var(--paper)"/>
+<path d="M 62,152 H 152" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 320,140 H 448" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 448,168 H 320" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 616,152 H 760" fill="none" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+<path d="M 504,184 V 320" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 560,320 V 184" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 616,172 H 680 Q 688,172 688,180 V 344 Q 688,352 696,352 H 760" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 264,184 V 424 Q 264,432 272,432 H 808 Q 816,432 816,424 V 384" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 872,384 V 472 Q 872,480 864,480 H 208 Q 200,480 200,472 V 184" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<path d="M 928,152 H 948" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="73.8" y="133" width="64.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="106" y="142" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SAVE QUEUED</text>
+<rect x="351.9" y="121" width="64.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="384" y="130" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">LEASE TAKEN</text>
+<rect x="343.9" y="177" width="80.2" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="384" y="186" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">LEASE RELEASED</text>
+<rect x="661.1" y="133" width="53.7" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="688" y="142" fill="var(--accent)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">CONFIRMED</text>
+<rect x="424.1" y="247" width="74.9" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="496" y="256" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="end" letter-spacing="0.06em">TEMPORARY ERR</text>
+<rect x="565.0" y="247" width="69.6" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="568" y="256" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">WAIT IS OVER</text>
+<rect x="693.0" y="223" width="80.2" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="696" y="232" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">REJECTED OR 5×</text>
+<rect x="502.6" y="413" width="74.9" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="540" y="422" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PARENT FAILED</text>
+<rect x="502.6" y="461" width="74.9" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="540" y="470" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">NOT IN UI YET</text>
+<circle cx="56" cy="152" r="6" fill="var(--ink)"/>
+<rect x="152" y="120" width="168" height="64" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="236" y="150" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Pending</text>
+<text x="236" y="164" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">waits for a connection</text>
+<rect x="448" y="120" width="168" height="64" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="532" y="150" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Processing</text>
+<text x="532" y="164" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">one tab holds the lease</text>
+<rect x="760" y="120" width="168" height="64" rx="6" fill="var(--tint)" stroke="var(--accent)" stroke-width="1"/>
+<text x="844" y="150" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Saved, removed</text>
+<text x="844" y="164" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">row is in Postgres</text>
+<rect x="448" y="320" width="168" height="64" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="532" y="350" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Waiting to retry</text>
+<text x="532" y="364" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">1 s doubling, 60 s max</text>
+<rect x="760" y="320" width="168" height="64" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="844" y="350" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Failed</text>
+<text x="844" y="364" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">no automatic retry</text>
+<circle cx="956" cy="152" r="8" fill="none" stroke="var(--ink)" stroke-width="1"/><circle cx="956" cy="152" r="5" fill="var(--ink)"/>
+<text x="152" y="536" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">LEASE RELEASED: the sign-in expired mid-sync, or the lease ran out.</text>
+<text x="152" y="554" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">PARENT FAILED: the item needed another queued item first, such as its new collection.</text>
+<line x1="40" y1="592" x2="960" y2="592" stroke="var(--rule)" stroke-width="0.8"/>
+<line x1="40" y1="614" x2="64" y2="614" stroke="var(--accent)" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+<text x="72" y="618" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Normal ending</text>
+<line x1="170.2" y1="614" x2="194.2" y2="614" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="202.2" y="618" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Change of state</text>
+<line x1="311.2" y1="614" x2="335.2" y2="614" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<text x="343.2" y="618" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Code exists, no button</text>
+</svg>
+</div>
+<ul class="notes"><li>Gap to fix before launch: the code can reset a failed item to pending, but no screen calls it. Today a save that fails for good stays in the queue with no retry button.</li><li>Only one tab can hold an item’s lease, which lasts 45 seconds. If that tab closes, the next sync puts the item back to pending.</li><li>There is no timer. A waiting item is tried again at the next sync, which runs when you sign in, open the app or come back online.</li><li>The queue also defines a “conflict” status. Nothing sets it yet, so it is not drawn.</li></ul>
+</section>
+<section id="vault-data-model">
+<h2>What a vault is made of</h2>
+<p class="lede">A saved link is a “resource”. Everything else exists to group it, label it, find it again or record what happened to it.</p>
+<div class="diagram-container" role="region" tabindex="0" aria-label="Vault data model, scrolls sideways on small screens">
+<svg style="min-width:1080px" viewBox="0 16 1080 680" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="vault-data-model-title vault-data-model-desc">
+<title id="vault-data-model-title">Vault data model</title>
+<desc id="vault-data-model-desc">A profile owns resources, collections, tags, saved searches and activity, with two join tables linking resources to collections and tags.</desc>
+<rect x="0" y="16" width="1080" height="680" fill="var(--paper)"/>
+<path d="M 144,216 V 146" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 144,330 V 408" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 248,244 H 296 Q 304,244 304,236 V 112 Q 304,104 312,104 H 424" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 248,272 H 424" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 248,300 H 296 Q 304,300 304,308 V 536 Q 304,544 312,544 H 424" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 424,368 H 368 Q 360,368 360,376 V 448 Q 360,456 352,456 H 312 a 8,8 0 0,0 -16,0 H 248" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 640,104 H 808" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 640,256 H 712 Q 720,256 720,248 V 140 Q 720,132 728,132 H 808" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 640,360 H 712 Q 720,360 720,368 V 508 Q 720,516 728,516 H 808" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 640,544 H 808" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="149.0" y="197" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="152" y="206" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">1</text>
+<rect x="149.0" y="157" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="152" y="166" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">N</text>
+<rect x="149.0" y="335" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="152" y="344" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">1</text>
+<rect x="149.0" y="391" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="152" y="400" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">N</text>
+<rect x="256.4" y="229" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="262" y="238" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1</text>
+<rect x="404.4" y="89" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="410" y="98" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="256.4" y="257" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="262" y="266" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1</text>
+<rect x="404.4" y="257" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="410" y="266" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="256.4" y="307" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="262" y="316" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1</text>
+<rect x="404.4" y="529" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="410" y="538" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="394.4" y="353" width="27.2" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="408" y="362" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">0..1</text>
+<rect x="258.4" y="441" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="264" y="450" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="648.4" y="89" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="654" y="98" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1</text>
+<rect x="788.4" y="89" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="794" y="98" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="648.4" y="241" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="654" y="250" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1</text>
+<rect x="788.4" y="139" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="794" y="148" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="648.4" y="345" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="654" y="354" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1</text>
+<rect x="788.4" y="501" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="794" y="510" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="648.4" y="551" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="654" y="560" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1</text>
+<rect x="788.4" y="551" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="794" y="560" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="40" y="60" width="208" height="86" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="52" y="81" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">saved_searches</text>
+<line x1="40" y1="92" x2="248" y2="92" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="52" y="108" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">→ user_id</text>
+<text x="52" y="122" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">name, filters, sort_order</text>
+<text x="52" y="136" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">last_used_at</text>
+<rect x="40" y="216" width="208" height="114" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="52" y="237" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">profiles</text>
+<line x1="40" y1="248" x2="248" y2="248" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="52" y="264" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace"># id = auth.users.id</text>
+<text x="52" y="278" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">full_name, email</text>
+<text x="52" y="292" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">avatar_path</text>
+<text x="52" y="306" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">role_title</text>
+<text x="52" y="320" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">created_at</text>
+<rect x="40" y="408" width="208" height="114" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="52" y="429" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">activity_events</text>
+<line x1="40" y1="440" x2="248" y2="440" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="52" y="456" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
+<text x="52" y="470" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">→ user_id</text>
+<text x="52" y="484" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">→ resource_id, optional</text>
+<text x="52" y="498" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">event_type</text>
+<text x="52" y="512" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">metadata</text>
+<rect x="424" y="56" width="216" height="100" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="436" y="77" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">collections</text>
+<line x1="424" y1="88" x2="640" y2="88" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="436" y="104" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
+<text x="436" y="118" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">→ user_id</text>
+<text x="436" y="132" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">name, one per user</text>
+<text x="436" y="146" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">cover_tone</text>
+<rect x="424" y="216" width="216" height="170" rx="6" fill="var(--tint)" stroke="var(--accent)" stroke-width="1"/>
+<text x="436" y="237" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">resources</text>
+<line x1="424" y1="248" x2="640" y2="248" stroke="var(--accent)" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="436" y="264" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
+<text x="436" y="278" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">→ user_id</text>
+<text x="436" y="292" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">title, description</text>
+<text x="436" y="306" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">original_url</text>
+<text x="436" y="320" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">normalized_url, one per user</text>
+<text x="436" y="334" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">platform, category</text>
+<text x="436" y="348" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">status, progress</text>
+<text x="436" y="362" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">personal_notes</text>
+<text x="436" y="376" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">is_pinned, is_favorite</text>
+<rect x="424" y="488" width="216" height="100" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="436" y="509" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">tags</text>
+<line x1="424" y1="520" x2="640" y2="520" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="436" y="536" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
+<text x="436" y="550" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">→ user_id</text>
+<text x="436" y="564" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">name, one per user</text>
+<text x="436" y="578" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">created_at</text>
+<rect x="808" y="72" width="224" height="86" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="820" y="93" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">collection_resources</text>
+<line x1="808" y1="104" x2="1032" y2="104" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="820" y="120" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
+<text x="820" y="134" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">→ collection_id</text>
+<text x="820" y="148" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">→ resource_id</text>
+<rect x="808" y="484" width="224" height="86" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="820" y="505" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">resource_tags</text>
+<line x1="808" y1="516" x2="1032" y2="516" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="820" y="532" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">→ resource_id</text>
+<text x="820" y="546" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">→ tag_id</text>
+<text x="820" y="560" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace"># both ids together</text>
+<line x1="40" y1="632" x2="1040" y2="632" stroke="var(--rule)" stroke-width="0.8"/>
+<rect x="40" y="648" width="20" height="12" rx="3" fill="var(--tint)" stroke="var(--accent)" stroke-width="1"/>
+<text x="72" y="658" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Centre of the model</text>
+<rect x="202.60000000000002" y="648" width="20" height="12" rx="3" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="234.60000000000002" y="658" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Vault table</text>
+<line x1="322.0" y1="654" x2="346.0" y2="654" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="354.0" y="658" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">One to many, arrow points at the many side</text>
+<text x="620" y="658" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace"># key    → link to another table</text>
+</svg>
+</div>
+<ul class="notes"><li>All eight tables use row level security. Six carry the owner’s id, and the two join tables check the owner of the rows they connect.</li><li>A user cannot hold the same link twice: the pair (user, cleaned-up URL) must be unique.</li><li>Deleting a resource clears its links to tags and collections but keeps its activity history.</li></ul>
+</section>
+<section id="beta-and-admin-data">
+<h2>What the beta programme records</h2>
+<p class="lede">Only the server can reach these tables, apart from a user reading their own role. Dashed tables come with the admin console.</p>
+<div class="diagram-container" role="region" tabindex="0" aria-label="Beta programme and admin data, scrolls sideways on small screens">
+<svg style="min-width:1080px" viewBox="0 16 1080 616" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="beta-and-admin-data-title beta-and-admin-data-desc">
+<title id="beta-and-admin-data-title">Beta programme and admin data</title>
+<desc id="beta-and-admin-data-desc">Beta testers send feedback with attachments, and the unmerged admin branch adds replies and an audit log to the same model.</desc>
+<rect x="0" y="16" width="1080" height="616" fill="var(--paper)"/>
+<path d="M 144,208 V 156" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 144,308 V 392" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<path d="M 248,244 H 320 Q 328,244 328,236 V 116 Q 328,108 336,108 H 424" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 248,288 H 424" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 532,170 V 224" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 640,264 H 712 Q 720,264 720,256 V 132 Q 720,124 728,124 H 808" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 640,344 H 712 Q 720,344 720,352 V 416 Q 720,424 728,424 H 808" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="149.0" y="191" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="152" y="200" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">1</text>
+<rect x="149.0" y="165" width="27.2" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="152" y="174" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">0..1</text>
+<rect x="149.0" y="317" width="27.2" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="152" y="326" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">0..1</text>
+<rect x="149.0" y="375" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="152" y="384" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">N</text>
+<rect x="256.4" y="227" width="27.2" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="270" y="236" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">0..1</text>
+<rect x="404.4" y="93" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="410" y="102" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="256.4" y="273" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="262" y="282" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1</text>
+<rect x="404.4" y="273" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="410" y="282" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="537.0" y="177" width="27.2" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="540" y="186" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">0..1</text>
+<rect x="537.0" y="207" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="540" y="216" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">N</text>
+<rect x="648.4" y="249" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="654" y="258" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1</text>
+<rect x="788.4" y="109" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="794" y="118" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="648.4" y="329" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="654" y="338" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1</text>
+<rect x="788.4" y="409" width="11.3" height="12" rx="2" fill="var(--paper)" class="mask"/>
+<text x="794" y="418" fill="var(--muted)" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">N</text>
+<rect x="40" y="56" width="208" height="100" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="52" y="77" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">user_roles</text>
+<line x1="40" y1="88" x2="248" y2="88" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="52" y="104" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace"># user_id</text>
+<text x="52" y="118" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">role: admin only</text>
+<text x="52" y="132" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">→ granted_by</text>
+<text x="52" y="146" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">created_at</text>
+<rect x="40" y="208" width="208" height="100" rx="6" fill="var(--sunk)" stroke="var(--soft)" stroke-width="1"/>
+<text x="52" y="229" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Account</text>
+<line x1="40" y1="240" x2="248" y2="240" stroke="var(--soft)" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="52" y="256" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">auth.users.id</text>
+<text x="52" y="270" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">= profiles.id</text>
+<text x="52" y="284" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace"></text>
+<text x="52" y="298" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">managed by Supabase Auth</text>
+<rect x="40" y="392" width="208" height="114" rx="6" fill="var(--paper)" stroke="var(--soft)" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="52" y="413" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">admin_audit_log</text>
+<line x1="40" y1="424" x2="248" y2="424" stroke="var(--soft)" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="52" y="440" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
+<text x="52" y="454" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">→ actor_id</text>
+<text x="52" y="468" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">area, action</text>
+<text x="52" y="482" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">target_id</text>
+<text x="52" y="496" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">add only</text>
+<rect x="424" y="56" width="216" height="114" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="436" y="77" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">beta_testers</text>
+<line x1="424" y1="88" x2="640" y2="88" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="436" y="104" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
+<text x="436" y="118" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">→ user_id, optional</text>
+<text x="436" y="132" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">email</text>
+<text x="436" y="146" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">status: invited, active,</text>
+<text x="436" y="160" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">  revoked</text>
+<rect x="424" y="224" width="216" height="156" rx="6" fill="var(--tint)" stroke="var(--accent)" stroke-width="1"/>
+<text x="436" y="245" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">beta_feedback</text>
+<line x1="424" y1="256" x2="640" y2="256" stroke="var(--accent)" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="436" y="272" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
+<text x="436" y="286" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">→ user_id</text>
+<text x="436" y="300" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">→ beta_tester_id, optional</text>
+<text x="436" y="314" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">category, severity</text>
+<text x="436" y="328" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">title, description</text>
+<text x="436" y="342" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">status</text>
+<text x="436" y="356" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">browser and sync details</text>
+<text x="436" y="370" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">idempotency_key</text>
+<rect x="808" y="64" width="232" height="114" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="820" y="85" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">beta_feedback_attachments</text>
+<line x1="808" y1="96" x2="1040" y2="96" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="820" y="112" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
+<text x="820" y="126" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">→ feedback_id, → user_id</text>
+<text x="820" y="140" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">storage_path, private</text>
+<text x="820" y="154" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">mime_type</text>
+<text x="820" y="168" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">size_bytes, 5 MB at most</text>
+<rect x="808" y="376" width="232" height="100" rx="6" fill="var(--paper)" stroke="var(--soft)" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="820" y="397" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">beta_feedback_replies</text>
+<line x1="808" y1="408" x2="1040" y2="408" stroke="var(--soft)" stroke-width="0.8" stroke-opacity="0.45"/>
+<text x="820" y="424" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace"># id</text>
+<text x="820" y="438" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">→ feedback_id</text>
+<text x="820" y="452" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">→ author_id</text>
+<text x="820" y="466" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">body</text>
+<line x1="40" y1="568" x2="1040" y2="568" stroke="var(--rule)" stroke-width="0.8"/>
+<rect x="40" y="584" width="20" height="12" rx="3" fill="var(--tint)" stroke="var(--accent)" stroke-width="1"/>
+<text x="72" y="594" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Centre of the model</text>
+<rect x="202.60000000000002" y="584" width="20" height="12" rx="3" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="234.60000000000002" y="594" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">On main</text>
+<rect x="300.40000000000003" y="584" width="20" height="12" rx="3" fill="var(--paper)" stroke="var(--soft)" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="332.40000000000003" y="594" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Admin branch, not merged</text>
+<rect x="490.00000000000006" y="584" width="20" height="12" rx="3" fill="var(--sunk)" stroke="var(--soft)" stroke-width="1"/>
+<text x="522.0" y="594" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Supabase Auth</text>
+<line x1="620.2" y1="590" x2="644.2" y2="590" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="652.2" y="594" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">One to many</text>
+</svg>
+</div>
+<ul class="notes"><li>The admin branch also adds tables for incidents, incident updates, announcements, feature flags, release checks and app settings. None of them touches the feedback tables, so they are listed here and not drawn.</li><li>Audit entries can be added but not changed or deleted, even by the server’s own service role.</li><li>Neither admin migration has been applied to production yet.</li></ul>
+</section>
+<section id="access-boundaries">
+<h2>What stands between a request and your data</h2>
+<p class="lede">Nothing from the browser is trusted. Each path first checks who is asking, then limits what the request can reach. The service-role key stays on the server.</p>
+<div class="diagram-container" role="region" tabindex="0" aria-label="Who can reach what, scrolls sideways on small screens">
+<svg style="min-width:1200px" viewBox="0 0 1200 664" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="access-boundaries-title access-boundaries-desc">
+<title id="access-boundaries-title">Who can reach what</title>
+<desc id="access-boundaries-desc">Four request paths check the caller before reaching data: row level security guards the vault, and server checks guard lookups, feedback and admin work.</desc>
+<rect x="0" y="0" width="1200" height="664" fill="var(--paper)"/>
+<rect x="40" y="40" width="240" height="544" rx="8" fill="var(--wash)" stroke="var(--zone)" stroke-width="1"/>
+<text x="56" y="60" fill="var(--soft)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.12em">BROWSER · NOT TRUSTED</text>
+<rect x="328" y="40" width="512" height="544" rx="8" fill="var(--wash)" stroke="var(--zone)" stroke-width="1"/>
+<text x="344" y="60" fill="var(--soft)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.12em">CHECKS</text>
+<rect x="888" y="40" width="272" height="544" rx="8" fill="var(--wash)" stroke="var(--zone)" stroke-width="1"/>
+<text x="904" y="60" fill="var(--soft)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.12em">WHAT IT REACHES</text>
+<path d="M 264,124 H 344" fill="none" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+<path d="M 560,124 H 608" fill="none" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+<path d="M 824,124 H 904" fill="none" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+<path d="M 264,248 H 344" fill="none" stroke="var(--link)" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 560,248 H 608" fill="none" stroke="var(--link)" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 824,248 H 904" fill="none" stroke="var(--link)" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 264,372 H 344" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 560,372 H 608" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 824,372 H 904" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 264,496 H 344" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<path d="M 560,496 H 608" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<path d="M 824,496 H 904" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="56" y="88" width="208" height="72" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="64" y="94" width="18" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="73.0" y="103" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">UI</text>
+<text x="160" y="128" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Your vault</text>
+<text x="160" y="142" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">services, public anon key</text>
+<rect x="344" y="88" width="216" height="72" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="352" y="94" width="28" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="366.0" y="103" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">AUTH</text>
+<text x="452" y="128" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Sign-in token</text>
+<text x="452" y="142" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">checked by Supabase</text>
+<rect x="608" y="88" width="216" height="72" rx="6" fill="var(--tint)" stroke="var(--accent)" stroke-width="1"/>
+<rect x="616" y="94" width="38" height="12" rx="2" fill="none" stroke="var(--accent)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="635.0" y="103" fill="var(--accent)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">POLICY</text>
+<text x="716" y="128" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Row level security</text>
+<text x="716" y="142" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">row owner = auth.uid()</text>
+<rect x="904" y="88" width="240" height="72" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="912" y="94" width="48" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="936.0" y="103" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DATABASE</text>
+<text x="1024" y="128" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Vault tables</text>
+<text x="1024" y="142" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">your own rows only</text>
+<rect x="56" y="212" width="208" height="72" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="64" y="218" width="18" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="73.0" y="227" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">UI</text>
+<text x="160" y="252" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Link lookup</text>
+<text x="160" y="266" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">POST /api/metadata/extract</text>
+<rect x="344" y="212" width="216" height="72" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="352" y="218" width="24" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="364.0" y="227" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
+<text x="452" y="252" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Session + limit</text>
+<text x="452" y="266" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">30 a minute per user</text>
+<rect x="608" y="212" width="216" height="72" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="616" y="218" width="28" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="630.0" y="227" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SSRF</text>
+<text x="716" y="252" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Safe fetch</text>
+<text x="716" y="266" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">no private IPs, 1 MB cap</text>
+<rect x="904" y="212" width="240" height="72" rx="6" fill="var(--sunk)" stroke="var(--soft)" stroke-width="1"/>
+<rect x="912" y="218" width="24" height="12" rx="2" fill="none" stroke="var(--soft)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="924.0" y="227" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+<text x="1024" y="252" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Public websites</text>
+<text x="1024" y="266" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">title, image, description</text>
+<rect x="56" y="336" width="208" height="72" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="64" y="342" width="18" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="73.0" y="351" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">UI</text>
+<text x="160" y="376" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Beta feedback</text>
+<text x="160" y="390" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">POST /api/feedback</text>
+<rect x="344" y="336" width="216" height="72" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="352" y="342" width="24" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="364.0" y="351" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
+<text x="452" y="376" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Session + limit</text>
+<text x="452" y="390" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">testers and admins only</text>
+<rect x="608" y="336" width="216" height="72" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="616" y="342" width="24" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="628.0" y="351" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">KEY</text>
+<text x="716" y="376" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Service-role key</text>
+<text x="716" y="390" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">server only</text>
+<rect x="904" y="336" width="240" height="72" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<rect x="912" y="342" width="48" height="12" rx="2" fill="none" stroke="var(--muted)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="936.0" y="351" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DATABASE</text>
+<text x="1024" y="376" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Feedback tables</text>
+<text x="1024" y="390" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">and private file bucket</text>
+<rect x="56" y="460" width="208" height="72" rx="6" fill="var(--paper)" stroke="var(--soft)" stroke-width="1" stroke-dasharray="4,3"/>
+<rect x="64" y="466" width="18" height="12" rx="2" fill="none" stroke="var(--soft)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="73.0" y="475" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">UI</text>
+<text x="160" y="500" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Admin console</text>
+<text x="160" y="514" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">/admin, /api/admin</text>
+<rect x="344" y="460" width="216" height="72" rx="6" fill="var(--paper)" stroke="var(--soft)" stroke-width="1" stroke-dasharray="4,3"/>
+<rect x="352" y="466" width="32" height="12" rx="2" fill="none" stroke="var(--soft)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="368.0" y="475" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">GUARD</text>
+<text x="452" y="500" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">requireAdmin</text>
+<text x="452" y="514" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">role read from user_roles</text>
+<rect x="608" y="460" width="216" height="72" rx="6" fill="var(--paper)" stroke="var(--soft)" stroke-width="1" stroke-dasharray="4,3"/>
+<rect x="616" y="466" width="24" height="12" rx="2" fill="none" stroke="var(--soft)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="628.0" y="475" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">KEY</text>
+<text x="716" y="500" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Service-role key</text>
+<text x="716" y="514" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">changes go to the audit log</text>
+<rect x="904" y="460" width="240" height="72" rx="6" fill="var(--paper)" stroke="var(--soft)" stroke-width="1" stroke-dasharray="4,3"/>
+<rect x="912" y="466" width="48" height="12" rx="2" fill="none" stroke="var(--soft)" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="936.0" y="475" fill="var(--soft)" font-size="7" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DATABASE</text>
+<text x="1024" y="500" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Beta data + counts</text>
+<text x="1024" y="514" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">never vault contents</text>
+<line x1="40" y1="608" x2="1160" y2="608" stroke="var(--rule)" stroke-width="0.8"/>
+<line x1="40" y1="630" x2="64" y2="630" stroke="var(--accent)" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+<text x="72" y="634" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Everyday vault path</text>
+<line x1="202.60000000000002" y1="630" x2="226.60000000000002" y2="630" stroke="var(--link)" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<text x="234.60000000000002" y="634" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Leaves DevVault</text>
+<line x1="343.6" y1="630" x2="367.6" y2="630" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="375.6" y="634" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Server path, bypasses row level security</text>
+<rect x="619.6" y="624" width="20" height="12" rx="3" fill="var(--paper)" stroke="var(--soft)" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="651.6" y="634" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Built, not merged</text>
+</svg>
+</div>
+<ul class="notes"><li>On the first path the database makes the decision. A mistake in a policy would expose vaults directly, so policy tests matter more here than anywhere else.</li><li>The service-role key skips row level security. On the last two paths the server’s own checks are the only guard.</li><li>Rate limits are counted in each server instance’s memory, so the real limit rises as Vercel starts more instances. The code already has a slot for a shared store.</li></ul>
+</section>
+<section id="beta-to-product">
+<h2>What changes between today and the product</h2>
+<p class="lede">The core stays as it is. The product adds three pieces around it and fixes one limit in the server.</p>
+<div class="diagram-container" role="region" tabindex="0" aria-label="From today’s beta to the product, scrolls sideways on small screens">
+<svg style="min-width:1200px" viewBox="0 0 1200 632" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="beta-to-product-title beta-to-product-desc" data-diagram="architecture-delta">
+<title id="beta-to-product-title">From today’s beta to the product</title>
+<desc id="beta-to-product-desc">Compared with today, the product adds the admin console, an email provider and encrypted off-site backups, and moves rate limits to a shared store.</desc>
+<rect x="0" y="0" width="1200" height="632" fill="var(--paper)"/>
+<text x="24" y="32" fill="var(--ink)" font-size="14" font-family="'Instrument Sans', sans-serif" font-weight="600">Today</text>
+<text x="24" y="52" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">main at 16b45cf</text>
+<text x="424" y="32" fill="var(--ink)" font-size="14" font-family="'Instrument Sans', sans-serif" font-weight="600">Changes</text>
+<text x="424" y="52" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Three additions, one fix</text>
+<text x="816" y="32" fill="var(--ink)" font-size="14" font-family="'Instrument Sans', sans-serif" font-weight="600">Product</text>
+<text x="816" y="52" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Target, not live yet</text>
+<path d="M 400,16 V 536 M 792,16 V 536" stroke="var(--rule)" stroke-width="1"/>
+<g data-snapshot="before" transform="translate(24 88)" data-grid="360 400 4">
+<path data-kind="relationship" data-object-id="r1" data-status="unchanged" data-signature="https:lookup" data-from="app" data-to="server" d="M 92 64 V 112" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-kind="relationship" data-object-id="r2" data-status="unchanged" data-signature="https:rls" data-from="app" data-to="data" d="M 160 32 H 260 Q 268 32 268 40 V 112" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-kind="relationship" data-object-id="r3" data-status="unchanged" data-signature="service-role" data-from="server" data-to="data" d="M 160 144 H 200" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-kind="relationship" data-object-id="r4" data-status="unchanged" data-signature="events" data-from="server" data-to="sentry" d="M 92 176 V 224" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<g data-kind="component" data-object-id="app" data-status="unchanged" data-signature="app:v1"><rect data-role="bounds" x="24" y="0" width="136" height="64" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1.2"/><text x="36" y="16" fill="var(--soft)" font-size="7.5" font-family="'IBM Plex Mono', monospace">SAME</text><text x="36" y="36" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Browser app</text><text x="36" y="52" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">reads and writes</text></g>
+<g data-kind="component" data-object-id="server" data-status="changed" data-signature="server:v1;limits=memory"><rect data-role="bounds" x="24" y="112" width="136" height="64" rx="6" fill="var(--card)" stroke="var(--accent)" stroke-width="1.2"/><text x="36" y="128" fill="var(--accent)" font-size="7.5" font-family="'IBM Plex Mono', monospace">Δ CHANGED</text><text x="36" y="148" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Vercel server</text><text x="36" y="164" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">limits per instance</text></g>
+<g data-kind="component" data-object-id="data" data-status="unchanged" data-signature="supabase:v1"><rect data-role="bounds" x="200" y="112" width="136" height="64" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1.2"/><text x="212" y="128" fill="var(--soft)" font-size="7.5" font-family="'IBM Plex Mono', monospace">SAME</text><text x="212" y="148" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Supabase</text><text x="212" y="164" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">auth, data, files</text></g>
+<g data-kind="component" data-object-id="sentry" data-status="unchanged" data-signature="sentry:v1"><rect data-role="bounds" x="24" y="224" width="136" height="64" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1.2"/><text x="36" y="240" fill="var(--soft)" font-size="7.5" font-family="'IBM Plex Mono', monospace">SAME</text><text x="36" y="260" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Sentry</text><text x="36" y="276" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">error reports</text></g>
+</g>
+<g data-snapshot="after" transform="translate(816 88)" data-grid="360 400 4">
+<path data-kind="relationship" data-object-id="r1" data-status="unchanged" data-signature="https:lookup" data-from="app" data-to="server" d="M 92 64 V 112" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-kind="relationship" data-object-id="r2" data-status="unchanged" data-signature="https:rls" data-from="app" data-to="data" d="M 160 32 H 260 Q 268 32 268 40 V 112" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-kind="relationship" data-object-id="r3" data-status="unchanged" data-signature="service-role" data-from="server" data-to="data" d="M 160 144 H 200" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-kind="relationship" data-object-id="r4" data-status="unchanged" data-signature="events" data-from="server" data-to="sentry" d="M 92 176 V 224" fill="none" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-kind="relationship" data-object-id="r5" data-status="added" data-signature="service-role" data-from="admin" data-to="data" d="M 268 224 V 176" fill="none" stroke="var(--accent)" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
+<path data-kind="relationship" data-object-id="r6" data-status="added" data-signature="email" data-from="server" data-to="email" d="M 24 160 H 16 Q 8 160 8 168 V 360 Q 8 368 16 368 H 24" fill="none" stroke="var(--accent)" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
+<path data-kind="relationship" data-object-id="r7" data-status="added" data-signature="nightly" data-from="data" data-to="backup" d="M 336 144 H 344 Q 352 144 352 152 V 360 Q 352 368 344 368 H 336" fill="none" stroke="var(--accent)" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
+<g data-kind="component" data-object-id="app" data-status="unchanged" data-signature="app:v1"><rect data-role="bounds" x="24" y="0" width="136" height="64" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1.2"/><text x="36" y="16" fill="var(--soft)" font-size="7.5" font-family="'IBM Plex Mono', monospace">SAME</text><text x="36" y="36" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Browser app</text><text x="36" y="52" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">reads and writes</text></g>
+<g data-kind="component" data-object-id="server" data-status="changed" data-signature="server:v2;limits=shared"><rect data-role="bounds" x="24" y="112" width="136" height="64" rx="6" fill="var(--card)" stroke="var(--accent)" stroke-width="1.2"/><text x="36" y="128" fill="var(--accent)" font-size="7.5" font-family="'IBM Plex Mono', monospace">Δ CHANGED</text><text x="36" y="148" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Vercel server</text><text x="36" y="164" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">shared limits</text></g>
+<g data-kind="component" data-object-id="data" data-status="unchanged" data-signature="supabase:v1"><rect data-role="bounds" x="200" y="112" width="136" height="64" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1.2"/><text x="212" y="128" fill="var(--soft)" font-size="7.5" font-family="'IBM Plex Mono', monospace">SAME</text><text x="212" y="148" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Supabase</text><text x="212" y="164" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">auth, data, files</text></g>
+<g data-kind="component" data-object-id="sentry" data-status="unchanged" data-signature="sentry:v1"><rect data-role="bounds" x="24" y="224" width="136" height="64" rx="6" fill="var(--card)" stroke="var(--muted)" stroke-width="1.2"/><text x="36" y="240" fill="var(--soft)" font-size="7.5" font-family="'IBM Plex Mono', monospace">SAME</text><text x="36" y="260" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Sentry</text><text x="36" y="276" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">error reports</text></g>
+<g data-kind="component" data-object-id="admin" data-status="added" data-signature="admin:v1"><rect data-role="bounds" x="200" y="224" width="136" height="64" rx="6" fill="var(--tint)" stroke="var(--accent)" stroke-width="1.2"/><text x="212" y="240" fill="var(--accent)" font-size="7.5" font-family="'IBM Plex Mono', monospace">+ ADDED</text><text x="212" y="260" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Admin console</text><text x="212" y="276" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">built, not merged</text></g>
+<g data-kind="component" data-object-id="email" data-status="added" data-signature="email:v1"><rect data-role="bounds" x="24" y="336" width="136" height="64" rx="6" fill="var(--tint)" stroke="var(--accent)" stroke-width="1.2"/><text x="36" y="352" fill="var(--accent)" font-size="7.5" font-family="'IBM Plex Mono', monospace">+ ADDED</text><text x="36" y="372" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Email provider</text><text x="36" y="388" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">not chosen yet</text></g>
+<g data-kind="component" data-object-id="backup" data-status="added" data-signature="backup:v1"><rect data-role="bounds" x="200" y="336" width="136" height="64" rx="6" fill="var(--tint)" stroke="var(--accent)" stroke-width="1.2"/><text x="212" y="352" fill="var(--accent)" font-size="7.5" font-family="'IBM Plex Mono', monospace">+ ADDED</text><text x="212" y="372" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Off-site backups</text><text x="212" y="388" fill="var(--muted)" font-size="9" font-family="'IBM Plex Mono', monospace">encrypted copies</text></g>
+</g>
+<text data-change="CHANGED" data-target="server" x="424" y="104" fill="var(--accent)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">CHANGED · server<tspan x="424" y="121" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Rate limits move from each instance to one shared store</tspan><tspan x="424" y="136" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Interface ready; store not chosen</tspan></text>
+<text data-change="ADDED" data-target="admin" x="424" y="166" fill="var(--accent)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">ADDED · admin<tspan x="424" y="183" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Admin console for the beta programme</tspan><tspan x="424" y="198" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Built on its branch; needs merge + 2 migrations</tspan></text>
+<text data-change="ADDED" data-target="r5" x="424" y="228" fill="var(--accent)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">ADDED · r5<tspan x="424" y="245" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Admin reads beta data and counts</tspan><tspan x="424" y="260" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Service role, after requireAdmin</tspan></text>
+<text data-change="ADDED" data-target="email" x="424" y="290" fill="var(--accent)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">ADDED · email<tspan x="424" y="307" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Email provider for invitations</tspan><tspan x="424" y="322" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif" letter-spacing="0">No key set; invitations are records only</tspan></text>
+<text data-change="ADDED" data-target="r6" x="424" y="352" fill="var(--accent)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">ADDED · r6<tspan x="424" y="369" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Server sends invitations and replies</tspan><tspan x="424" y="384" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Proposed</tspan></text>
+<text data-change="ADDED" data-target="backup" x="424" y="414" fill="var(--accent)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">ADDED · backup<tspan x="424" y="431" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Off-site backups in Cloudflare R2</tspan><tspan x="424" y="446" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Bucket and keys ready; job not built</tspan></text>
+<text data-change="ADDED" data-target="r7" x="424" y="476" fill="var(--accent)" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">ADDED · r7<tspan x="424" y="493" fill="var(--ink)" font-size="12" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Scheduled encrypted export</tspan><tspan x="424" y="508" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Designed: daily, age-encrypted</tspan></text>
+<line x1="40" y1="568" x2="1160" y2="568" stroke="var(--rule)" stroke-width="0.8"/>
+<rect x="40" y="584" width="20" height="12" rx="3" fill="var(--card)" stroke="var(--muted)" stroke-width="1"/>
+<text x="72" y="594" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Stays the same</text>
+<rect x="175.60000000000002" y="584" width="20" height="12" rx="3" fill="var(--tint)" stroke="var(--accent)" stroke-width="1"/>
+<text x="207.60000000000002" y="594" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Added</text>
+<line x1="262.6" y1="590" x2="286.6" y2="590" stroke="var(--muted)" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="294.6" y="594" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">Exists today</text>
+<line x1="387.40000000000003" y1="590" x2="411.40000000000003" y2="590" stroke="var(--accent)" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
+<text x="419.40000000000003" y="594" fill="var(--muted)" font-size="10" font-family="'Instrument Sans', sans-serif">New connection</text>
+</svg>
+</div>
+<ul class="notes"><li>Only items with evidence in the repository appear here. The order and dates are yours to decide.</li><li>The README roadmap also lists a browser extension, and the admin reports mention stored telemetry. Neither has a design yet, so they are left out of the picture.</li></ul>
+</section>
+</main>
+</body>
+</html>

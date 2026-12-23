@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>From today’s beta to the product</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Instrument Sans',system-ui,sans-serif;background:#191613;color:#f1ece2;min-height:100vh;padding:3rem 2rem;line-height:1.55}
+main{max-width:1280px;margin:0 auto}
+.eyebrow{font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:.7rem;letter-spacing:.12em;color:#b0a79c;margin-bottom:.75rem}
+h1,h2{font-family:'Newsreader',Georgia,serif;font-weight:400;letter-spacing:-.02em;line-height:1.12;text-wrap:balance}
+h1{font-size:clamp(1.75rem,3vw + 1rem,2.5rem)}h2{font-size:clamp(1.5rem,2vw + 1rem,2rem)}
+.lede{color:#b0a79c;max-width:64ch;margin:.5rem 0 1.75rem}
+.diagram-container{overflow-x:auto}
+.diagram-container:focus-visible,a:focus-visible,button:focus-visible{outline:2px solid #e88c74;outline-offset:3px}
+.notes{list-style:none;margin-top:1.25rem;padding-top:1rem;border-top:1px solid #3c3730;display:grid;gap:.6rem;color:#b0a79c;font-size:.9375rem}
+.notes li{max-width:78ch}a{color:#4db8d0}
+@media(max-width:700px){body{padding:2rem 1rem}}
+svg{display:block;width:100%;min-width:1200px;height:auto}
+@media print{.diagram-container{overflow-x:visible}svg{min-width:0}}
+</style>
+</head>
+<body>
+<main>
+<p class="eyebrow">ARCHITECTURE DELTA · 16B45CF</p>
+<h1>What changes between today and the product</h1>
+<p class="lede">The core stays as it is. The product adds three pieces around it and fixes one limit in the server.</p>
+<div class="diagram-container" role="region" tabindex="0" aria-label="From today’s beta to the product, scrolls sideways on small screens">
+<svg viewBox="0 0 1200 632" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="beta-to-product-title beta-to-product-desc" data-diagram="architecture-delta">
+<title id="beta-to-product-title">From today’s beta to the product</title>
+<desc id="beta-to-product-desc">Compared with today, the product adds the admin console, an email provider and encrypted off-site backups, and moves rate limits to a shared store.</desc>
+<defs>
+<marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 8 3, 0 6" fill="#b0a79c"/></marker>
+<marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 8 3, 0 6" fill="#e88c74"/></marker>
+<marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 8 3, 0 6" fill="#4db8d0"/></marker>
+<marker id="arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="#b0a79c" stroke-width="1.2"/></marker>
+</defs>
+<rect x="0" y="0" width="1200" height="632" fill="#191613"/>
+<text x="24" y="32" fill="#f1ece2" font-size="14" font-family="'Instrument Sans', sans-serif" font-weight="600">Today</text>
+<text x="24" y="52" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">main at 16b45cf</text>
+<text x="424" y="32" fill="#f1ece2" font-size="14" font-family="'Instrument Sans', sans-serif" font-weight="600">Changes</text>
+<text x="424" y="52" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">Three additions, one fix</text>
+<text x="816" y="32" fill="#f1ece2" font-size="14" font-family="'Instrument Sans', sans-serif" font-weight="600">Product</text>
+<text x="816" y="52" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">Target, not live yet</text>
+<path d="M 400,16 V 536 M 792,16 V 536" stroke="#3c3730" stroke-width="1"/>
+<g data-snapshot="before" transform="translate(24 88)" data-grid="360 400 4">
+<path data-kind="relationship" data-object-id="r1" data-status="unchanged" data-signature="https:lookup" data-from="app" data-to="server" d="M 92 64 V 112" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-kind="relationship" data-object-id="r2" data-status="unchanged" data-signature="https:rls" data-from="app" data-to="data" d="M 160 32 H 260 Q 268 32 268 40 V 112" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-kind="relationship" data-object-id="r3" data-status="unchanged" data-signature="service-role" data-from="server" data-to="data" d="M 160 144 H 200" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-kind="relationship" data-object-id="r4" data-status="unchanged" data-signature="events" data-from="server" data-to="sentry" d="M 92 176 V 224" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<g data-kind="component" data-object-id="app" data-status="unchanged" data-signature="app:v1"><rect data-role="bounds" x="24" y="0" width="136" height="64" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1.2"/><text x="36" y="16" fill="#a39a8e" font-size="7.5" font-family="'IBM Plex Mono', monospace">SAME</text><text x="36" y="36" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Browser app</text><text x="36" y="52" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">reads and writes</text></g>
+<g data-kind="component" data-object-id="server" data-status="changed" data-signature="server:v1;limits=memory"><rect data-role="bounds" x="24" y="112" width="136" height="64" rx="6" fill="#211e1a" stroke="#e88c74" stroke-width="1.2"/><text x="36" y="128" fill="#e88c74" font-size="7.5" font-family="'IBM Plex Mono', monospace">Δ CHANGED</text><text x="36" y="148" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Vercel server</text><text x="36" y="164" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">limits per instance</text></g>
+<g data-kind="component" data-object-id="data" data-status="unchanged" data-signature="supabase:v1"><rect data-role="bounds" x="200" y="112" width="136" height="64" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1.2"/><text x="212" y="128" fill="#a39a8e" font-size="7.5" font-family="'IBM Plex Mono', monospace">SAME</text><text x="212" y="148" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Supabase</text><text x="212" y="164" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">auth, data, files</text></g>
+<g data-kind="component" data-object-id="sentry" data-status="unchanged" data-signature="sentry:v1"><rect data-role="bounds" x="24" y="224" width="136" height="64" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1.2"/><text x="36" y="240" fill="#a39a8e" font-size="7.5" font-family="'IBM Plex Mono', monospace">SAME</text><text x="36" y="260" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Sentry</text><text x="36" y="276" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">error reports</text></g>
+</g>
+<g data-snapshot="after" transform="translate(816 88)" data-grid="360 400 4">
+<path data-kind="relationship" data-object-id="r1" data-status="unchanged" data-signature="https:lookup" data-from="app" data-to="server" d="M 92 64 V 112" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-kind="relationship" data-object-id="r2" data-status="unchanged" data-signature="https:rls" data-from="app" data-to="data" d="M 160 32 H 260 Q 268 32 268 40 V 112" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-kind="relationship" data-object-id="r3" data-status="unchanged" data-signature="service-role" data-from="server" data-to="data" d="M 160 144 H 200" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-kind="relationship" data-object-id="r4" data-status="unchanged" data-signature="events" data-from="server" data-to="sentry" d="M 92 176 V 224" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path data-kind="relationship" data-object-id="r5" data-status="added" data-signature="service-role" data-from="admin" data-to="data" d="M 268 224 V 176" fill="none" stroke="#e88c74" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
+<path data-kind="relationship" data-object-id="r6" data-status="added" data-signature="email" data-from="server" data-to="email" d="M 24 160 H 16 Q 8 160 8 168 V 360 Q 8 368 16 368 H 24" fill="none" stroke="#e88c74" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
+<path data-kind="relationship" data-object-id="r7" data-status="added" data-signature="nightly" data-from="data" data-to="backup" d="M 336 144 H 344 Q 352 144 352 152 V 360 Q 352 368 344 368 H 336" fill="none" stroke="#e88c74" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
+<g data-kind="component" data-object-id="app" data-status="unchanged" data-signature="app:v1"><rect data-role="bounds" x="24" y="0" width="136" height="64" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1.2"/><text x="36" y="16" fill="#a39a8e" font-size="7.5" font-family="'IBM Plex Mono', monospace">SAME</text><text x="36" y="36" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Browser app</text><text x="36" y="52" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">reads and writes</text></g>
+<g data-kind="component" data-object-id="server" data-status="changed" data-signature="server:v2;limits=shared"><rect data-role="bounds" x="24" y="112" width="136" height="64" rx="6" fill="#211e1a" stroke="#e88c74" stroke-width="1.2"/><text x="36" y="128" fill="#e88c74" font-size="7.5" font-family="'IBM Plex Mono', monospace">Δ CHANGED</text><text x="36" y="148" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Vercel server</text><text x="36" y="164" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">shared limits</text></g>
+<g data-kind="component" data-object-id="data" data-status="unchanged" data-signature="supabase:v1"><rect data-role="bounds" x="200" y="112" width="136" height="64" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1.2"/><text x="212" y="128" fill="#a39a8e" font-size="7.5" font-family="'IBM Plex Mono', monospace">SAME</text><text x="212" y="148" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Supabase</text><text x="212" y="164" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">auth, data, files</text></g>
+<g data-kind="component" data-object-id="sentry" data-status="unchanged" data-signature="sentry:v1"><rect data-role="bounds" x="24" y="224" width="136" height="64" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1.2"/><text x="36" y="240" fill="#a39a8e" font-size="7.5" font-family="'IBM Plex Mono', monospace">SAME</text><text x="36" y="260" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Sentry</text><text x="36" y="276" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">error reports</text></g>
+<g data-kind="component" data-object-id="admin" data-status="added" data-signature="admin:v1"><rect data-role="bounds" x="200" y="224" width="136" height="64" rx="6" fill="#45291f" stroke="#e88c74" stroke-width="1.2"/><text x="212" y="240" fill="#e88c74" font-size="7.5" font-family="'IBM Plex Mono', monospace">+ ADDED</text><text x="212" y="260" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Admin console</text><text x="212" y="276" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">built, not merged</text></g>
+<g data-kind="component" data-object-id="email" data-status="added" data-signature="email:v1"><rect data-role="bounds" x="24" y="336" width="136" height="64" rx="6" fill="#45291f" stroke="#e88c74" stroke-width="1.2"/><text x="36" y="352" fill="#e88c74" font-size="7.5" font-family="'IBM Plex Mono', monospace">+ ADDED</text><text x="36" y="372" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Email provider</text><text x="36" y="388" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">not chosen yet</text></g>
+<g data-kind="component" data-object-id="backup" data-status="added" data-signature="backup:v1"><rect data-role="bounds" x="200" y="336" width="136" height="64" rx="6" fill="#45291f" stroke="#e88c74" stroke-width="1.2"/><text x="212" y="352" fill="#e88c74" font-size="7.5" font-family="'IBM Plex Mono', monospace">+ ADDED</text><text x="212" y="372" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" font-weight="600">Off-site backups</text><text x="212" y="388" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">encrypted copies</text></g>
+</g>
+<text data-change="CHANGED" data-target="server" x="424" y="104" fill="#e88c74" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">CHANGED · server<tspan x="424" y="121" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Rate limits move from each instance to one shared store</tspan><tspan x="424" y="136" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Interface ready; store not chosen</tspan></text>
+<text data-change="ADDED" data-target="admin" x="424" y="166" fill="#e88c74" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">ADDED · admin<tspan x="424" y="183" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Admin console for the beta programme</tspan><tspan x="424" y="198" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Built on its branch; needs merge + 2 migrations</tspan></text>
+<text data-change="ADDED" data-target="r5" x="424" y="228" fill="#e88c74" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">ADDED · r5<tspan x="424" y="245" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Admin reads beta data and counts</tspan><tspan x="424" y="260" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Service role, after requireAdmin</tspan></text>
+<text data-change="ADDED" data-target="email" x="424" y="290" fill="#e88c74" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">ADDED · email<tspan x="424" y="307" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Email provider for invitations</tspan><tspan x="424" y="322" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif" letter-spacing="0">No key set; invitations are records only</tspan></text>
+<text data-change="ADDED" data-target="r6" x="424" y="352" fill="#e88c74" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">ADDED · r6<tspan x="424" y="369" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Server sends invitations and replies</tspan><tspan x="424" y="384" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Proposed</tspan></text>
+<text data-change="ADDED" data-target="backup" x="424" y="414" fill="#e88c74" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">ADDED · backup<tspan x="424" y="431" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Off-site backups in Cloudflare R2</tspan><tspan x="424" y="446" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Bucket and keys ready; job not built</tspan></text>
+<text data-change="ADDED" data-target="r7" x="424" y="476" fill="#e88c74" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.06em">ADDED · r7<tspan x="424" y="493" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Scheduled encrypted export</tspan><tspan x="424" y="508" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif" letter-spacing="0">Designed: daily, age-encrypted</tspan></text>
+<line x1="40" y1="568" x2="1160" y2="568" stroke="#3c3730" stroke-width="0.8"/>
+<rect x="40" y="584" width="20" height="12" rx="3" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<text x="72" y="594" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">Stays the same</text>
+<rect x="175.60000000000002" y="584" width="20" height="12" rx="3" fill="#45291f" stroke="#e88c74" stroke-width="1"/>
+<text x="207.60000000000002" y="594" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">Added</text>
+<line x1="262.6" y1="590" x2="286.6" y2="590" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="294.6" y="594" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">Exists today</text>
+<line x1="387.40000000000003" y1="590" x2="411.40000000000003" y2="590" stroke="#e88c74" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
+<text x="419.40000000000003" y="594" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">New connection</text>
+</svg>
+</div>
+<ul class="notes"><li>Only items with evidence in the repository appear here. The order and dates are yours to decide.</li><li>The README roadmap also lists a browser extension, and the admin reports mention stored telemetry. Neither has a design yet, so they are left out of the picture.</li></ul>
+</main>
+</body>
+</html>

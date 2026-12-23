@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Saving a link, step by step</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Instrument Sans',system-ui,sans-serif;background:#191613;color:#f1ece2;min-height:100vh;padding:3rem 2rem;line-height:1.55}
+main{max-width:1280px;margin:0 auto}
+.eyebrow{font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:.7rem;letter-spacing:.12em;color:#b0a79c;margin-bottom:.75rem}
+h1,h2{font-family:'Newsreader',Georgia,serif;font-weight:400;letter-spacing:-.02em;line-height:1.12;text-wrap:balance}
+h1{font-size:clamp(1.75rem,3vw + 1rem,2.5rem)}h2{font-size:clamp(1.5rem,2vw + 1rem,2rem)}
+.lede{color:#b0a79c;max-width:64ch;margin:.5rem 0 1.75rem}
+.diagram-container{overflow-x:auto}
+.diagram-container:focus-visible,a:focus-visible,button:focus-visible{outline:2px solid #e88c74;outline-offset:3px}
+.notes{list-style:none;margin-top:1.25rem;padding-top:1rem;border-top:1px solid #3c3730;display:grid;gap:.6rem;color:#b0a79c;font-size:.9375rem}
+.notes li{max-width:78ch}a{color:#4db8d0}
+@media(max-width:700px){body{padding:2rem 1rem}}
+svg{display:block;width:100%;min-width:1120px;height:auto}
+@media print{.diagram-container{overflow-x:visible}svg{min-width:0}}
+</style>
+</head>
+<body>
+<main>
+<p class="eyebrow">SEQUENCE · 16B45CF</p>
+<h1>What happens when you save a link</h1>
+<p class="lede">The server only looks up the title and image. The save itself goes from the browser to the database, or into the offline queue.</p>
+<div class="diagram-container" role="region" tabindex="0" aria-label="Saving a link, step by step, scrolls sideways on small screens">
+<svg viewBox="0 0 1120 760" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="save-a-link-title save-a-link-desc">
+<title id="save-a-link-title">Saving a link, step by step</title>
+<desc id="save-a-link-desc">The server looks up the pasted link, then the browser saves it straight to Supabase, or into the offline queue when the network is unavailable.</desc>
+<defs>
+<marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 8 3, 0 6" fill="#b0a79c"/></marker>
+<marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 8 3, 0 6" fill="#e88c74"/></marker>
+<marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 8 3, 0 6" fill="#4db8d0"/></marker>
+<marker id="arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="#b0a79c" stroke-width="1.2"/></marker>
+</defs>
+<rect x="0" y="0" width="1120" height="760" fill="#191613"/>
+<rect x="56" y="384" width="796" height="272" rx="4" fill="#1d1a16" stroke="#a39a8e" stroke-width="1" stroke-opacity="0.5"/>
+<line x1="120" y1="96" x2="120" y2="672" stroke="#3c3730" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="340" y1="96" x2="340" y2="672" stroke="#3c3730" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="560" y1="96" x2="560" y2="672" stroke="#3c3730" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="780" y1="96" x2="780" y2="672" stroke="#3c3730" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="1000" y1="96" x2="1000" y2="320" stroke="#3c3730" stroke-width="1" stroke-dasharray="3,3"/>
+<rect x="336" y="120" width="8" height="528" fill="#2c2823" stroke="#b0a79c" stroke-width="0.8"/>
+<rect x="556" y="128" width="8" height="216" fill="#2c2823" stroke="#b0a79c" stroke-width="0.8"/>
+<rect x="776" y="168" width="8" height="40" fill="#2c2823" stroke="#b0a79c" stroke-width="0.8"/>
+<rect x="996" y="248" width="8" height="40" fill="#2c2823" stroke="#b0a79c" stroke-width="0.8"/>
+<rect x="776" y="440" width="8" height="96" fill="#2c2823" stroke="#b0a79c" stroke-width="0.8"/>
+<rect x="116" y="592" width="8" height="48" fill="#2c2823" stroke="#b0a79c" stroke-width="0.8"/>
+<line x1="64" y1="560" x2="844" y2="560" stroke="#a39a8e" stroke-width="1" stroke-dasharray="4,3" stroke-opacity="0.6"/>
+<path d="M 344,136 H 556" fill="none" stroke="#4db8d0" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 564,176 H 776" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 776,200 H 564" fill="none" stroke="#b0a79c" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<path d="M 564,256 H 996" fill="none" stroke="#4db8d0" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 996,280 H 564" fill="none" stroke="#b0a79c" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<path d="M 556,336 H 344" fill="none" stroke="#b0a79c" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<path d="M 344,448 H 776" fill="none" stroke="#4db8d0" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 344,488 H 776" fill="none" stroke="#4db8d0" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<path d="M 776,528 H 344" fill="none" stroke="#e88c74" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+<path d="M 336,600 H 124" fill="none" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 124,632 H 336" fill="none" stroke="#b0a79c" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="412.6" y="119" width="74.9" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="450" y="128" fill="#4db8d0" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">1 PASTED LINK</text>
+<rect x="629.9" y="159" width="80.2" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="670" y="168" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">2 WHO IS THIS?</text>
+<rect x="651.1" y="183" width="37.8" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="670" y="192" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">3 USER</text>
+<rect x="855.2" y="239" width="69.6" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="890" y="248" fill="#4db8d0" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">4 SAFE FETCH</text>
+<rect x="849.9" y="287" width="80.2" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="890" y="296" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">5 TITLE, IMAGE</text>
+<rect x="417.9" y="319" width="64.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="450" y="328" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">6 FILL FORM</text>
+<rect x="415.2" y="431" width="69.6" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="450" y="440" fill="#4db8d0" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">7 DUPLICATE?</text>
+<rect x="420.5" y="471" width="59.0" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="450" y="480" fill="#4db8d0" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">8 SAVE ALL</text>
+<rect x="428.4" y="511" width="43.1" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="450" y="520" fill="#e88c74" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">9 SAVED</text>
+<rect x="197.8" y="583" width="64.3" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="230" y="592" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">10 QUEUE IT</text>
+<rect x="200.5" y="615" width="59.0" height="12" rx="2" fill="#191613" class="mask"/>
+<text x="230" y="624" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">11 PENDING</text>
+<rect x="56" y="384" width="40" height="16" rx="2" fill="#191613" stroke="#a39a8e" stroke-width="1" stroke-opacity="0.5"/>
+<rect x="48" y="40" width="144" height="56" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<text x="120" y="66" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Offline queue</text>
+<text x="120" y="80" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">IndexedDB</text>
+<rect x="268" y="40" width="144" height="56" rx="6" fill="#45291f" stroke="#e88c74" stroke-width="1"/>
+<text x="340" y="66" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Browser</text>
+<text x="340" y="80" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">Quick Capture</text>
+<rect x="488" y="40" width="144" height="56" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<text x="560" y="66" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Metadata API</text>
+<text x="560" y="80" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">Vercel</text>
+<rect x="708" y="40" width="144" height="56" rx="6" fill="#211e1a" stroke="#b0a79c" stroke-width="1"/>
+<text x="780" y="66" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Supabase</text>
+<text x="780" y="80" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">Auth + Postgres</text>
+<rect x="928" y="40" width="144" height="56" rx="6" fill="#2c2823" stroke="#a39a8e" stroke-width="1"/>
+<text x="1000" y="66" fill="#f1ece2" font-size="12" font-family="'Instrument Sans', sans-serif" text-anchor="middle" font-weight="600">Link source</text>
+<text x="1000" y="80" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">GitHub, web page</text>
+<text x="76" y="396" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.12em">ALT</text>
+<text x="132" y="396" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace">[online]</text>
+<text x="132" y="576" fill="#b0a79c" font-size="8" font-family="'IBM Plex Mono', monospace">[offline, or a temporary or sign-in error]</text>
+<text x="864" y="492" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">create_resource_atomic: resource,</text>
+<text x="864" y="506" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">tags, collection and activity</text>
+<text x="864" y="520" fill="#b0a79c" font-size="9" font-family="'IBM Plex Mono', monospace">in one transaction</text>
+<line x1="40" y1="700" x2="1080" y2="700" stroke="#3c3730" stroke-width="0.8"/>
+<line x1="40" y1="722" x2="64" y2="722" stroke="#4db8d0" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<text x="72" y="726" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">Network call</text>
+<line x1="164.8" y1="722" x2="188.8" y2="722" stroke="#b0a79c" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="196.8" y="726" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">Inside the system</text>
+<line x1="316.6" y1="722" x2="340.6" y2="722" stroke="#b0a79c" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<text x="348.6" y="726" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">Reply</text>
+<line x1="403.6" y1="722" x2="427.6" y2="722" stroke="#e88c74" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+<text x="435.6" y="726" fill="#b0a79c" font-size="10" font-family="'Instrument Sans', sans-serif">Saved for good</text>
+</svg>
+</div>
+<ul class="notes"><li>If the lookup fails or times out, you can still type the details and save. Signed out, there is no lookup and the save stays on this device.</li><li>Known results come from a one-hour cache in server memory, so steps 4 and 5 are skipped.</li></ul>
+</main>
+</body>
+</html>
