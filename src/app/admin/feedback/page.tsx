@@ -1,0 +1,554 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { AlertCircle, Download, Paperclip, Search } from "lucide-react";
+
+interface FeedbackRow {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  severity: string;
+  status: string;
+  reporter_name: string;
+  reporter_email: string | null;
+  attachment_count: number;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+}
+
+interface FeedbackDetail {
+  feedback: FeedbackRow & {
+    app_version: string | null;
+    route_context: string | null;
+    viewport: string | null;
+    browser_info: string | null;
+    is_online: boolean | null;
+    sync_status: string | null;
+    admin_notes: string | null;
+    triaged_at: string | null;
+  };
+  attachments: Array<{
+    id: string;
+    file_name: string;
+    mime_type: string;
+    size_bytes: number;
+    signed_url: string | null;
+  }>;
+  replies: Array<{
+    id: string;
+    body: string;
+    created_at: string;
+  }>;
+}
+
+const STATUSES = ["new", "triaged", "in_progress", "resolved", "wont_fix"] as const;
+const SEVERITIES = ["low", "medium", "high", "critical"] as const;
+
+function severityBadge(sev: string) {
+  if (sev === "critical") return "admin-badge admin-badge-bad";
+  if (sev === "high") return "admin-badge admin-badge-warn";
+  return "admin-badge admin-badge-neutral";
+}
+
+function statusBadge(st: string) {
+  if (st === "resolved") return "admin-badge admin-badge-good";
+  if (st === "wont_fix") return "admin-badge admin-badge-neutral";
+  if (st === "in_progress") return "admin-badge admin-badge-accent";
+  return "admin-badge admin-badge-warn";
+}
+
+export default function AdminFeedbackPage() {
+  const [items, setItems] = useState<FeedbackRow[]>([]);
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [severityFilter, setSeverityFilter] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [q, setQ] = useState("");
+  const [view, setView] = useState<"list" | "board">("list");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<FeedbackDetail | null>(null);
+  const [notesDraft, setNotesDraft] = useState("");
+  const [replyDraft, setReplyDraft] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const loadList = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    const params = new URLSearchParams();
+    if (statusFilter !== "all") params.set("status", statusFilter);
+    if (severityFilter) params.set("severity", severityFilter);
+    if (categoryFilter) params.set("category", categoryFilter);
+    if (q.trim()) params.set("q", q.trim());
+    fetch(`/api/admin/feedback?${params.toString()}`, {
+      credentials: "same-origin",
+      cache: "no-store",
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || "Failed to load feedback.");
+        return res.json();
+      })
+      .then((json) => setItems(json.items || []))
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load feedback."))
+      .finally(() => setLoading(false));
+  }, [statusFilter, severityFilter, categoryFilter, q]);
+
+  useEffect(() => {
+    loadList();
+  }, [loadList]);
+
+  useEffect(() => {
+    if (!selectedId) {
+      setDetail(null);
+      return;
+    }
+    let active = true;
+    fetch(`/api/admin/feedback/${selectedId}`, {
+      credentials: "same-origin",
+      cache: "no-store",
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error("Unable to load report details.");
+        return res.json() as Promise<FeedbackDetail>;
+      })
+      .then((json) => {
+        if (active) {
+          setDetail(json);
+          setNotesDraft(json.feedback.admin_notes || "");
+        }
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : "Unable to load detail.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedId]);
+
+  // Keyboard shortcuts J / K to step through reports
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (items.length === 0) return;
+      const idx = items.findIndex((x) => x.id === selectedId);
+      if (e.key.toLowerCase() === "j") {
+        setSelectedId(items[Math.min(items.length - 1, idx + 1)].id);
+      } else if (e.key.toLowerCase() === "k") {
+        setSelectedId(items[Math.max(0, idx <= 0 ? 0 : idx - 1)].id);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [items, selectedId]);
+
+  const updateReport = async (patch: Record<string, unknown>) => {
+    if (!detail) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/admin/feedback/${detail.feedback.id}`, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ updatedAt: detail.feedback.updated_at, ...patch }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(json?.message || "Failed to update feedback.");
+        return;
+      }
+      setDetail((prev) =>
+        prev ? { ...prev, feedback: { ...prev.feedback, ...json.feedback } } : prev
+      );
+      setNotice("Saved and logged to audit trail.");
+      loadList();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const sendReply = async () => {
+    if (!detail || !replyDraft.trim()) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/feedback/${detail.feedback.id}/replies`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body: replyDraft.trim() }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(json?.message || "Unable to save reply.");
+        return;
+      }
+      setReplyDraft("");
+      setDetail((prev) =>
+        prev ? { ...prev, replies: [...prev.replies, json.reply] } : prev
+      );
+      setNotice("Reply recorded.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1
+            className="text-3xl font-medium tracking-tight text-[var(--ink)]"
+            style={{ fontFamily: "var(--font-serif)" }}
+          >
+            Feedback
+          </h1>
+          <p className="mt-1 text-sm text-[var(--muted)]">
+            Triage beta reports and view private screenshots via short-lived signed URLs (120s).
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="inline-flex rounded-lg border border-[var(--rule)] bg-[var(--surface)] p-0.5 text-xs">
+            {(["list", "board"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setView(m)}
+                className={`rounded-md px-3 py-1 font-medium capitalize ${
+                  view === m
+                    ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                    : "text-[var(--muted)]"
+                }`}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+          <a
+            href="/api/admin/export?entity=feedback"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--rule)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--sunken)]"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export CSV
+          </a>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[200px] flex-1">
+          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--muted)]" />
+          <input
+            type="text"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search title, description, or reporter..."
+            className="h-9 w-full rounded-md border border-[var(--rule)] bg-[var(--surface)] pl-8 pr-3 text-xs outline-none focus:border-[var(--accent)]"
+          />
+        </div>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          aria-label="Filter by status"
+          className="h-9 rounded-md border border-[var(--rule)] bg-[var(--surface)] px-2.5 text-xs"
+        >
+          <option value="all">All statuses</option>
+          <option value="open">Open only</option>
+          {STATUSES.map((s) => (
+            <option key={s} value={s}>
+              {s.replace("_", " ")}
+            </option>
+          ))}
+        </select>
+        <select
+          value={severityFilter}
+          onChange={(e) => setSeverityFilter(e.target.value)}
+          aria-label="Filter by severity"
+          className="h-9 rounded-md border border-[var(--rule)] bg-[var(--surface)] px-2.5 text-xs"
+        >
+          <option value="">All severities</option>
+          {SEVERITIES.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+        <select
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value)}
+          aria-label="Filter by category"
+          className="h-9 rounded-md border border-[var(--rule)] bg-[var(--surface)] px-2.5 text-xs"
+        >
+          <option value="">All categories</option>
+          {["bug", "ux", "feature", "performance", "other"].map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {error && (
+        <div role="alert" className="flex items-start gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]">
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+      {notice && (
+        <div role="status" className="rounded-lg border border-[var(--good)]/30 bg-[var(--good-bg)] px-3 py-2 text-xs text-[var(--good)]">
+          {notice}
+        </div>
+      )}
+
+      {view === "list" ? (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+          <div className="overflow-hidden rounded-xl border border-[var(--rule)] bg-[var(--surface)] lg:col-span-3">
+            {loading ? (
+              <p className="p-6 text-xs text-[var(--muted)]">Loading reports...</p>
+            ) : items.length === 0 ? (
+              <p className="p-6 text-xs text-[var(--muted)]">No feedback matches your filters.</p>
+            ) : (
+              <ul className="divide-y divide-[var(--rule)]">
+                {items.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(item.id)}
+                      className={`flex w-full items-start justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--sunken)]/50 ${
+                        selectedId === item.id ? "bg-[var(--accent-soft)]/50" : ""
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-[var(--ink)]">
+                          {item.title}
+                        </p>
+                        <p className="mt-0.5 text-xs text-[var(--muted)]">
+                          {item.reporter_name} · {item.category} ·{" "}
+                          {item.created_at.slice(0, 10)}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end gap-1">
+                        <span className={statusBadge(item.status)}>
+                          {item.status.replace("_", " ")}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className={severityBadge(item.severity)}>
+                            {item.severity}
+                          </span>
+                          {item.attachment_count > 0 && (
+                            <span className="inline-flex items-center gap-0.5 font-mono text-[11px] text-[var(--muted)]">
+                              <Paperclip className="h-3 w-3" />
+                              {item.attachment_count}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-4 lg:col-span-2">
+            {!detail ? (
+              <p className="py-10 text-center text-xs text-[var(--muted)]">
+                Select a feedback report to inspect details, screenshots, and triage controls.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                <div>
+                  <h2 className="text-base font-semibold text-[var(--ink)]">
+                    {detail.feedback.title}
+                  </h2>
+                  <p className="mt-1 text-xs text-[var(--muted)]">
+                    {detail.feedback.reporter_name}{" "}
+                    {detail.feedback.reporter_email ? `(${detail.feedback.reporter_email})` : ""}
+                  </p>
+                </div>
+
+                <p className="whitespace-pre-wrap rounded-md border border-[var(--rule)] bg-[var(--canvas)] p-3 text-xs leading-relaxed text-[var(--ink)]">
+                  {detail.feedback.description}
+                </p>
+
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <label className="space-y-1">
+                    <span className="text-[var(--muted)]">Status</span>
+                    <select
+                      value={detail.feedback.status}
+                      disabled={saving}
+                      onChange={(e) => updateReport({ status: e.target.value })}
+                      className="h-9 w-full rounded-md border border-[var(--rule)] bg-[var(--canvas)] px-2"
+                    >
+                      {STATUSES.map((s) => (
+                        <option key={s} value={s}>
+                          {s.replace("_", " ")}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[var(--muted)]">Severity</span>
+                    <select
+                      value={detail.feedback.severity}
+                      disabled={saving}
+                      onChange={(e) => updateReport({ severity: e.target.value })}
+                      className="h-9 w-full rounded-md border border-[var(--rule)] bg-[var(--canvas)] px-2"
+                    >
+                      {SEVERITIES.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <div className="rounded-md border border-[var(--rule)] bg-[var(--sunken)]/40 p-2.5 font-mono text-[11px] text-[var(--muted)]">
+                  v{detail.feedback.app_version || "—"} · {detail.feedback.route_context || "—"} ·{" "}
+                  {detail.feedback.viewport || "—"} · {detail.feedback.sync_status || "—"}
+                </div>
+
+                {detail.attachments.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-[var(--ink)]">
+                      Attachments ({detail.attachments.length})
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {detail.attachments.map((att) => (
+                        <a
+                          key={att.id}
+                          href={att.signed_url || "#"}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="overflow-hidden rounded-md border border-[var(--rule)] bg-[var(--canvas)] p-1.5 text-[10px] hover:border-[var(--accent)]"
+                        >
+                          {att.signed_url ? (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={att.signed_url}
+                              alt={att.file_name}
+                              className="h-20 w-full rounded object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-20 items-center justify-center text-[var(--muted)]">
+                              Unavailable
+                            </div>
+                          )}
+                          <p className="mt-1 truncate text-[var(--ink)]">{att.file_name}</p>
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[var(--ink)]" htmlFor="admin-notes">
+                    Internal admin notes
+                  </label>
+                  <textarea
+                    id="admin-notes"
+                    rows={3}
+                    value={notesDraft}
+                    onChange={(e) => setNotesDraft(e.target.value)}
+                    className="w-full rounded-md border border-[var(--rule)] bg-[var(--canvas)] p-2 text-xs outline-none focus:border-[var(--accent)]"
+                  />
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => updateReport({ adminNotes: notesDraft })}
+                    className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--on-accent)] hover:opacity-90 disabled:opacity-50"
+                  >
+                    Save notes
+                  </button>
+                </div>
+
+                <div className="space-y-2 border-t border-[var(--rule)] pt-3">
+                  <p className="text-xs font-semibold text-[var(--ink)]">Replies</p>
+                  {detail.replies.length === 0 ? (
+                    <p className="text-[11px] text-[var(--muted)]">No replies yet.</p>
+                  ) : (
+                    <ul className="space-y-1.5">
+                      {detail.replies.map((r) => (
+                        <li
+                          key={r.id}
+                          className="rounded-md border border-[var(--rule)] bg-[var(--canvas)] p-2 text-xs"
+                        >
+                          <p className="text-[var(--ink)]">{r.body}</p>
+                          <p className="mt-0.5 font-mono text-[10px] text-[var(--muted)]">
+                            {r.created_at.slice(0, 16).replace("T", " ")}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={replyDraft}
+                      onChange={(e) => setReplyDraft(e.target.value)}
+                      placeholder="Add reply..."
+                      className="h-8 flex-1 rounded-md border border-[var(--rule)] bg-[var(--canvas)] px-2 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={saving || !replyDraft.trim()}
+                      onClick={sendReply}
+                      className="rounded-md border border-[var(--rule)] bg-[var(--surface)] px-3 text-xs font-medium hover:bg-[var(--sunken)] disabled:opacity-50"
+                    >
+                      Send
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-5">
+          {STATUSES.map((col) => {
+            const colItems = items.filter((i) => i.status === col);
+            return (
+              <div
+                key={col}
+                className="rounded-xl border border-[var(--rule)] bg-[var(--sunken)]/50 p-2.5"
+              >
+                <div className="mb-2 flex items-center justify-between px-1">
+                  <span className="text-xs font-semibold capitalize text-[var(--ink)]">
+                    {col.replace("_", " ")}
+                  </span>
+                  <span className="font-mono text-[11px] text-[var(--muted)]">
+                    {colItems.length}
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {colItems.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedId(item.id);
+                        setView("list");
+                      }}
+                      className="block w-full rounded-lg border border-[var(--rule)] bg-[var(--surface)] p-2.5 text-left hover:border-[var(--accent)]"
+                    >
+                      <p className="text-xs font-medium text-[var(--ink)]">{item.title}</p>
+                      <p className="mt-1 text-[11px] text-[var(--muted)]">
+                        {item.severity} · {item.category}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+

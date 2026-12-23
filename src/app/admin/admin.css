@@ -1,0 +1,121 @@
+/* DevVault Admin Console — Scoped Design Tokens & Motion */
+
+.admin-shell {
+  --canvas: #f5f1e9;
+  --surface: #fffcf6;
+  --sunken: #eee8de;
+  --raised: #ffffff;
+  --ink: #29241f;
+  --muted: #685f55;
+  --rule: #d8cfc1;
+  --rule-strong: #c2b6a4;
+  --accent: #b94f37;
+  --accent-ink: #a5432d;
+  --accent-soft: #f1dfd9;
+  --on-accent: #ffffff;
+  --s1: #b94f37;
+  --s2: #5b7268;
+  --s3: #8c6d46;
+  --good: #2d6a4f;
+  --good-bg: #e2efe8;
+  --warn: #8a5a00;
+  --warn-bg: #f6ebd1;
+  --bad: #9f2d20;
+  --bad-bg: #f6dfd9;
+  --side-bg: #ede6da;
+  --side-ink: #29241f;
+  --side-quiet: #645b50;
+  --side-hover: #e0d7c8;
+  --shadow: 0 18px 55px rgba(41, 36, 31, 0.12);
+  font-family: var(--font-sans);
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+.dark .admin-shell {
+  --canvas: #191613;
+  --surface: #211e1a;
+  --sunken: #2c2823;
+  --raised: #2a2621;
+  --ink: #f1ece2;
+  --muted: #a9a095;
+  --rule: #3c3730;
+  --rule-strong: #534c42;
+  --accent: #da755c;
+  --accent-ink: #f0a08b;
+  --accent-soft: #4b2d27;
+  --on-accent: #191613;
+  --s1: #e0785e;
+  --s2: #86a597;
+  --s3: #c9a675;
+  --good: #7ec49c;
+  --good-bg: #1e3328;
+  --warn: #e5b85c;
+  --warn-bg: #362b16;
+  --bad: #f29b8e;
+  --bad-bg: #3f221e;
+  --side-bg: #120f0d;
+  --side-ink: #f1ece2;
+  --side-quiet: #a89e92;
+  --side-hover: #2a231e;
+  --shadow: 0 22px 65px rgba(0, 0, 0, 0.5);
+}
+
+.admin-flow-dash {
+  stroke-dasharray: 0 var(--gap, 24px);
+  animation: admin-flow-run var(--dur, 1.2s) linear infinite;
+}
+
+@keyframes admin-flow-run {
+  to {
+    stroke-dashoffset: calc(-1 * var(--gap, 24px));
+  }
+}
+
+.admin-shell[data-still="true"] .admin-flow-dash {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-flow-dash {
+    animation: none !important;
+  }
+}
+
+.admin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.admin-badge-good {
+  background: var(--good-bg);
+  color: var(--good);
+}
+
+.admin-badge-warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.admin-badge-bad {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.admin-badge-neutral {
+  background: var(--sunken);
+  color: var(--muted);
+}
+
+.admin-badge-accent {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
