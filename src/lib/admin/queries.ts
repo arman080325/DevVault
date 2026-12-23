@@ -709,4 +709,3 @@ export async function listAdminAuditLog(
 
   return { entries, migrationPending: false };
 }
-

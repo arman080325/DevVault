@@ -7,4 +7,3 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   return handleAdminExport(req);
 }
-

@@ -22,4 +22,3 @@ export async function PATCH(
   const { id } = await context.params;
   return handleAdminFeedbackUpdate(req, id);
 }
-

@@ -405,4 +405,3 @@ export function BetaFunnelRiver({
     </div>
   );
 }
-

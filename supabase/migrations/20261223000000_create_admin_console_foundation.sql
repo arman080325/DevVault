@@ -83,4 +83,3 @@ REVOKE ALL ON TABLE public.beta_feedback_replies FROM PUBLIC;
 REVOKE ALL ON TABLE public.beta_feedback_replies FROM anon;
 REVOKE ALL ON TABLE public.beta_feedback_replies FROM authenticated;
 GRANT ALL ON TABLE public.beta_feedback_replies TO service_role;
-

@@ -106,4 +106,3 @@ export function toSafeCsv(
   }
   return lines.join("\r\n");
 }
-
