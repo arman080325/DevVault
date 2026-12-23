@@ -67,6 +67,7 @@ const {
   canUserAccessBetaFeedback,
   collectSafeDiagnostics,
   fetchBetaEligibility,
+  processAttachmentSelections,
   submitFeedbackWithAttachments,
   validateClientAttachmentFile,
   validateFeedbackForm,
@@ -201,33 +202,99 @@ async function main() {
       ).valid,
       true
     );
+    const limitCheck = validateClientAttachmentFile(
+      { name: "4th.png", size: 1024, type: "image/png" },
+      3
+    );
+    assert.strictEqual(limitCheck.valid, false);
     assert.strictEqual(
-      validateClientAttachmentFile(
-        { name: "4th.png", size: 1024, type: "image/png" },
-        3
-      ).valid,
-      false
+      limitCheck.message,
+      "You can attach up to 3 screenshots per report."
     );
     const oversizedCheck = validateClientAttachmentFile(
       { name: "big.png", size: 4 * 1024 * 1024 + 1, type: "image/png" },
       0
     );
     assert.strictEqual(oversizedCheck.valid, false);
-    assert.ok(oversizedCheck.message.includes("Maximum 4 MB per screenshot."));
     assert.strictEqual(
-      validateClientAttachmentFile(
-        { name: "empty.png", size: 0, type: "image/png" },
-        0
-      ).valid,
-      false
+      oversizedCheck.message,
+      "This image is too large. Maximum file size is 4 MB."
     );
+    const emptyCheck = validateClientAttachmentFile(
+      { name: "empty.png", size: 0, type: "image/png" },
+      0
+    );
+    assert.strictEqual(emptyCheck.valid, false);
     assert.strictEqual(
-      validateClientAttachmentFile(
-        { name: "bad.svg", size: 500, type: "image/svg+xml" },
-        0
-      ).valid,
-      false
+      emptyCheck.message,
+      "This file is empty. Choose a valid image file."
     );
+    const svgCheck = validateClientAttachmentFile(
+      { name: "bad.svg", size: 500, type: "image/svg+xml" },
+      0
+    );
+    assert.strictEqual(svgCheck.valid, false);
+    assert.strictEqual(
+      svgCheck.message,
+      "This file type isn't supported. Choose a JPEG, PNG, or WebP image."
+    );
+  });
+
+  it("processAttachmentSelections appends sequentially, handles mixed batches, deduplicates, and enforces max 3", () => {
+    const createdUrlsFor = [];
+    const mkUrl = (f) => {
+      createdUrlsFor.push(f.name);
+      return `blob:mock/${f.name}`;
+    };
+
+    const jpg = { name: "a.jpg", size: 1759, type: "image/jpeg", lastModified: 1 };
+    const webp = { name: "b.webp", size: 34, type: "image/webp", lastModified: 2 };
+    const png4m = { name: "c.png", size: 4 * 1024 * 1024, type: "image/png", lastModified: 3 };
+    const svg = { name: "bad.svg", size: 69, type: "image/svg+xml", lastModified: 4 };
+
+    const step1 = processAttachmentSelections({
+      existingItems: [],
+      selectedFiles: [jpg],
+      createPreviewUrl: mkUrl,
+    });
+    assert.strictEqual(step1.addedItems.length, 1);
+    assert.strictEqual(step1.errorMessage, null);
+
+    // Mixed batch: invalid SVG before valid WebP still appends WebP
+    const step2 = processAttachmentSelections({
+      existingItems: step1.addedItems,
+      selectedFiles: [svg, webp],
+      createPreviewUrl: mkUrl,
+    });
+    assert.strictEqual(step2.addedItems.length, 1);
+    assert.strictEqual(step2.addedItems[0].file.name, "b.webp");
+    assert.strictEqual(
+      step2.errorMessage,
+      "This file type isn't supported. Choose a JPEG, PNG, or WebP image."
+    );
+
+    // Duplicate selection rejected without creating preview URL
+    const dupStep = processAttachmentSelections({
+      existingItems: [...step1.addedItems, ...step2.addedItems],
+      selectedFiles: [jpg],
+      createPreviewUrl: mkUrl,
+    });
+    assert.strictEqual(dupStep.addedItems.length, 0);
+    assert.strictEqual(dupStep.errorMessage, "This image is already attached.");
+
+    // 3rd valid exact 4 MiB PNG accepted; 4th rejected
+    const step3 = processAttachmentSelections({
+      existingItems: [...step1.addedItems, ...step2.addedItems],
+      selectedFiles: [png4m, { name: "d.png", size: 100, type: "image/png", lastModified: 5 }],
+      createPreviewUrl: mkUrl,
+    });
+    assert.strictEqual(step3.addedItems.length, 1);
+    assert.strictEqual(step3.addedItems[0].file.name, "c.png");
+    assert.strictEqual(
+      step3.errorMessage,
+      "You can attach up to 3 screenshots per report."
+    );
+    assert.deepStrictEqual(createdUrlsFor, ["a.jpg", "b.webp", "c.png"]);
   });
 
   console.log(`\n${BOLD}[3] Privacy-Safe Diagnostics Preview${RESET}`);
@@ -453,6 +520,12 @@ async function main() {
     assert.ok(modalSrc.includes('id="beta-feedback-title-error"'));
     assert.ok(modalSrc.includes("aria-invalid={Boolean(fieldErrors.description)}"));
     assert.ok(modalSrc.includes('id="beta-feedback-description-error"'));
+    assert.ok(modalSrc.includes('id="beta-feedback-attachment-error"'));
+    assert.ok(modalSrc.includes('aria-live="polite"'));
+    assert.ok(modalSrc.includes("bg-destructive/10"));
+    assert.ok(modalSrc.includes("onError={() => handlePreviewError(item.localId)}"));
+    assert.ok(modalSrc.includes("Couldn&apos;t preview image"));
+    assert.ok(modalSrc.includes("attachments.some((item) => item.previewError)"));
 
     const pageSrc = readText("src/app/page.tsx");
     assert.ok(pageSrc.includes("controller?.abort()"));

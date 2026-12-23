@@ -4,6 +4,7 @@ import React, { type ReactNode } from "react";
 
 export type IconName =
   | "activity"
+  | "alert-circle"
   | "arrow"
   | "bell"
   | "bookmark"
@@ -60,6 +61,13 @@ interface IconProps {
 export function Icon({ name, size = 18, className }: IconProps) {
   const paths: Record<IconName, ReactNode> = {
     activity: <path d="M4 19V9M10 19V5M16 19v-7M22 19H2" />,
+    "alert-circle": (
+      <>
+        <circle cx="12" cy="12" r="10" />
+        <line x1="12" y1="8" x2="12" y2="12" />
+        <line x1="12" y1="16" x2="12.01" y2="16" />
+      </>
+    ),
     arrow: <path d="M5 12h14M14 6l6 6-6 6" />,
     bell: (
       <>
