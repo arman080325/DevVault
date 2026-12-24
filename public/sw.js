@@ -154,6 +154,8 @@ self.addEventListener("fetch", (event) => {
     request.headers.has("Authorization") ||
     request.headers.has("apikey") ||
     request.headers.has("Cookie") ||
+    url.pathname.startsWith("/admin") ||
+    url.pathname.startsWith("/api/admin/") ||
     isNextJsDataOrRsc(request, url)
   ) {
     return; // Native browser network execution, never cached

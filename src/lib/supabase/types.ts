@@ -425,6 +425,7 @@ export interface Database {
           normalized_email: string;
           user_id: string | null;
           status: "invited" | "active" | "revoked";
+          cohort: string | null;
           notes: string | null;
           invited_by: string | null;
           invited_at: string;
@@ -436,6 +437,7 @@ export interface Database {
           email: string;
           user_id?: string | null;
           status?: "invited" | "active" | "revoked";
+          cohort?: string | null;
           notes?: string | null;
           invited_by?: string | null;
           invited_at?: string;
@@ -447,6 +449,7 @@ export interface Database {
           email?: string;
           user_id?: string | null;
           status?: "invited" | "active" | "revoked";
+          cohort?: string | null;
           notes?: string | null;
           invited_by?: string | null;
           invited_at?: string;
@@ -480,6 +483,9 @@ export interface Database {
           is_online: boolean | null;
           sync_status: "synced" | "local" | "syncing" | "error" | "offline" | null;
           admin_notes: string | null;
+          report_number: number | null;
+          assignee_id: string | null;
+          duplicate_of: string | null;
           triaged_by: string | null;
           triaged_at: string | null;
           resolved_at: string | null;
@@ -503,6 +509,9 @@ export interface Database {
           is_online?: boolean | null;
           sync_status?: "synced" | "local" | "syncing" | "error" | "offline" | null;
           admin_notes?: string | null;
+          report_number?: number | null;
+          assignee_id?: string | null;
+          duplicate_of?: string | null;
           triaged_by?: string | null;
           triaged_at?: string | null;
           resolved_at?: string | null;
@@ -526,6 +535,9 @@ export interface Database {
           is_online?: boolean | null;
           sync_status?: "synced" | "local" | "syncing" | "error" | "offline" | null;
           admin_notes?: string | null;
+          report_number?: number | null;
+          assignee_id?: string | null;
+          duplicate_of?: string | null;
           triaged_by?: string | null;
           triaged_at?: string | null;
           resolved_at?: string | null;
@@ -594,6 +606,57 @@ export interface Database {
             columns: ["user_id"];
             isOneToOne: false;
             referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
+      admin_audit_log: {
+        Row: {
+          id: number;
+          actor_id: string | null;
+          actor_name: string;
+          area: "feedback" | "testers" | "users" | "access" | "overview" | "export" | "system";
+          action: string;
+          target_id: string | null;
+          metadata: Json;
+          created_at: string;
+        };
+        Insert: {
+          actor_id?: string | null;
+          actor_name: string;
+          area: "feedback" | "testers" | "users" | "access" | "overview" | "export" | "system";
+          action: string;
+          target_id?: string | null;
+          metadata?: Json;
+          created_at?: string;
+        };
+        Update: never;
+        Relationships: [];
+      };
+      beta_feedback_replies: {
+        Row: {
+          id: string;
+          feedback_id: string;
+          author_id: string | null;
+          body: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          feedback_id: string;
+          author_id?: string | null;
+          body: string;
+          created_at?: string;
+        };
+        Update: {
+          body?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "beta_feedback_replies_feedback_id_fkey";
+            columns: ["feedback_id"];
+            isOneToOne: false;
+            referencedRelation: "beta_feedback";
             referencedColumns: ["id"];
           }
         ];
