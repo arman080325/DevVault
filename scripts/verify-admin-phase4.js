@@ -77,7 +77,18 @@ const {
   handleAdminUsersList,
 } = jiti("@/lib/admin/service");
 const { csvEscapeCell, toSafeCsv } = jiti("@/lib/admin/validation");
-const { handleAdminHealth, handleAdminOperationsGet, handleAdminOperationsPost } = jiti("@/lib/admin/operations");
+const {
+  computeReleaseReadiness,
+  evaluateFeatureFlag,
+  getActiveAnnouncements,
+  getEvaluatedFeatureFlags,
+  handleAdminHealth,
+  handleAdminOperationsGet,
+  handleAdminOperationsPost,
+  handleOperationsRuntimeConfig,
+  REQUIRED_RELEASE_CHECKS,
+} = jiti("@/lib/admin/operations");
+const { recordAuditLog } = jiti("@/lib/admin/audit");
 
 function makeUser(id, email = "admin@example.com") {
   return {
@@ -98,6 +109,12 @@ function createMockAdminEnv({
   feedback = [],
   attachments = [],
   auditLog = [],
+  flags = [],
+  announcements = [],
+  incidents = [],
+  incidentUpdates = [],
+  releaseChecks = [],
+  tableErrors = {},
 } = {}) {
   const signedCalls = [];
   const serverClient = {
@@ -140,6 +157,10 @@ function createMockAdminEnv({
     };
 
     async function exec() {
+      if (tableErrors[table]) {
+        return { data: null, error: tableErrors[table] };
+      }
+
       const match = (row) =>
         Object.entries(state.filters).every(([k, f]) => {
           if (f.op === "eq") return row[k] === f.val;
@@ -223,6 +244,89 @@ function createMockAdminEnv({
       if (table === "beta_feedback_replies") {
         return { data: [], error: null };
       }
+      if (tableErrors[table]) {
+        return { data: null, error: tableErrors[table] };
+      }
+      if (table === "feature_flags") {
+        if (state.op === "upsert") {
+          const idx = flags.findIndex((f) => f.id === state.patch.id);
+          if (idx >= 0) flags[idx] = { ...flags[idx], ...state.patch };
+          else flags.push({ ...state.patch });
+          return { data: [state.patch], error: null };
+        }
+        if (state.op === "delete") {
+          const target = state.filters.id?.val;
+          const idx = flags.findIndex((f) => f.id === target);
+          if (idx < 0) return { data: [], error: null };
+          const [removed] = flags.splice(idx, 1);
+          return { data: [removed], error: null };
+        }
+        return { data: flags.filter(match), error: null };
+      }
+      if (table === "announcements") {
+        if (state.op === "insert") {
+          const row = {
+            id: `77777777-7777-4777-8777-0000000000${String(announcements.length + 10)}`,
+            created_at: new Date().toISOString(),
+            ...state.patch,
+          };
+          announcements.push(row);
+          return { data: [row], error: null };
+        }
+        if (state.op === "update") {
+          const rows = announcements.filter(match);
+          rows.forEach((r) => Object.assign(r, state.patch));
+          return { data: rows, error: null };
+        }
+        if (state.op === "delete") {
+          const rows = announcements.filter(match);
+          rows.forEach((r) => {
+            const idx = announcements.indexOf(r);
+            if (idx >= 0) announcements.splice(idx, 1);
+          });
+          return { data: rows, error: null };
+        }
+        return { data: announcements.filter(match), error: null };
+      }
+      if (table === "incidents") {
+        if (state.op === "insert") {
+          const row = {
+            id: incidents.length + 1,
+            started_at: new Date().toISOString(),
+            closed_at: null,
+            ...state.patch,
+          };
+          incidents.push(row);
+          return { data: [row], error: null };
+        }
+        if (state.op === "update") {
+          const rows = incidents.filter(match);
+          rows.forEach((r) => Object.assign(r, state.patch));
+          return { data: rows, error: null };
+        }
+        return { data: incidents.filter(match), error: null };
+      }
+      if (table === "incident_updates") {
+        if (state.op === "insert") {
+          const row = {
+            id: incidentUpdates.length + 1,
+            created_at: new Date().toISOString(),
+            ...state.patch,
+          };
+          incidentUpdates.push(row);
+          return { data: [row], error: null };
+        }
+        return { data: incidentUpdates.filter(match), error: null };
+      }
+      if (table === "release_checks") {
+        if (state.op === "upsert") {
+          const idx = releaseChecks.findIndex((rc) => rc.id === state.patch.id);
+          if (idx >= 0) releaseChecks[idx] = { ...releaseChecks[idx], ...state.patch };
+          else releaseChecks.push({ ...state.patch });
+          return { data: [state.patch], error: null };
+        }
+        return { data: releaseChecks.filter(match), error: null };
+      }
       return { data: [], error: null };
     }
 
@@ -249,11 +353,17 @@ function createMockAdminEnv({
       getServerSupabase: async () => serverClient,
       getAdminSupabase: () => adminClient,
     },
+    adminClient,
     signedCalls,
     auditLog,
     testers,
     feedback,
     adminIds,
+    flags,
+    announcements,
+    incidents,
+    incidentUpdates,
+    releaseChecks,
   };
 }
 
@@ -591,6 +701,328 @@ async function main() {
     assert.ok(sql.includes("REVOKE ALL ON TABLE public.%I FROM authenticated"));
     const svcSrc = fs.readFileSync(path.join(ROOT_DIR, "src/lib/admin/service.ts"), "utf8");
     assert.ok(svcSrc.includes('"revoke_admin_role_safe"'));
+  });
+
+  console.log(`\n${BOLD}[7] Phase 4.10.1: Audit Reliability, Operations Lifecycle & Migration Hardening${RESET}`);
+  await itAsync("recordAuditLog sanitizes nested metadata, normalizes empty strings, and fails safely", async () => {
+    const env = createMockAdminEnv({ user: makeUser(adminId), adminIds: [adminId] });
+    const res = await recordAuditLog(env.adminClient, {
+      actor: { id: adminId, email: "   ", user_metadata: { full_name: "   " } },
+      area: "system",
+      action: "   ",
+      targetId: "   ",
+      metadata: { nested: { secretToken: "abc123", count: 2 } },
+    });
+    assert.strictEqual(res.ok, true);
+    assert.strictEqual(env.auditLog.length, 1);
+    assert.strictEqual(env.auditLog[0].actor_name, adminId.slice(0, 8));
+    assert.strictEqual(env.auditLog[0].action, "admin_action");
+    assert.strictEqual(env.auditLog[0].target_id, null);
+    assert.strictEqual(env.auditLog[0].metadata.nested.secretToken, "[redacted]");
+    assert.strictEqual(env.auditLog[0].metadata.nested.count, 2);
+
+    const throwingClient = {
+      from() {
+        return {
+          insert() {
+            throw new Error("boom");
+          },
+        };
+      },
+    };
+    const errRes = await recordAuditLog(throwingClient, {
+      actor: makeUser(adminId),
+      area: "system",
+      action: "test",
+    });
+    assert.strictEqual(errRes.ok, false);
+    assert.strictEqual(errRes.code, "AUDIT_WRITE_EXCEPTION");
+  });
+
+  await itAsync("audit and operations endpoints distinguish missing-relation vs genuine DB errors", async () => {
+    const missingOps = createMockAdminEnv({
+      user: makeUser(adminId),
+      adminIds: [adminId],
+      tableErrors: {
+        feature_flags: { code: "42P01", message: "relation does not exist" },
+        announcements: { code: "42P01", message: "relation does not exist" },
+        incidents: { code: "42P01", message: "relation does not exist" },
+        incident_updates: { code: "42P01", message: "relation does not exist" },
+        release_checks: { code: "42P01", message: "relation does not exist" },
+      },
+    });
+    const pendingRes = await handleAdminOperationsGet(
+      new NextRequest("https://devvault.local/api/admin/operations"),
+      missingOps.deps
+    );
+    assert.strictEqual(pendingRes.status, 200);
+    assert.strictEqual((await pendingRes.json()).migrationPending, true);
+
+    const failingOps = createMockAdminEnv({
+      user: makeUser(adminId),
+      adminIds: [adminId],
+      tableErrors: {
+        feature_flags: { code: "57014", message: "statement timeout" },
+      },
+    });
+    const errRes = await handleAdminOperationsGet(
+      new NextRequest("https://devvault.local/api/admin/operations"),
+      failingOps.deps
+    );
+    assert.strictEqual(errRes.status, 503);
+    assert.strictEqual((await errRes.json()).code, "OPERATION_FAILED");
+
+    const failingAudit = createMockAdminEnv({
+      user: makeUser(adminId),
+      adminIds: [adminId],
+      tableErrors: {
+        admin_audit_log: { code: "57014", message: "statement timeout" },
+      },
+    });
+    assert.strictEqual(
+      (await handleAdminAuditList(new NextRequest("https://devvault.local/api/admin/audit"), failingAudit.deps)).status,
+      503
+    );
+  });
+
+  await itAsync("completes feature flag, announcement, incident timeline, and release check lifecycles", async () => {
+    const env = createMockAdminEnv({ user: makeUser(adminId), adminIds: [adminId] });
+    const post = (payload) =>
+      handleAdminOperationsPost(
+        new NextRequest("https://devvault.local/api/admin/operations", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        }),
+        env.deps
+      );
+
+    // Feature flags: reject invalid key, upsert, delete, 404 on missing delete
+    assert.strictEqual((await post({ kind: "flag", id: "BAD KEY!", enabled: true, percent: 100, audience: "beta" })).status, 400);
+    assert.strictEqual((await post({ kind: "flag", id: "beta_search", enabled: true, percent: 50, audience: "beta" })).status, 200);
+    assert.strictEqual((await post({ kind: "flag_delete", id: "beta_search" })).status, 200);
+    assert.strictEqual((await post({ kind: "flag_delete", id: "beta_search" })).status, 404);
+
+    // Announcements: draft -> live -> ended, reject ended -> live & delete live
+    assert.strictEqual((await post({ kind: "announcement", title: "Beta Wave 2", body: "Rolling out now.", type: "update", audience: "beta", state: "draft" })).status, 201);
+    const annId = env.announcements[0].id;
+    assert.strictEqual((await post({ kind: "announcement_state", id: annId, state: "live" })).status, 200);
+    assert.ok(env.announcements[0].published_at);
+    assert.strictEqual((await post({ kind: "announcement_delete", id: annId })).status, 409);
+    assert.strictEqual((await post({ kind: "announcement_state", id: annId, state: "ended" })).status, 200);
+    assert.ok(env.announcements[0].ended_at);
+    assert.strictEqual((await post({ kind: "announcement_state", id: annId, state: "live" })).status, 409);
+
+    // Draft deletion succeeds
+    assert.strictEqual((await post({ kind: "announcement", title: "Draft Note", body: "Will delete.", type: "issue", audience: "everyone", state: "draft" })).status, 201);
+    const draftId = env.announcements[1].id;
+    assert.strictEqual((await post({ kind: "announcement_delete", id: draftId })).status, 200);
+
+    // Incidents: open -> post timeline update -> advance phase (reject skip)
+    assert.strictEqual((await post({ kind: "incident", title: "Search latency", impact: "Slow query", severity: 1 })).status, 201);
+    const incId = env.incidents[0].id;
+    assert.strictEqual((await post({ kind: "incident_update", incidentId: incId, body: "Investigating index." })).status, 201);
+    assert.strictEqual((await post({ kind: "incident_update", incidentId: 99999, body: "Missing" })).status, 404);
+    assert.strictEqual((await post({ kind: "incident_phase", id: incId, phase: "fixed" })).status, 409);
+    assert.strictEqual((await post({ kind: "incident_phase", id: incId, phase: "contained" })).status, 200);
+
+    const opsRes = await handleAdminOperationsGet(new NextRequest("https://devvault.local/api/admin/operations"), env.deps);
+    const opsJson = await opsRes.json();
+    assert.strictEqual(opsJson.incidentUpdates.length, 1);
+
+    // Release checks: pass -> reset to todo clears checked_at
+    assert.strictEqual((await post({ kind: "release_check", id: "SMK-01", state: "pass" })).status, 200);
+    assert.ok(env.releaseChecks[0].checked_at);
+    assert.strictEqual((await post({ kind: "release_check", id: "SMK-01", state: "todo" })).status, 200);
+    assert.strictEqual(env.releaseChecks[0].checked_at, null);
+    assert.strictEqual(env.releaseChecks[0].checked_by, null);
+  });
+
+  it("migrations include self-duplicate constraint, NULL/NOT_FOUND RPC guards, and indexes", () => {
+    const foundationSql = fs.readFileSync(
+      path.join(ROOT_DIR, "supabase/migrations/20261223000000_create_admin_console_foundation.sql"),
+      "utf8"
+    );
+    assert.ok(foundationSql.includes("chk_beta_feedback_not_self_duplicate"));
+    const opsSql = fs.readFileSync(
+      path.join(ROOT_DIR, "supabase/migrations/20261223010000_create_admin_operations.sql"),
+      "utf8"
+    );
+    assert.ok(opsSql.includes("INVALID_INPUT"));
+    assert.ok(opsSql.includes("NOT_FOUND"));
+    assert.ok(opsSql.includes("idx_announcements_state_created"));
+    assert.ok(opsSql.includes("idx_incidents_phase_started"));
+    assert.ok(opsSql.includes("idx_incident_updates_incident_created"));
+    assert.ok(opsSql.includes("GRANT USAGE, SELECT ON SEQUENCE public.incidents_id_seq TO service_role;"));
+    assert.ok(opsSql.includes("GRANT USAGE, SELECT ON SEQUENCE public.incident_updates_id_seq TO service_role;"));
+  });
+
+  console.log(`\n${BOLD}[8] Phase 4.10.2: Mandatory Audit Fail-Closed, Flag Eval, Announcement Isolation & Readiness${RESET}`);
+  await itAsync("sensitive mutations fail closed with 503 when mandatory audit persistence fails or throws", async () => {
+    const dbErrEnv = createMockAdminEnv({
+      user: makeUser(adminId),
+      adminIds: [adminId],
+      tableErrors: {
+        admin_audit_log: { code: "42501", message: "permission denied" },
+      },
+    });
+    // Avoid tableErrors blocking SELECT on admin_audit_log? Here we only invoke mutations.
+    const grantRes = await handleAdminAccessUpdate(
+      new NextRequest("https://devvault.local/api/admin/access", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ userId: otherAdminId, action: "grant" }),
+      }),
+      dbErrEnv.deps
+    );
+    assert.strictEqual(grantRes.status, 503);
+    assert.strictEqual((await grantRes.json()).code, "AUDIT_PERSISTENCE_FAILED");
+
+    const opsErrRes = await handleAdminOperationsPost(
+      new NextRequest("https://devvault.local/api/admin/operations", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind: "flag", id: "audit_test", enabled: true, percent: 100, audience: "beta" }),
+      }),
+      dbErrEnv.deps
+    );
+    assert.strictEqual(opsErrRes.status, 503);
+    assert.strictEqual((await opsErrRes.json()).code, "AUDIT_PERSISTENCE_FAILED");
+
+    const throwEnv = createMockAdminEnv({ user: makeUser(adminId), adminIds: [adminId] });
+    const origFrom = throwEnv.adminClient.from.bind(throwEnv.adminClient);
+    throwEnv.adminClient.from = (table) => {
+      if (table === "admin_audit_log") {
+        return {
+          insert() {
+            throw new Error("audit_boom");
+          },
+        };
+      }
+      return origFrom(table);
+    };
+    const throwRes = await handleAdminOperationsPost(
+      new NextRequest("https://devvault.local/api/admin/operations", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind: "release_check", id: "SMK-01", state: "pass" }),
+      }),
+      throwEnv.deps
+    );
+    assert.strictEqual(throwRes.status, 503);
+    assert.strictEqual((await throwRes.json()).code, "AUDIT_PERSISTENCE_FAILED");
+  });
+
+  await itAsync("evaluates feature flags server-side (0%, 50%, 100%, audiences) and integrates with /api/ops/config", async () => {
+    assert.strictEqual(
+      evaluateFeatureFlag({ id: "f1", enabled: false, percent: 100, audience: "everyone" }, { userId: memberId, isAdmin: true, isBetaTester: true }),
+      false
+    );
+    assert.strictEqual(
+      evaluateFeatureFlag({ id: "f1", enabled: true, percent: 0, audience: "everyone" }, { userId: memberId, isAdmin: true, isBetaTester: true }),
+      false
+    );
+    assert.strictEqual(
+      evaluateFeatureFlag({ id: "f1", enabled: true, percent: 100, audience: "admins" }, { userId: memberId, isAdmin: false, isBetaTester: true }),
+      false
+    );
+    assert.strictEqual(
+      evaluateFeatureFlag({ id: "f1", enabled: true, percent: 100, audience: "beta" }, { userId: memberId, isAdmin: false, isBetaTester: false }),
+      false
+    );
+    assert.strictEqual(
+      evaluateFeatureFlag({ id: "f1", enabled: true, percent: 100, audience: "beta" }, { userId: memberId, isAdmin: false, isBetaTester: true }),
+      true
+    );
+    // 50% deterministic rollout produces both true and false across distinct user IDs
+    const buckets = Array.from({ length: 20 }, (_, i) =>
+      evaluateFeatureFlag(
+        { id: "gradual_rollout", enabled: true, percent: 50, audience: "everyone" },
+        { userId: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, isAdmin: false, isBetaTester: false }
+      )
+    );
+    assert.ok(buckets.includes(true) && buckets.includes(false));
+
+    const env = createMockAdminEnv({
+      user: makeUser(memberId, "ordinary@example.com"),
+      adminIds: [adminId],
+      flags: [
+        { id: "admin_only", enabled: true, percent: 100, audience: "admins" },
+        { id: "beta_only", enabled: true, percent: 100, audience: "beta" },
+        { id: "public_on", enabled: true, percent: 100, audience: "everyone" },
+      ],
+    });
+    const evaluated = await getEvaluatedFeatureFlags(env.adminClient, { userId: memberId, isAdmin: false, isBetaTester: false });
+    assert.deepStrictEqual(evaluated, { admin_only: false, beta_only: false, public_on: true });
+
+    const statusRes = await handleOperationsRuntimeConfig(
+      new NextRequest("https://devvault.local/api/ops/config"),
+      env.deps
+    );
+    assert.strictEqual(statusRes.status, 200);
+    assert.strictEqual(statusRes.headers.get("cache-control"), "no-store");
+    const statusJson = await statusRes.json();
+    assert.deepStrictEqual(statusJson.flags, { admin_only: false, beta_only: false, public_on: true });
+  });
+
+  await itAsync("supports draft announcement editing and isolates live/audience announcements", async () => {
+    const env = createMockAdminEnv({
+      user: makeUser(adminId),
+      adminIds: [adminId],
+      announcements: [
+        { id: "88888888-8888-4888-8888-000000000001", title: "Draft", body: "Hidden", kind: "update", audience: "everyone", state: "draft", published_at: null },
+        { id: "88888888-8888-4888-8888-000000000002", title: "Live Beta", body: "Beta only", kind: "issue", audience: "beta", state: "live", published_at: "2026-12-20T00:00:00Z" },
+        { id: "88888888-8888-4888-8888-000000000003", title: "Live Public", body: "All users", kind: "update", audience: "everyone", state: "live", published_at: "2026-12-20T00:00:00Z" },
+        { id: "88888888-8888-4888-8888-000000000004", title: "Ended", body: "Old", kind: "update", audience: "everyone", state: "ended", published_at: "2026-12-19T00:00:00Z" },
+      ],
+    });
+
+    const editDraft = await handleAdminOperationsPost(
+      new NextRequest("https://devvault.local/api/admin/operations", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          kind: "announcement_edit",
+          id: "88888888-8888-4888-8888-000000000001",
+          title: "Edited Draft",
+          body: "Updated body",
+          type: "issue",
+          audience: "beta",
+        }),
+      }),
+      env.deps
+    );
+    assert.strictEqual(editDraft.status, 200);
+    assert.strictEqual(env.announcements[0].title, "Edited Draft");
+
+    const editLive = await handleAdminOperationsPost(
+      new NextRequest("https://devvault.local/api/admin/operations", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          kind: "announcement_edit",
+          id: "88888888-8888-4888-8888-000000000002",
+          title: "Nope",
+          body: "Cannot edit live",
+          type: "issue",
+          audience: "beta",
+        }),
+      }),
+      env.deps
+    );
+    assert.strictEqual(editLive.status, 409);
+
+    const ordinaryVisible = await getActiveAnnouncements(env.adminClient, { isAdmin: false, isBetaTester: false });
+    assert.deepStrictEqual(ordinaryVisible.map((a) => a.title), ["Live Public"]);
+    const betaVisible = await getActiveAnnouncements(env.adminClient, { isAdmin: false, isBetaTester: true });
+    assert.deepStrictEqual(betaVisible.map((a) => a.title), ["Live Beta", "Live Public"]);
+  });
+
+  it("computes release readiness accurately and never marks ready from one check", () => {
+    assert.strictEqual(computeReleaseReadiness([{ id: "SMK-01", state: "pass" }]).ready, false);
+    const allPass = REQUIRED_RELEASE_CHECKS.map((r) => ({ id: r.id, state: "pass" }));
+    assert.strictEqual(computeReleaseReadiness(allPass).ready, true);
+    assert.strictEqual(computeReleaseReadiness([...allPass, { id: "EXTRA-01", state: "fail" }]).ready, false);
   });
 
   console.log(
