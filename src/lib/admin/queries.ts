@@ -677,6 +677,15 @@ export async function listAdminUsers(
     });
 }
 
+export function isMissingRelationError(
+  error: { code?: string; message?: string } | null | undefined
+): boolean {
+  if (!error) return false;
+  if (error.code === "42P01" || error.code === "PGRST205") return true;
+  const msg = error.message || "";
+  return /does not exist|could not find the table/i.test(msg);
+}
+
 export async function listAdminAuditLog(
   adminSupabase: SupabaseClient<Database>,
   filters: { area?: string; q?: string }
@@ -693,8 +702,10 @@ export async function listAdminAuditLog(
 
   const { data, error } = await query;
   if (error) {
-    // Migration may not be applied yet; return explicit unavailable marker.
-    return { entries: [], migrationPending: true };
+    if (isMissingRelationError(error)) {
+      return { entries: [], migrationPending: true };
+    }
+    throw new Error("Failed to query admin_audit_log.");
   }
 
   const needle = (filters.q || "").trim().toLowerCase();

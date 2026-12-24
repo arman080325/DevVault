@@ -11,7 +11,7 @@ import {
   type AdminGuardDependencies,
   requireAdmin,
 } from "@/lib/auth/admin-guard";
-import { recordAuditLog } from "@/lib/admin/audit";
+import { type AuditWriteResult, recordAuditLog } from "@/lib/admin/audit";
 import {
   getAdminFeedbackDetail,
   getAdminInsights,
@@ -53,6 +53,18 @@ function authErrorResponse(result: {
       message: result.message,
     },
     { status: result.statusCode, headers: NO_STORE_HEADERS }
+  );
+}
+
+function auditFailureResponse(auditRes: AuditWriteResult): NextResponse | null {
+  if (auditRes.ok || auditRes.migrationPending) return null;
+  return NextResponse.json(
+    {
+      error: "Service Unavailable",
+      code: "AUDIT_PERSISTENCE_FAILED",
+      message: "Unable to record mandatory administrative audit entry.",
+    },
+    { status: 503, headers: NO_STORE_HEADERS }
   );
 }
 
@@ -318,7 +330,7 @@ export async function handleAdminFeedbackUpdate(
       );
     }
 
-    await recordAuditLog(auth.adminSupabase, {
+    const auditRes = await recordAuditLog(auth.adminSupabase, {
       actor: auth.user,
       area: "feedback",
       action: `Updated feedback (${Object.keys(patch).join(", ")})`,
@@ -330,6 +342,8 @@ export async function handleAdminFeedbackUpdate(
         category: updated.category,
       },
     });
+    const auditErr = auditFailureResponse(auditRes);
+    if (auditErr) return auditErr;
 
     return NextResponse.json(
       { feedback: updated },
@@ -388,13 +402,15 @@ export async function handleAdminFeedbackReply(
       return internalErrorResponse("Unable to save reply (verify Phase 4.2 migration is applied).");
     }
 
-    await recordAuditLog(auth.adminSupabase, {
+    const auditRes = await recordAuditLog(auth.adminSupabase, {
       actor: auth.user,
       area: "feedback",
       action: "Added admin reply to feedback",
       targetId: id,
       metadata: { replyId: reply.id },
     });
+    const auditErr = auditFailureResponse(auditRes);
+    if (auditErr) return auditErr;
 
     return NextResponse.json({ reply }, { status: 201, headers: NO_STORE_HEADERS });
   } catch {
@@ -474,13 +490,15 @@ export async function handleAdminTesterCreate(
       return internalErrorResponse("Unable to record beta invitation.");
     }
 
-    await recordAuditLog(auth.adminSupabase, {
+    const auditRes = await recordAuditLog(auth.adminSupabase, {
       actor: auth.user,
       area: "testers",
       action: "Recorded beta tester invitation (no email sent)",
       targetId: data.id,
       metadata: { cohort: parsed.data.cohort ?? null },
     });
+    const auditErr = auditFailureResponse(auditRes);
+    if (auditErr) return auditErr;
 
     return NextResponse.json(
       {
@@ -563,7 +581,7 @@ export async function handleAdminTesterUpdate(
 
     if (updateErr) return internalErrorResponse("Unable to update beta tester.");
 
-    await recordAuditLog(auth.adminSupabase, {
+    const auditRes = await recordAuditLog(auth.adminSupabase, {
       actor: auth.user,
       area: "testers",
       action:
@@ -575,6 +593,8 @@ export async function handleAdminTesterUpdate(
       targetId: id,
       metadata: { fromStatus: existing.status, toStatus: updated.status },
     });
+    const auditErr = auditFailureResponse(auditRes);
+    if (auditErr) return auditErr;
 
     return NextResponse.json({ tester: updated }, { status: 200, headers: NO_STORE_HEADERS });
   } catch {
@@ -667,6 +687,12 @@ export async function handleAdminAccessUpdate(
               { status: 409, headers: NO_STORE_HEADERS }
             );
           }
+          if (rpcStatus === "NOT_FOUND") {
+            return NextResponse.json(
+              { error: "Not Found", code: "NOT_FOUND", message: "Administrator role not found." },
+              { status: 404, headers: NO_STORE_HEADERS }
+            );
+          }
           if (rpcStatus !== "OK") {
             return internalErrorResponse("Unable to revoke admin role.");
           }
@@ -696,12 +722,14 @@ export async function handleAdminAccessUpdate(
         if (error) return internalErrorResponse("Unable to revoke admin role.");
       }
 
-      await recordAuditLog(auth.adminSupabase, {
+      const auditRes = await recordAuditLog(auth.adminSupabase, {
         actor: auth.user,
         area: "access",
         action: "Revoked admin role",
         targetId: userId,
       });
+      const auditErr = auditFailureResponse(auditRes);
+      if (auditErr) return auditErr;
 
       return NextResponse.json({ ok: true, action: "revoke", userId }, { status: 200, headers: NO_STORE_HEADERS });
     }
@@ -714,12 +742,14 @@ export async function handleAdminAccessUpdate(
       );
     if (error) return internalErrorResponse("Unable to grant admin role.");
 
-    await recordAuditLog(auth.adminSupabase, {
+    const auditRes = await recordAuditLog(auth.adminSupabase, {
       actor: auth.user,
       area: "access",
       action: "Granted admin role",
       targetId: userId,
     });
+    const auditErr = auditFailureResponse(auditRes);
+    if (auditErr) return auditErr;
 
     return NextResponse.json({ ok: true, action: "grant", userId }, { status: 200, headers: NO_STORE_HEADERS });
   } catch {
@@ -862,12 +892,14 @@ export async function handleAdminExport(
       );
     }
 
-    await recordAuditLog(auth.adminSupabase, {
+    const auditRes = await recordAuditLog(auth.adminSupabase, {
       actor: auth.user,
       area: "export",
       action: `Exported ${entity} CSV`,
       targetId: entity,
     });
+    const auditErr = auditFailureResponse(auditRes);
+    if (auditErr) return auditErr;
 
     return new NextResponse(csv, {
       status: 200,
