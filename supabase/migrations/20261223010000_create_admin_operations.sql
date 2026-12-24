@@ -28,6 +28,10 @@ AS $$
 DECLARE
   v_admin_count INTEGER;
 BEGIN
+  IF p_target_user_id IS NULL OR p_actor_id IS NULL THEN
+    RETURN 'INVALID_INPUT';
+  END IF;
+
   IF p_target_user_id = p_actor_id THEN
     RETURN 'SELF_REVOKE_DENIED';
   END IF;
@@ -45,6 +49,10 @@ BEGIN
   DELETE FROM public.user_roles
   WHERE user_id = p_target_user_id
     AND role = 'admin';
+
+  IF NOT FOUND THEN
+    RETURN 'NOT_FOUND';
+  END IF;
 
   RETURN 'OK';
 END;
@@ -64,11 +72,15 @@ CREATE TABLE IF NOT EXISTS public.announcements (
   state TEXT NOT NULL DEFAULT 'draft' CHECK (state IN ('draft', 'live', 'ended')),
   published_at TIMESTAMPTZ,
   ended_at TIMESTAMPTZ,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (ended_at IS NULL OR published_at IS NULL OR ended_at >= published_at)
 );
 
+CREATE INDEX IF NOT EXISTS idx_announcements_state_created
+  ON public.announcements (state, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS public.feature_flags (
-  id TEXT PRIMARY KEY CHECK (length(trim(id)) BETWEEN 1 AND 64),
+  id TEXT PRIMARY KEY CHECK (length(trim(id)) BETWEEN 1 AND 64 AND id ~ '^[a-z0-9][a-z0-9._-]{0,63}$'),
   enabled BOOLEAN NOT NULL DEFAULT false,
   percent INTEGER NOT NULL DEFAULT 0 CHECK (percent BETWEEN 0 AND 100),
   audience TEXT NOT NULL DEFAULT 'admins' CHECK (audience IN ('admins', 'beta', 'everyone')),
@@ -86,6 +98,9 @@ CREATE TABLE IF NOT EXISTS public.incidents (
   closed_at TIMESTAMPTZ
 );
 
+CREATE INDEX IF NOT EXISTS idx_incidents_phase_started
+  ON public.incidents (phase, started_at DESC);
+
 CREATE TABLE IF NOT EXISTS public.incident_updates (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   incident_id BIGINT NOT NULL REFERENCES public.incidents(id) ON DELETE CASCADE,
@@ -93,6 +108,9 @@ CREATE TABLE IF NOT EXISTS public.incident_updates (
   body TEXT NOT NULL CHECK (length(trim(body)) BETWEEN 1 AND 1000),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE INDEX IF NOT EXISTS idx_incident_updates_incident_created
+  ON public.incident_updates (incident_id, created_at ASC);
 
 CREATE TABLE IF NOT EXISTS public.release_checks (
   id TEXT PRIMARY KEY CHECK (length(trim(id)) BETWEEN 1 AND 64),
@@ -128,3 +146,6 @@ BEGIN
   END LOOP;
 END;
 $$;
+
+GRANT USAGE, SELECT ON SEQUENCE public.incidents_id_seq TO service_role;
+GRANT USAGE, SELECT ON SEQUENCE public.incident_updates_id_seq TO service_role;

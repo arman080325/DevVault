@@ -65,6 +65,21 @@ CREATE INDEX IF NOT EXISTS idx_beta_feedback_assignee
   ON public.beta_feedback (assignee_id)
   WHERE assignee_id IS NOT NULL;
 
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'chk_beta_feedback_not_self_duplicate'
+      AND conrelid = 'public.beta_feedback'::regclass
+  ) THEN
+    ALTER TABLE public.beta_feedback
+      ADD CONSTRAINT chk_beta_feedback_not_self_duplicate
+      CHECK (duplicate_of IS NULL OR duplicate_of <> id);
+  END IF;
+END;
+$$;
+
 -- 3. Server-Managed Feedback Replies
 CREATE TABLE IF NOT EXISTS public.beta_feedback_replies (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
