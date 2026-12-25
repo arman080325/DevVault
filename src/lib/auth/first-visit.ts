@@ -4,9 +4,30 @@ import { type User } from "@supabase/supabase-js";
 const DAY = 24 * 60 * 60 * 1000;
 const key = (userId: string) => `devvault-welcomed:${userId}`;
 
+/** True when the authenticated account already carries a valid `welcomed_at` ISO timestamp. */
+export function hasWelcomedAt(
+  user: Pick<User, "user_metadata"> | null | undefined,
+): boolean {
+  const welcomedAt = user?.user_metadata?.welcomed_at;
+  return typeof welcomedAt === "string" && !Number.isNaN(Date.parse(welcomedAt));
+}
+
+export function buildWelcomedUserMetadata(
+  existing: Record<string, unknown> | null | undefined,
+  timestamp: string = new Date().toISOString(),
+): Record<string, unknown> {
+  return {
+    ...(existing ?? {}),
+    welcomed_at: timestamp,
+  };
+}
+
 /** True once for an account made in the last day, however it was made. */
-export function needsWelcome(user: Pick<User, "id" | "created_at"> | null | undefined): boolean {
+export function needsWelcome(
+  user: Pick<User, "id" | "created_at" | "user_metadata"> | null | undefined,
+): boolean {
   if (!user) return false;
+  if (hasWelcomedAt(user)) return false;
   const age = Date.now() - Date.parse(user.created_at);
   if (!(age < DAY)) return false;
   try {

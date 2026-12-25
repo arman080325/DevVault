@@ -21,7 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { Brand } from "@/components/layout/brand";
-import { firstNameOf, linkKind, markWelcomed, needsWelcome, parseLink } from "@/lib/auth/first-visit";
+import { firstNameOf, linkKind, needsWelcome, parseLink } from "@/lib/auth/first-visit";
 import {
   lastSignInMethod,
   rememberSignInMethod,
@@ -284,8 +284,19 @@ function AuthScreen({
   const close = React.useCallback(() => {
     if (busy || closingRef.current) return;
     closingRef.current = true;
+    if (inWelcome) {
+      void (async () => {
+        try {
+          await authService.markWelcomeCompleted();
+        } catch {
+          // Do not mark local cache if account-level persistence failed
+        }
+        await leave(true);
+      })();
+      return;
+    }
     void leave(true);
-  }, [busy, leave]);
+  }, [busy, inWelcome, leave]);
 
   // A recovery link can change the mode while this is already open
   const firstRender = React.useRef(true);
@@ -301,10 +312,6 @@ function AuthScreen({
   React.useEffect(() => {
     if (notice) setErrorMsg(notice);
   }, [notice]);
-
-  React.useEffect(() => {
-    if (welcome) markWelcomed(welcome.id);
-  }, [welcome]);
 
   React.useEffect(() => {
     let current = true;
@@ -419,7 +426,6 @@ function AuthScreen({
   };
 
   const beginWelcome = async (user: { id: string; user_metadata?: Record<string, unknown> }) => {
-    markWelcomed(user.id);
     const name = user.user_metadata?.full_name ?? user.user_metadata?.name;
     if (!fullName && typeof name === "string") setFullName(name);
     setLoading(false);
@@ -495,6 +501,11 @@ function AuthScreen({
         await finish(true);
       } else if (parsedLink) {
         await onFirstLink(parsedLink);
+        try {
+          await authService.markWelcomeCompleted();
+        } catch {
+          // Link capture succeeded; do not mark local cache if metadata update failed
+        }
         await finish(false);
       }
     } catch (error: unknown) {

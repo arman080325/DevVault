@@ -167,6 +167,7 @@ function DashboardContent() {
   const initialResolutionDoneRef = React.useRef(false);
   const isMountedRef = React.useRef(true);
   const isPasswordRecoveryActiveRef = React.useRef(false);
+  const recoveryCompletedInSessionRef = React.useRef(false);
 
   // User Profile State
   const [userProfile, setUserProfile] = React.useState<UserProfile>({
@@ -349,6 +350,7 @@ function DashboardContent() {
           setUserProfile((prev) => resolveProfileDisplayName(null, user));
           if (isPasswordRecoveryActiveRef.current && session) {
             isPasswordRecoveryActiveRef.current = false;
+            recoveryCompletedInSessionRef.current = true;
             authEpochRef.current += 1;
             const epoch = authEpochRef.current;
             await loadAccountData(user.id, session, epoch);
@@ -410,6 +412,7 @@ function DashboardContent() {
 
       // 6. Signed Out (explicit sign-out or cross-tab sign-out)
       if (event === "SIGNED_OUT" || !user) {
+        recoveryCompletedInSessionRef.current = false;
         if (previousUserId === null && initialResolutionDoneRef.current) {
           // Already in guest state, ignore redundant event
           return;
@@ -855,7 +858,12 @@ function DashboardContent() {
 
   // A new account that signed in outside the form: GitHub, Google or an email confirmation link
   React.useEffect(() => {
-    if (authStatus !== "authenticated" || isAuthModalOpen || isPasswordRecoveryActiveRef.current) return;
+    if (
+      authStatus !== "authenticated" ||
+      isAuthModalOpen ||
+      isPasswordRecoveryActiveRef.current ||
+      recoveryCompletedInSessionRef.current
+    ) return;
     if (!authUser || !needsWelcome(authUser)) return;
     const { full_name: fullName, name } = authUser.user_metadata ?? {};
     setAuthNotice(null);

@@ -1,4 +1,5 @@
 import { getBrowserSupabase, isSupabaseConfigured } from "@/lib/supabase/client";
+import { buildWelcomedUserMetadata, hasWelcomedAt, markWelcomed } from "@/lib/auth/first-visit";
 import { captureOperationalException } from "@/lib/observability/telemetry";
 import { type ProfileRow } from "@/lib/supabase/types";
 import { beginProviderJourney, clearProviderJourney, type AuthProvider } from "@/lib/auth/sign-in-method";
@@ -211,6 +212,34 @@ export const authService = {
     if (!data.user) {
       throw new Error("Failed to update password: No user session returned");
     }
+    return data.user;
+  },
+
+  async markWelcomeCompleted(): Promise<User | null> {
+    const supabase = getBrowserSupabase();
+    if (!supabase) return null;
+
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+    if (userError) throw userError;
+    if (!user) {
+      throw new Error("Failed to persist welcome completion: No authenticated user session");
+    }
+
+    if (hasWelcomedAt(user)) {
+      markWelcomed(user.id);
+      return user;
+    }
+
+    const { data, error } = await supabase.auth.updateUser({
+      data: buildWelcomedUserMetadata(user.user_metadata),
+    });
+
+    if (error) throw error;
+    if (!data.user) {
+      throw new Error("Failed to persist welcome completion: No user returned");
+    }
+
+    markWelcomed(data.user.id);
     return data.user;
   },
 
