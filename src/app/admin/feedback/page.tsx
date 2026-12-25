@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, Download, Paperclip, Search } from "lucide-react";
 
 interface FeedbackRow {
@@ -78,6 +78,12 @@ export default function AdminFeedbackPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const isReplyingRef = useRef(false);
+  const replyIdempotencyRef = useRef<{
+    feedbackId: string;
+    body: string;
+    key: string;
+  } | null>(null);
 
   const loadList = useCallback(() => {
     setLoading(true);
@@ -177,27 +183,55 @@ export default function AdminFeedbackPage() {
   };
 
   const sendReply = async () => {
-    if (!detail || !replyDraft.trim()) return;
+    const trimmedBody = replyDraft.trim();
+    if (!detail || !trimmedBody || isReplyingRef.current) return;
+    isReplyingRef.current = true;
+
+    const feedbackId = detail.feedback.id;
+    const existingIntent = replyIdempotencyRef.current;
+    const idempotencyKey =
+      existingIntent &&
+      existingIntent.feedbackId === feedbackId &&
+      existingIntent.body === trimmedBody
+        ? existingIntent.key
+        : crypto.randomUUID();
+    replyIdempotencyRef.current = {
+      feedbackId,
+      body: trimmedBody,
+      key: idempotencyKey,
+    };
+
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`/api/admin/feedback/${detail.feedback.id}/replies`, {
+      const res = await fetch(`/api/admin/feedback/${feedbackId}/replies`, {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ body: replyDraft.trim() }),
+        body: JSON.stringify({ body: trimmedBody, idempotencyKey }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) {
+        if (res.status === 409) {
+          replyIdempotencyRef.current = null;
+        }
         setError(json?.message || "Unable to save reply.");
         return;
       }
+      replyIdempotencyRef.current = null;
       setReplyDraft("");
-      setDetail((prev) =>
-        prev ? { ...prev, replies: [...prev.replies, json.reply] } : prev
-      );
+      setDetail((prev) => {
+        if (!prev || !json?.reply) return prev;
+        const alreadyPresent = prev.replies.some((r) => r.id === json.reply.id);
+        return alreadyPresent
+          ? prev
+          : { ...prev, replies: [...prev.replies, json.reply] };
+      });
       setNotice("Reply recorded.");
+    } catch {
+      setError("Network error while saving reply. Retry to reuse the same idempotency key.");
     } finally {
+      isReplyingRef.current = false;
       setSaving(false);
     }
   };

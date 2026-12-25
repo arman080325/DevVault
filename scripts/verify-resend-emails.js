@@ -853,6 +853,17 @@ async function main() {
     assert.ok(sql.includes("WHERE idempotency_key IS NOT NULL"));
   });
 
+  it("Admin feedback UI enforces reply idempotencyKey and synchronous double-submit guard", () => {
+    const uiSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "src/app/admin/feedback/page.tsx"),
+      "utf8"
+    );
+    assert.ok(uiSrc.includes("isReplyingRef"));
+    assert.ok(uiSrc.includes("replyIdempotencyRef"));
+    assert.ok(uiSrc.includes("crypto.randomUUID()"));
+    assert.ok(uiSrc.includes("idempotencyKey"));
+  });
+
   it("never imports resend or @/lib/email in client components", () => {
     const srcRoot = path.join(ROOT_DIR, "src");
     const stack = [srcRoot];
