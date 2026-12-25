@@ -13,6 +13,12 @@ import {
 } from "@/lib/auth/admin-guard";
 import { type AuditWriteResult, recordAuditLog } from "@/lib/admin/audit";
 import {
+  type EmailWorkflowDependencies,
+  sendAdminFeedbackReplyEmail,
+  sendBetaInvitationEmail,
+  sendFeedbackStatusUpdateEmail,
+} from "@/lib/email/workflows";
+import {
   getAdminFeedbackDetail,
   getAdminInsights,
   getAdminOverview,
@@ -35,6 +41,10 @@ import {
 const NO_STORE_HEADERS = {
   "Cache-Control": "no-store",
 };
+
+export interface AdminServiceDependencies extends AdminGuardDependencies {
+  emailDeps?: EmailWorkflowDependencies;
+}
 
 function authErrorResponse(result: {
   statusCode: 401 | 403 | 503;
@@ -163,7 +173,7 @@ export async function handleAdminFeedbackDetail(
 export async function handleAdminFeedbackUpdate(
   req: NextRequest,
   id: string,
-  deps: AdminGuardDependencies = {}
+  deps: AdminServiceDependencies = {}
 ) {
   const auth = await requireAdmin(req.headers.get("authorization"), deps);
   if (!auth.ok) return authErrorResponse(auth);
@@ -345,6 +355,26 @@ export async function handleAdminFeedbackUpdate(
     const auditErr = auditFailureResponse(auditRes);
     if (auditErr) return auditErr;
 
+    if (parsed.data.status !== undefined && existing.status !== updated.status) {
+      try {
+        await sendFeedbackStatusUpdateEmail(
+          auth.adminSupabase,
+          {
+            feedbackId: updated.id,
+            reportNumber: updated.report_number,
+            userId: updated.user_id,
+            title: updated.title,
+            previousStatus: existing.status,
+            newStatus: updated.status,
+            updatedAt: updated.updated_at,
+          },
+          deps.emailDeps
+        );
+      } catch {
+        // Non-blocking: never fail feedback triage on email provider errors.
+      }
+    }
+
     return NextResponse.json(
       { feedback: updated },
       { status: 200, headers: NO_STORE_HEADERS }
@@ -357,7 +387,7 @@ export async function handleAdminFeedbackUpdate(
 export async function handleAdminFeedbackReply(
   req: NextRequest,
   id: string,
-  deps: AdminGuardDependencies = {}
+  deps: AdminServiceDependencies = {}
 ) {
   const auth = await requireAdmin(req.headers.get("authorization"), deps);
   if (!auth.ok) return authErrorResponse(auth);
@@ -412,6 +442,30 @@ export async function handleAdminFeedbackReply(
     const auditErr = auditFailureResponse(auditRes);
     if (auditErr) return auditErr;
 
+    try {
+      const { data: fbRow } = await auth.adminSupabase
+        .from("beta_feedback")
+        .select("id, user_id, title, report_number")
+        .eq("id", id)
+        .maybeSingle();
+      if (fbRow) {
+        await sendAdminFeedbackReplyEmail(
+          auth.adminSupabase,
+          {
+            replyId: reply.id,
+            feedbackId: fbRow.id,
+            reportNumber: fbRow.report_number,
+            userId: fbRow.user_id,
+            title: fbRow.title,
+            replyBody: reply.body,
+          },
+          deps.emailDeps
+        );
+      }
+    } catch {
+      // Non-blocking: never fail reply creation on email provider errors.
+    }
+
     return NextResponse.json({ reply }, { status: 201, headers: NO_STORE_HEADERS });
   } catch {
     return internalErrorResponse("Unable to save reply.");
@@ -442,7 +496,7 @@ export async function handleAdminTestersList(
 
 export async function handleAdminTesterCreate(
   req: NextRequest,
-  deps: AdminGuardDependencies = {}
+  deps: AdminServiceDependencies = {}
 ) {
   const auth = await requireAdmin(req.headers.get("authorization"), deps);
   if (!auth.ok) return authErrorResponse(auth);
@@ -490,12 +544,29 @@ export async function handleAdminTesterCreate(
       return internalErrorResponse("Unable to record beta invitation.");
     }
 
+    let emailSent = false;
+    try {
+      const emailRes = await sendBetaInvitationEmail(
+        {
+          testerId: data.id,
+          email: data.email,
+          cohort: data.cohort,
+        },
+        deps.emailDeps
+      );
+      emailSent = Boolean(emailRes.sent);
+    } catch {
+      emailSent = false;
+    }
+
     const auditRes = await recordAuditLog(auth.adminSupabase, {
       actor: auth.user,
       area: "testers",
-      action: "Recorded beta tester invitation (no email sent)",
+      action: emailSent
+        ? "Recorded beta tester invitation and queued email"
+        : "Recorded beta tester invitation (email not sent)",
       targetId: data.id,
-      metadata: { cohort: parsed.data.cohort ?? null },
+      metadata: { cohort: parsed.data.cohort ?? null, emailSent },
     });
     const auditErr = auditFailureResponse(auditRes);
     if (auditErr) return auditErr;
@@ -503,8 +574,10 @@ export async function handleAdminTesterCreate(
     return NextResponse.json(
       {
         tester: data,
-        emailSent: false,
-        notice: "Invitation recorded in database. No email provider is configured.",
+        emailSent,
+        notice: emailSent
+          ? "Invitation recorded and accepted by Resend for delivery."
+          : "Invitation recorded in database. Email was not sent (provider unconfigured or delivery failed).",
       },
       { status: 201, headers: NO_STORE_HEADERS }
     );

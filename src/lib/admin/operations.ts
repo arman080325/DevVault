@@ -17,6 +17,8 @@ import { createAdminSupabase } from "@/lib/supabase/admin";
 import { type SupabaseClient } from "@supabase/supabase-js";
 import { type AuditWriteResult, recordAuditLog } from "@/lib/admin/audit";
 import { isMissingRelationError } from "@/lib/admin/queries";
+import { getEmailConfig } from "@/lib/email/config";
+import { getEmailOperationalMetrics } from "@/lib/email/resend-service";
 import { type Database } from "@/lib/supabase/types";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
@@ -30,6 +32,9 @@ const ENV_KEY_NAMES = [
   "SENTRY_DSN",
   "NEXT_PUBLIC_SENTRY_DSN",
   "RESEND_API_KEY",
+  "RESEND_FROM_EMAIL",
+  "ADMIN_NOTIFICATION_EMAILS",
+  "RESEND_WEBHOOK_SECRET",
 ] as const;
 
 export async function handleAdminHealth(
@@ -74,6 +79,8 @@ export async function handleAdminHealth(
     status: (process.env[name] || "").trim().length > 0 ? "set" : "missing",
   }));
 
+  const emailConfig = getEmailConfig();
+
   return NextResponse.json(
     {
       checkedAt: new Date().toISOString(),
@@ -81,9 +88,14 @@ export async function handleAdminHealth(
         database: dbStatus,
         storage: storageStatus,
         storageBucketPrivate,
-        emailProvider: (process.env.RESEND_API_KEY || "").trim()
+        emailProvider: emailConfig.configured
           ? "configured"
           : "not_configured",
+        email: {
+          configured: emailConfig.configured,
+          fromDomain: emailConfig.fromDomain,
+          metrics: getEmailOperationalMetrics(),
+        },
       },
       deployment: {
         environment: process.env.VERCEL_ENV || process.env.NODE_ENV || "development",
