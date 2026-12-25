@@ -24,6 +24,11 @@ import { Icon } from "@/components/shared/icon";
 import { authService } from "@/services/auth-service";
 import { PROVIDER_NAMES, rememberSignInMethod, takeProviderReturn } from "@/lib/auth/sign-in-method";
 import { describeLink, needsWelcome } from "@/lib/auth/first-visit";
+import {
+  clearRecoveryErrorSnapshot,
+  consumeRecoveryErrorSnapshot,
+  SANITIZED_RECOVERY_ERROR_MESSAGE,
+} from "@/lib/auth/recovery-url";
 import { avatarService } from "@/services/avatar-service";
 import { resourceService } from "@/services/resource-service";
 import { collectionService } from "@/services/collection-service";
@@ -361,6 +366,7 @@ function DashboardContent() {
 
       // 4. Password Recovery Flow (AUTH-RECOVERY-01)
       if (event === "PASSWORD_RECOVERY") {
+        clearRecoveryErrorSnapshot();
         initialResolutionDoneRef.current = true;
         activeUserIdRef.current = currentUserId;
         authEpochRef.current += 1;
@@ -456,19 +462,21 @@ function DashboardContent() {
 
     // Check for recovery link errors (e.g. expired or invalid recovery token)
     const recoveryParams = authService.parseRecoveryUrlParams();
-    if (providerReturn && recoveryParams.error) {
+    const recoveryErrorSnapshot = consumeRecoveryErrorSnapshot();
+    const hasRecoveryError = Boolean(
+      recoveryParams.error || recoveryParams.errorDescription || recoveryErrorSnapshot
+    );
+    if (providerReturn && hasRecoveryError) {
       setAuthNotice(
-        recoveryParams.error === "access_denied"
+        recoveryParams.error === "access_denied" || recoveryErrorSnapshot?.code === "access_denied"
           ? `${providerName} sign-in was cancelled. You can try again or use your email.`
           : `${providerName} couldn’t sign you in. Try again or use your email.`
       );
       authService.clearRecoveryUrlParams();
       setAuthModalMode("sign-in");
       setIsAuthModalOpen(true);
-    } else if (recoveryParams.error || recoveryParams.errorDescription) {
-      const errorMsg = recoveryParams.errorDescription || "Password recovery link has expired or is invalid. Please request a new one.";
-      setToastMessage(errorMsg);
-      setToast(true);
+    } else if (hasRecoveryError && !recoveryParams.isRecovery) {
+      setAuthNotice(recoveryErrorSnapshot?.message ?? SANITIZED_RECOVERY_ERROR_MESSAGE);
       authService.clearRecoveryUrlParams();
       setAuthModalMode("reset");
       setIsAuthModalOpen(true);

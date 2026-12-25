@@ -1,0 +1,136 @@
+export type SafeRecoveryErrorCode =
+  | "access_denied"
+  | "otp_expired"
+  | "otp_disabled"
+  | "invalid_request"
+  | "unauthorized_client"
+  | "server_error"
+  | "temporarily_unavailable"
+  | "invalid_or_expired";
+
+export interface RecoveryErrorSnapshot {
+  kind: "recovery_error";
+  code: SafeRecoveryErrorCode;
+  message: string;
+}
+
+export const SANITIZED_RECOVERY_ERROR_MESSAGE =
+  "This password reset link has expired or is invalid. Request a new password reset email to continue.";
+
+const KNOWN_ERROR_CODES = new Set<SafeRecoveryErrorCode>([
+  "access_denied",
+  "otp_expired",
+  "otp_disabled",
+  "invalid_request",
+  "unauthorized_client",
+  "server_error",
+  "temporarily_unavailable",
+]);
+
+let pendingSnapshot: RecoveryErrorSnapshot | null = null;
+let initialCaptureDone = false;
+
+function normalizeErrorCode(rawCode: string | null, rawError: string | null): SafeRecoveryErrorCode {
+  const candidate = (rawCode || rawError || "").trim().toLowerCase() as SafeRecoveryErrorCode;
+  return KNOWN_ERROR_CODES.has(candidate) ? candidate : "invalid_or_expired";
+}
+
+export function parseRecoveryErrorFromStrings(
+  hash: string,
+  search: string,
+): RecoveryErrorSnapshot | null {
+  const cleanHash = hash.startsWith("#") ? hash.slice(1) : hash;
+  const cleanSearch = search.startsWith("?") ? search.slice(1) : search;
+
+  const hashParams = new URLSearchParams(cleanHash);
+  const searchParams = new URLSearchParams(cleanSearch);
+
+  const error = hashParams.get("error") || searchParams.get("error");
+  const errorCode = hashParams.get("error_code") || searchParams.get("error_code");
+  const errorDescription =
+    hashParams.get("error_description") || searchParams.get("error_description");
+
+  if (!error && !errorCode && !errorDescription) {
+    return null;
+  }
+
+  return {
+    kind: "recovery_error",
+    code: normalizeErrorCode(errorCode, error),
+    message: SANITIZED_RECOVERY_ERROR_MESSAGE,
+  };
+}
+
+/**
+ * Captures recovery error metadata in the browser before Supabase URL processing
+ * strips the fragment. Never accesses `window` or retains state during SSR.
+ */
+export function captureRecoveryErrorSnapshot(): RecoveryErrorSnapshot | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+
+  if (!initialCaptureDone) {
+    initialCaptureDone = true;
+    let preCaptured = (
+      window as Window & {
+        __devvaultRecoveryError?: { error?: string | null; errorCode?: string | null };
+      }
+    ).__devvaultRecoveryError;
+    if (!preCaptured) {
+      try {
+        const stored = sessionStorage.getItem("devvault-recovery-error");
+        if (stored) {
+          preCaptured = JSON.parse(stored) as { error?: string | null; errorCode?: string | null };
+        }
+      } catch {
+        // Ignore restricted storage
+      }
+    }
+    if (preCaptured) {
+      pendingSnapshot = {
+        kind: "recovery_error",
+        code: normalizeErrorCode(preCaptured.errorCode ?? null, preCaptured.error ?? null),
+        message: SANITIZED_RECOVERY_ERROR_MESSAGE,
+      };
+      delete (window as Window & { __devvaultRecoveryError?: unknown }).__devvaultRecoveryError;
+    } else {
+      pendingSnapshot = parseRecoveryErrorFromStrings(
+        window.location.hash,
+        window.location.search,
+      );
+    }
+  }
+
+  return pendingSnapshot;
+}
+
+export function consumeRecoveryErrorSnapshot(): RecoveryErrorSnapshot | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+
+  captureRecoveryErrorSnapshot();
+  const snapshot = pendingSnapshot;
+  pendingSnapshot = null;
+  return snapshot;
+}
+
+export function clearRecoveryErrorSnapshot(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  pendingSnapshot = null;
+  initialCaptureDone = true;
+  delete (window as Window & { __devvaultRecoveryError?: unknown }).__devvaultRecoveryError;
+  try {
+    sessionStorage.removeItem("devvault-recovery-error");
+  } catch {
+    // Ignore restricted storage
+  }
+}
+
+// Capture immediately on browser module evaluation before Supabase processes the URL.
+if (typeof window !== "undefined") {
+  captureRecoveryErrorSnapshot();
+}

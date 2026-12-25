@@ -71,6 +71,16 @@ export default function RootLayout({
                 if (savedDensity === 'compact') {
                   document.documentElement.classList.add('compact-density');
                 }
+                var h = window.location.hash ? window.location.hash.slice(1) : '';
+                var hp = new URLSearchParams(h);
+                var re = hp.get('error') || urlParams.get('error');
+                var rc = hp.get('error_code') || urlParams.get('error_code');
+                var rd = hp.get('error_description') || urlParams.get('error_description');
+                if (re || rc || rd) {
+                  var payload = { error: re, errorCode: rc };
+                  window.__devvaultRecoveryError = payload;
+                  try { sessionStorage.setItem('devvault-recovery-error', JSON.stringify(payload)); } catch (e) {}
+                }
               } catch (e) {}
             `,
           }}

@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { Brand } from "@/components/layout/brand";
 import { firstNameOf, linkKind, needsWelcome, parseLink } from "@/lib/auth/first-visit";
+import { clearRecoveryErrorSnapshot } from "@/lib/auth/recovery-url";
 import {
   lastSignInMethod,
   rememberSignInMethod,
@@ -311,7 +312,8 @@ function AuthScreen({
 
   React.useEffect(() => {
     if (notice) setErrorMsg(notice);
-  }, [notice]);
+    if (initialMode === "reset") clearRecoveryErrorSnapshot();
+  }, [initialMode, notice]);
 
   React.useEffect(() => {
     let current = true;

@@ -1,5 +1,6 @@
 import { createBrowserClient } from "@supabase/ssr";
 import { type SupabaseClient } from "@supabase/supabase-js";
+import { captureRecoveryErrorSnapshot } from "@/lib/auth/recovery-url";
 import { type Database } from "./types";
 
 let browserClient: SupabaseClient<Database> | null = null;
@@ -30,6 +31,9 @@ export function getBrowserSupabase(): SupabaseClient<Database> | null {
   if (!url || !anonKey || url.includes("your-project-ref")) {
     return null;
   }
+
+  // Snapshot any URL recovery error before Supabase's URL processor strips it.
+  captureRecoveryErrorSnapshot();
 
   browserClient = createBrowserClient<Database>(url, anonKey);
   return browserClient;

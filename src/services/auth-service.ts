@@ -281,7 +281,14 @@ export const authService = {
       const url = new URL(window.location.href);
       let modified = false;
 
-      if (url.hash && (url.hash.includes("access_token") || url.hash.includes("type=recovery") || url.hash.includes("error="))) {
+      if (
+        url.hash &&
+        (url.hash.includes("access_token") ||
+          url.hash.includes("type=recovery") ||
+          url.hash.includes("error=") ||
+          url.hash.includes("error_code=") ||
+          url.hash.includes("error_description="))
+      ) {
         url.hash = "";
         modified = true;
       }
