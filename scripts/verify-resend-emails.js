@@ -585,19 +585,20 @@ async function main() {
   });
 
   console.log(`\n${BOLD}[4] Webhook Signature Verification & Client Isolation${RESET}`);
-  await itAsync("verifies Svix HMAC-SHA256 webhook signatures and rejects forged payloads", async () => {
+  await itAsync("uses official Resend webhook verifier: accepts valid, rejects invalid, missing headers, expired, and malformed payloads", async () => {
     resetEmailServiceStateForTests();
     const rawSecret = Buffer.from("test_webhook_secret_key_32bytes!").toString("base64");
     const secret = `whsec_${rawSecret}`;
     const body = JSON.stringify({ type: "email.delivered", data: { email_id: "em_999" } });
     const svixId = "msg_123";
-    const nowSec = 1798100000;
+    const nowSec = Math.floor(Date.now() / 1000);
     const svixTs = String(nowSec);
     const sig = crypto
       .createHmac("sha256", Buffer.from(rawSecret, "base64"))
       .update(`${svixId}.${svixTs}.${body}`)
       .digest("base64");
 
+    // Valid signature via real resend.webhooks.verify()
     const okRes = await handleResendWebhook(
       new NextRequest("https://devvault.local/api/webhooks/resend", {
         method: "POST",
@@ -608,11 +609,12 @@ async function main() {
         },
         body,
       }),
-      { webhookSecret: secret, nowSec }
+      { webhookSecret: secret }
     );
     assert.strictEqual(okRes.status, 200);
     assert.strictEqual(getEmailOperationalMetrics().webhookDeliveredCount, 1);
 
+    // Invalid signature
     const badRes = await handleResendWebhook(
       new NextRequest("https://devvault.local/api/webhooks/resend", {
         method: "POST",
@@ -623,9 +625,59 @@ async function main() {
         },
         body,
       }),
-      { webhookSecret: secret, nowSec }
+      { webhookSecret: secret }
     );
     assert.strictEqual(badRes.status, 401);
+
+    // Missing headers
+    const missingHdrRes = await handleResendWebhook(
+      new NextRequest("https://devvault.local/api/webhooks/resend", {
+        method: "POST",
+        body,
+      }),
+      { webhookSecret: secret }
+    );
+    assert.strictEqual(missingHdrRes.status, 401);
+
+    // Expired timestamp (> 5 minutes old)
+    const expiredTs = String(nowSec - 600);
+    const expiredSig = crypto
+      .createHmac("sha256", Buffer.from(rawSecret, "base64"))
+      .update(`${svixId}.${expiredTs}.${body}`)
+      .digest("base64");
+    const expiredRes = await handleResendWebhook(
+      new NextRequest("https://devvault.local/api/webhooks/resend", {
+        method: "POST",
+        headers: {
+          "svix-id": svixId,
+          "svix-timestamp": expiredTs,
+          "svix-signature": `v1,${expiredSig}`,
+        },
+        body,
+      }),
+      { webhookSecret: secret }
+    );
+    assert.strictEqual(expiredRes.status, 401);
+
+    // Malformed payload
+    const badPayload = "{not-json";
+    const badPayloadSig = crypto
+      .createHmac("sha256", Buffer.from(rawSecret, "base64"))
+      .update(`${svixId}.${svixTs}.${badPayload}`)
+      .digest("base64");
+    const malformedRes = await handleResendWebhook(
+      new NextRequest("https://devvault.local/api/webhooks/resend", {
+        method: "POST",
+        headers: {
+          "svix-id": svixId,
+          "svix-timestamp": svixTs,
+          "svix-signature": `v1,${badPayloadSig}`,
+        },
+        body: badPayload,
+      }),
+      { webhookSecret: secret }
+    );
+    assert.strictEqual(malformedRes.status, 401);
   });
 
   it("never imports resend or @/lib/email in client components", () => {
