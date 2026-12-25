@@ -3,18 +3,26 @@
  *
  * Uses `resend.webhooks.verify()` (Svix specification: whsec_ decoding,
  * 5-minute replay protection, constant-time comparison) against the raw request
- * body and records privacy-safe delivery/bounce/complaint telemetry.
+ * body, deduplicates `svix-id` durably via `public.app_settings` primary key
+ * (`23505` conflict), and records privacy-safe telemetry.
  */
 
 import "server-only";
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { type SupabaseClient } from "@supabase/supabase-js";
 import { Resend } from "resend";
+import { isMissingRelationError } from "@/lib/admin/queries";
 import { getEmailConfig } from "@/lib/email/config";
 import { recordWebhookMetric } from "@/lib/email/resend-service";
 import { hashCorrelationId } from "@/lib/observability/redaction";
 import { emitTelemetry } from "@/lib/observability/telemetry";
+import { createAdminSupabase } from "@/lib/supabase/admin";
+import { type Database } from "@/lib/supabase/types";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
+const MAX_LOCAL_DEDUP = 1000;
+const localSeenWebhookIds = new Set<string>();
 
 export interface WebhookVerifyInput {
   payload: string;
@@ -33,6 +41,12 @@ export interface WebhookEventResult {
 
 export type WebhookVerifier = (input: WebhookVerifyInput) => WebhookEventResult;
 
+export interface WebhookHandlerDeps {
+  webhookSecret?: string | null;
+  verifier?: WebhookVerifier;
+  getAdminSupabase?: () => SupabaseClient<Database>;
+}
+
 let cachedVerifierClient: Resend | null = null;
 
 function defaultWebhookVerifier(input: WebhookVerifyInput): WebhookEventResult {
@@ -46,9 +60,74 @@ function defaultWebhookVerifier(input: WebhookVerifyInput): WebhookEventResult {
   return cachedVerifierClient.webhooks.verify(input) as unknown as WebhookEventResult;
 }
 
+export function resetWebhookDedupCacheForTests(): void {
+  localSeenWebhookIds.clear();
+}
+
+function recordLocalDedup(dedupKey: string): boolean {
+  if (localSeenWebhookIds.has(dedupKey)) return true;
+  if (localSeenWebhookIds.size >= MAX_LOCAL_DEDUP) {
+    const oldest = localSeenWebhookIds.values().next().value;
+    if (oldest) localSeenWebhookIds.delete(oldest);
+  }
+  localSeenWebhookIds.add(dedupKey);
+  return false;
+}
+
+async function claimWebhookEventOnce(
+  svixId: string,
+  eventType: string,
+  deps: WebhookHandlerDeps
+): Promise<{ duplicate: boolean }> {
+  const dedupKey = `wh:${crypto
+    .createHash("sha256")
+    .update(svixId)
+    .digest("hex")
+    .slice(0, 32)}`;
+
+  let adminSupabase: SupabaseClient<Database> | null = null;
+  try {
+    adminSupabase = (deps.getAdminSupabase ?? (() => createAdminSupabase()))();
+  } catch {
+    adminSupabase = null;
+  }
+
+  if (!adminSupabase) {
+    return { duplicate: recordLocalDedup(dedupKey) };
+  }
+
+  try {
+    const db = adminSupabase as unknown as {
+      from: (table: string) => {
+        insert: (row: Record<string, unknown>) => Promise<{
+          error: { code?: string; message?: string } | null;
+        }>;
+      };
+    };
+    const { error } = await db.from("app_settings").insert({
+      key: dedupKey,
+      value: { type: eventType, recordedAt: new Date().toISOString() },
+      updated_at: new Date().toISOString(),
+    });
+    if (!error) {
+      return { duplicate: false };
+    }
+    if (error.code === "23505") {
+      return { duplicate: true };
+    }
+    if (isMissingRelationError(error)) {
+      return { duplicate: recordLocalDedup(dedupKey) };
+    }
+  } catch {
+    // Fall back safely to process-local dedup
+  }
+
+  return { duplicate: recordLocalDedup(dedupKey) };
+}
+
 export async function handleResendWebhook(
   req: NextRequest,
-  deps: { webhookSecret?: string | null; verifier?: WebhookVerifier } = {}
+  deps: WebhookHandlerDeps = {}
 ): Promise<NextResponse> {
   const secret =
     deps.webhookSecret !== undefined
@@ -115,6 +194,14 @@ export async function handleResendWebhook(
     typeof verifiedEvent.data?.email_id === "string"
       ? verifiedEvent.data.email_id
       : "";
+
+  const { duplicate } = await claimWebhookEventOnce(svixId, eventType, deps);
+  if (duplicate) {
+    return NextResponse.json(
+      { received: true, deduplicated: true, type: eventType },
+      { status: 200, headers: NO_STORE_HEADERS }
+    );
+  }
 
   recordWebhookMetric(eventType);
   emitTelemetry({

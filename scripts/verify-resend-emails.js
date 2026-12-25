@@ -68,7 +68,7 @@ const {
   escapeHtml,
   sanitizeEmailUrl,
 } = jiti("@/lib/email/templates");
-const { handleResendWebhook } = jiti("@/lib/email/webhook");
+const { handleResendWebhook, resetWebhookDedupCacheForTests } = jiti("@/lib/email/webhook");
 const { handleCreateFeedback } = jiti("@/lib/beta/feedback-service");
 const {
   handleAdminFeedbackReply,
@@ -587,6 +587,7 @@ async function main() {
   console.log(`\n${BOLD}[4] Webhook Signature Verification & Client Isolation${RESET}`);
   await itAsync("uses official Resend webhook verifier: accepts valid, rejects invalid, missing headers, expired, and malformed payloads", async () => {
     resetEmailServiceStateForTests();
+    resetWebhookDedupCacheForTests();
     const rawSecret = Buffer.from("test_webhook_secret_key_32bytes!").toString("base64");
     const secret = `whsec_${rawSecret}`;
     const body = JSON.stringify({ type: "email.delivered", data: { email_id: "em_999" } });
@@ -678,6 +679,53 @@ async function main() {
       { webhookSecret: secret }
     );
     assert.strictEqual(malformedRes.status, 401);
+  });
+
+  await itAsync("deduplicates repeated webhook svix-id deliveries durably without double-counting", async () => {
+    resetEmailServiceStateForTests();
+    resetWebhookDedupCacheForTests();
+    const seenKeys = new Set();
+    const mockAdmin = {
+      from(table) {
+        assert.strictEqual(table, "app_settings");
+        return {
+          async insert(row) {
+            if (seenKeys.has(row.key)) {
+              return { error: { code: "23505", message: "duplicate key" } };
+            }
+            seenKeys.add(row.key);
+            return { error: null };
+          },
+        };
+      },
+    };
+    const verifier = () => ({ type: "email.delivered", data: { email_id: "em_dedup" } });
+    const makeReq = () =>
+      new NextRequest("https://devvault.local/api/webhooks/resend", {
+        method: "POST",
+        headers: {
+          "svix-id": "msg_dup_1",
+          "svix-timestamp": String(Math.floor(Date.now() / 1000)),
+          "svix-signature": "v1,mock",
+        },
+        body: JSON.stringify({ type: "email.delivered" }),
+      });
+
+    const [r1, r2] = await Promise.all([
+      handleResendWebhook(makeReq(), { webhookSecret: "whsec_mock", verifier, getAdminSupabase: () => mockAdmin }),
+      handleResendWebhook(makeReq(), { webhookSecret: "whsec_mock", verifier, getAdminSupabase: () => mockAdmin }),
+    ]);
+    assert.strictEqual(r1.status, 200);
+    assert.strictEqual(r2.status, 200);
+    assert.strictEqual(getEmailOperationalMetrics().webhookDeliveredCount, 1);
+
+    const r3 = await handleResendWebhook(makeReq(), {
+      webhookSecret: "whsec_mock",
+      verifier,
+      getAdminSupabase: () => mockAdmin,
+    });
+    assert.strictEqual((await r3.json()).deduplicated, true);
+    assert.strictEqual(getEmailOperationalMetrics().webhookDeliveredCount, 1);
   });
 
   it("never imports resend or @/lib/email in client components", () => {
