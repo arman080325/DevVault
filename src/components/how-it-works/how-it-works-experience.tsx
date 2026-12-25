@@ -75,18 +75,22 @@ function useTheme() {
 }
 
 export function HowItWorksExperience() {
-  const reducedMotion = useReducedMotion() ?? false;
+  const systemReducedMotion = useReducedMotion() ?? false;
+  const [mounted, setMounted] = React.useState(false);
   const { theme, toggle } = useTheme();
   const [entry, setEntry] = React.useState<Entry>({ link: EXAMPLE_LINK, personal: false, story: "save" });
 
   // Read after mounting, so the server and the first client render always match.
   React.useEffect(() => {
+    setMounted(true);
     const saved = readReplayLink();
     const asked = new URLSearchParams(window.location.search).get("story");
     const story = STORIES.find((item) => item.id === asked)?.id ?? "save";
     if (saved || story !== "save") setEntry({ link: saved ?? EXAMPLE_LINK, personal: Boolean(saved), story });
     stopReplayHints();
   }, []);
+
+  const reducedMotion = mounted ? systemReducedMotion : false;
 
   return (
     <MotionConfig reducedMotion="user">
