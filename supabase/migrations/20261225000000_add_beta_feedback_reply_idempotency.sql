@@ -22,4 +22,3 @@ ALTER TABLE public.beta_feedback_replies
 CREATE UNIQUE INDEX IF NOT EXISTS idx_beta_feedback_replies_idempotency
   ON public.beta_feedback_replies (feedback_id, author_id, idempotency_key)
   WHERE idempotency_key IS NOT NULL;
-
