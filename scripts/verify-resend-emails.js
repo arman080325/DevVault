@@ -478,6 +478,47 @@ async function main() {
     );
     assert.strictEqual(failRes.status, 201);
     assert.strictEqual((await failRes.json()).emailSent, false);
+
+    // Audit failure prevents email dispatch and returns 503
+    let auditFailSent = 0;
+    const auditFailClient = {
+      emails: {
+        async send() {
+          auditFailSent++;
+          return { data: { id: "em_never" }, error: null };
+        },
+      },
+    };
+    const origGetAdmin = env.deps.getAdminSupabase;
+    const auditFailDeps = {
+      ...env.deps,
+      getAdminSupabase: () => {
+        const base = origGetAdmin();
+        return {
+          from(table) {
+            if (table === "admin_audit_log") {
+              return {
+                async insert() {
+                  return { data: null, error: { code: "42501", message: "denied" } };
+                },
+              };
+            }
+            return base.from(table);
+          },
+        };
+      },
+    };
+    const auditFailRes = await handleAdminTesterCreate(
+      new NextRequest("https://devvault.local/api/admin/testers", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "invitee3@example.com" }),
+      }),
+      { ...auditFailDeps, emailDeps: { client: auditFailClient, siteUrl: "https://devvault.site" } }
+    );
+    assert.strictEqual(auditFailRes.status, 503);
+    assert.strictEqual((await auditFailRes.json()).code, "AUDIT_PERSISTENCE_FAILED");
+    assert.strictEqual(auditFailSent, 0);
   });
 
   await itAsync("sends confirmation + admin alert on new feedback, skips on retry, and triggers status/reply emails", async () => {

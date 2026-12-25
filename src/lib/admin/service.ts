@@ -544,6 +544,16 @@ export async function handleAdminTesterCreate(
       return internalErrorResponse("Unable to record beta invitation.");
     }
 
+    const auditRes = await recordAuditLog(auth.adminSupabase, {
+      actor: auth.user,
+      area: "testers",
+      action: "Recorded beta tester invitation",
+      targetId: data.id,
+      metadata: { cohort: parsed.data.cohort ?? null },
+    });
+    const auditErr = auditFailureResponse(auditRes);
+    if (auditErr) return auditErr;
+
     let emailSent = false;
     try {
       const emailRes = await sendBetaInvitationEmail(
@@ -558,18 +568,6 @@ export async function handleAdminTesterCreate(
     } catch {
       emailSent = false;
     }
-
-    const auditRes = await recordAuditLog(auth.adminSupabase, {
-      actor: auth.user,
-      area: "testers",
-      action: emailSent
-        ? "Recorded beta tester invitation and queued email"
-        : "Recorded beta tester invitation (email not sent)",
-      targetId: data.id,
-      metadata: { cohort: parsed.data.cohort ?? null, emailSent },
-    });
-    const auditErr = auditFailureResponse(auditRes);
-    if (auditErr) return auditErr;
 
     return NextResponse.json(
       {
