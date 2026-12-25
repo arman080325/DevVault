@@ -51,6 +51,7 @@ export const UpdateFeedbackSchema = z
 export const CreateFeedbackReplySchema = z
   .object({
     body: z.string().trim().min(1).max(1000),
+    idempotencyKey: z.string().uuid().optional().nullable(),
   })
   .strict();
 

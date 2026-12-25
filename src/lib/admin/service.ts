@@ -412,24 +412,77 @@ export async function handleAdminFeedbackReply(
   const parsed = CreateFeedbackReplySchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Bad Request", code: "VALIDATION_ERROR", message: "Reply must be 1–1000 characters." },
+      { error: "Bad Request", code: "VALIDATION_ERROR", message: "Reply must be 1–1000 characters with an optional valid UUID idempotencyKey." },
       { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
+  const headerIdempotencyKey = req.headers.get("idempotency-key")?.trim() || null;
+  if (headerIdempotencyKey && !UuidSchema.safeParse(headerIdempotencyKey).success) {
+    return NextResponse.json(
+      { error: "Bad Request", code: "VALIDATION_ERROR", message: "Idempotency-Key header must be a valid UUID." },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const idempotencyKey = parsed.data.idempotencyKey ?? headerIdempotencyKey ?? null;
+
   try {
+    const { data: fbRow, error: fbErr } = await auth.adminSupabase
+      .from("beta_feedback")
+      .select("id, user_id, title, report_number")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (fbErr) {
+      return internalErrorResponse("Unable to verify feedback target.");
+    }
+    if (!fbRow) {
+      return NextResponse.json(
+        { error: "Not Found", code: "NOT_FOUND", message: "Feedback report not found." },
+        { status: 404, headers: NO_STORE_HEADERS }
+      );
+    }
+
     const { data: reply, error } = await auth.adminSupabase
       .from("beta_feedback_replies")
       .insert({
         feedback_id: id,
         author_id: auth.user.id,
         body: parsed.data.body,
+        idempotency_key: idempotencyKey,
       })
-      .select("id, feedback_id, author_id, body, created_at")
+      .select("id, feedback_id, author_id, body, idempotency_key, created_at")
       .single();
 
     if (error) {
-      return internalErrorResponse("Unable to save reply (verify Phase 4.2 migration is applied).");
+      if (error.code === "23505" && idempotencyKey) {
+        const { data: existing, error: fetchErr } = await auth.adminSupabase
+          .from("beta_feedback_replies")
+          .select("id, feedback_id, author_id, body, idempotency_key, created_at")
+          .eq("feedback_id", id)
+          .eq("author_id", auth.user.id)
+          .eq("idempotency_key", idempotencyKey)
+          .maybeSingle();
+
+        if (!fetchErr && existing) {
+          if (existing.body !== parsed.data.body) {
+            return NextResponse.json(
+              {
+                error: "Conflict",
+                code: "IDEMPOTENCY_CONFLICT",
+                message: "Idempotency key was already used with a different reply body.",
+              },
+              { status: 409, headers: NO_STORE_HEADERS }
+            );
+          }
+          return NextResponse.json(
+            { reply: existing, deduplicated: true },
+            { status: 200, headers: NO_STORE_HEADERS }
+          );
+        }
+      }
+      return internalErrorResponse("Unable to save reply (verify Phase 4.2 and reply idempotency migrations are applied).");
     }
 
     const auditRes = await recordAuditLog(auth.adminSupabase, {
@@ -443,25 +496,18 @@ export async function handleAdminFeedbackReply(
     if (auditErr) return auditErr;
 
     try {
-      const { data: fbRow } = await auth.adminSupabase
-        .from("beta_feedback")
-        .select("id, user_id, title, report_number")
-        .eq("id", id)
-        .maybeSingle();
-      if (fbRow) {
-        await sendAdminFeedbackReplyEmail(
-          auth.adminSupabase,
-          {
-            replyId: reply.id,
-            feedbackId: fbRow.id,
-            reportNumber: fbRow.report_number,
-            userId: fbRow.user_id,
-            title: fbRow.title,
-            replyBody: reply.body,
-          },
-          deps.emailDeps
-        );
-      }
+      await sendAdminFeedbackReplyEmail(
+        auth.adminSupabase,
+        {
+          replyId: reply.id,
+          feedbackId: fbRow.id,
+          reportNumber: fbRow.report_number,
+          userId: fbRow.user_id,
+          title: fbRow.title,
+          replyBody: reply.body,
+        },
+        deps.emailDeps
+      );
     } catch {
       // Non-blocking: never fail reply creation on email provider errors.
     }

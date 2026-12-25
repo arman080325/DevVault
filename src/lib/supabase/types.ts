@@ -639,6 +639,7 @@ export interface Database {
           feedback_id: string;
           author_id: string | null;
           body: string;
+          idempotency_key: string | null;
           created_at: string;
         };
         Insert: {
@@ -646,6 +647,7 @@ export interface Database {
           feedback_id: string;
           author_id?: string | null;
           body: string;
+          idempotency_key?: string | null;
           created_at?: string;
         };
         Update: {
