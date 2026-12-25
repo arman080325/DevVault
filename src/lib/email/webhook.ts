@@ -3,8 +3,9 @@
  *
  * Uses `resend.webhooks.verify()` (Svix specification: whsec_ decoding,
  * 5-minute replay protection, constant-time comparison) against the raw request
- * body, deduplicates `svix-id` durably via `public.app_settings` primary key
- * (`23505` conflict), and records privacy-safe telemetry.
+ * body, claims `svix-id` durably via `public.app_settings` primary key
+ * (`23505` conflict), and fails closed with 503 if durable storage is unavailable
+ * so Svix retries safely without silent double-counting.
  */
 
 import "server-only";
@@ -12,7 +13,6 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { type SupabaseClient } from "@supabase/supabase-js";
 import { Resend } from "resend";
-import { isMissingRelationError } from "@/lib/admin/queries";
 import { getEmailConfig } from "@/lib/email/config";
 import { recordWebhookMetric } from "@/lib/email/resend-service";
 import { hashCorrelationId } from "@/lib/observability/redaction";
@@ -21,8 +21,6 @@ import { createAdminSupabase } from "@/lib/supabase/admin";
 import { type Database } from "@/lib/supabase/types";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
-const MAX_LOCAL_DEDUP = 1000;
-const localSeenWebhookIds = new Set<string>();
 
 export interface WebhookVerifyInput {
   payload: string;
@@ -51,8 +49,6 @@ let cachedVerifierClient: Resend | null = null;
 
 function defaultWebhookVerifier(input: WebhookVerifyInput): WebhookEventResult {
   if (!cachedVerifierClient) {
-    // webhooks.verify() only uses input.webhookSecret; placeholder key avoids
-    // requiring RESEND_API_KEY when only verifying incoming webhooks.
     cachedVerifierClient = new Resend(
       (process.env.RESEND_API_KEY || "").trim() || "re_webhook_verifier"
     );
@@ -61,24 +57,19 @@ function defaultWebhookVerifier(input: WebhookVerifyInput): WebhookEventResult {
 }
 
 export function resetWebhookDedupCacheForTests(): void {
-  localSeenWebhookIds.clear();
+  // Retained as a no-op export for test-suite compatibility.
 }
 
-function recordLocalDedup(dedupKey: string): boolean {
-  if (localSeenWebhookIds.has(dedupKey)) return true;
-  if (localSeenWebhookIds.size >= MAX_LOCAL_DEDUP) {
-    const oldest = localSeenWebhookIds.values().next().value;
-    if (oldest) localSeenWebhookIds.delete(oldest);
-  }
-  localSeenWebhookIds.add(dedupKey);
-  return false;
-}
+type ClaimResult =
+  | { status: "claimed" }
+  | { status: "duplicate" }
+  | { status: "unavailable"; code: string };
 
 async function claimWebhookEventOnce(
   svixId: string,
   eventType: string,
   deps: WebhookHandlerDeps
-): Promise<{ duplicate: boolean }> {
+): Promise<ClaimResult> {
   const dedupKey = `wh:${crypto
     .createHash("sha256")
     .update(svixId)
@@ -93,7 +84,7 @@ async function claimWebhookEventOnce(
   }
 
   if (!adminSupabase) {
-    return { duplicate: recordLocalDedup(dedupKey) };
+    return { status: "unavailable", code: "ADMIN_CLIENT_UNAVAILABLE" };
   }
 
   try {
@@ -110,19 +101,15 @@ async function claimWebhookEventOnce(
       updated_at: new Date().toISOString(),
     });
     if (!error) {
-      return { duplicate: false };
+      return { status: "claimed" };
     }
     if (error.code === "23505") {
-      return { duplicate: true };
+      return { status: "duplicate" };
     }
-    if (isMissingRelationError(error)) {
-      return { duplicate: recordLocalDedup(dedupKey) };
-    }
+    return { status: "unavailable", code: error.code || "DEDUP_STORAGE_ERROR" };
   } catch {
-    // Fall back safely to process-local dedup
+    return { status: "unavailable", code: "DEDUP_STORAGE_EXCEPTION" };
   }
-
-  return { duplicate: recordLocalDedup(dedupKey) };
 }
 
 export async function handleResendWebhook(
@@ -195,8 +182,18 @@ export async function handleResendWebhook(
       ? verifiedEvent.data.email_id
       : "";
 
-  const { duplicate } = await claimWebhookEventOnce(svixId, eventType, deps);
-  if (duplicate) {
+  const claim = await claimWebhookEventOnce(svixId, eventType, deps);
+  if (claim.status === "unavailable") {
+    return NextResponse.json(
+      {
+        error: "Service Unavailable",
+        code: "WEBHOOK_DEDUP_UNAVAILABLE",
+        message: "Webhook deduplication storage is unavailable; please retry.",
+      },
+      { status: 503, headers: NO_STORE_HEADERS }
+    );
+  }
+  if (claim.status === "duplicate") {
     return NextResponse.json(
       { received: true, deduplicated: true, type: eventType },
       { status: 200, headers: NO_STORE_HEADERS }

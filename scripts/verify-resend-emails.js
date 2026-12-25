@@ -202,15 +202,26 @@ function createMockSupabase({
       }
       if (table === "beta_feedback_replies") {
         if (state.op === "insert") {
+          if (
+            state.patch.idempotency_key &&
+            replies.some(
+              (r) =>
+                r.feedback_id === state.patch.feedback_id &&
+                r.author_id === state.patch.author_id &&
+                r.idempotency_key === state.patch.idempotency_key
+            )
+          ) {
+            return { data: null, error: { code: "23505", message: "duplicate reply key" } };
+          }
           const row = {
             id: `99999999-9999-4999-8999-0000000000${String(replies.length + 10)}`,
             created_at: "2026-12-25T09:30:00Z",
             ...state.patch,
           };
           replies.push(row);
-          return { data: [row], error: null };
+          return { data: [{ ...row }], error: null };
         }
-        return { data: replies.filter(match), error: null };
+        return { data: replies.filter(match).map((r) => ({ ...r })), error: null };
       }
       return { data: [], error: null };
     }
@@ -610,19 +621,47 @@ async function main() {
     assert.strictEqual(sent.length, 3);
     assert.ok(!sent[2].html.includes("Internal triage note"));
 
-    // Admin reply sends reply email
-    const replyRes = await handleAdminFeedbackReply(
+    // Admin reply sends reply email, deduplicates retries/concurrent, and rejects mismatch
+    const replyKey = "66666666-6666-4666-8666-666666666666";
+    const makeReplyReq = (replyBody = "We reproduced this and are fixing it.") =>
       new NextRequest(`https://devvault.local/api/admin/feedback/${fbId}/replies`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ body: "We reproduced this and are fixing it." }),
+        body: JSON.stringify({ body: replyBody, idempotencyKey: replyKey }),
+      });
+
+    const [rep1, rep2] = await Promise.all([
+      handleAdminFeedbackReply(makeReplyReq(), fbId, {
+        ...adminEnv.deps,
+        emailDeps: { client: mockClient, siteUrl: "https://devvault.site" },
       }),
-      fbId,
-      { ...adminEnv.deps, emailDeps: { client: mockClient, siteUrl: "https://devvault.site" } }
-    );
-    assert.strictEqual(replyRes.status, 201);
+      handleAdminFeedbackReply(makeReplyReq(), fbId, {
+        ...adminEnv.deps,
+        emailDeps: { client: mockClient, siteUrl: "https://devvault.site" },
+      }),
+    ]);
+    const repStatuses = [rep1.status, rep2.status].sort();
+    assert.deepStrictEqual(repStatuses, [200, 201]);
     assert.strictEqual(sent.length, 4);
     assert.ok(sent[3].html.includes("We reproduced this and are fixing it."));
+
+    // Sequential retry returns 200 deduplicated with 0 additional emails
+    const repRetry = await handleAdminFeedbackReply(makeReplyReq(), fbId, {
+      ...adminEnv.deps,
+      emailDeps: { client: mockClient, siteUrl: "https://devvault.site" },
+    });
+    assert.strictEqual(repRetry.status, 200);
+    assert.strictEqual((await repRetry.json()).deduplicated, true);
+    assert.strictEqual(sent.length, 4);
+
+    // Same idempotencyKey with different body returns 409 Conflict
+    const repConflict = await handleAdminFeedbackReply(makeReplyReq("Different reply text"), fbId, {
+      ...adminEnv.deps,
+      emailDeps: { client: mockClient, siteUrl: "https://devvault.site" },
+    });
+    assert.strictEqual(repConflict.status, 409);
+    assert.strictEqual((await repConflict.json()).code, "IDEMPOTENCY_CONFLICT");
+    assert.strictEqual(sent.length, 4);
   });
 
   console.log(`\n${BOLD}[4] Webhook Signature Verification & Client Isolation${RESET}`);
@@ -640,6 +679,22 @@ async function main() {
       .update(`${svixId}.${svixTs}.${body}`)
       .digest("base64");
 
+    const seenAppSettings = new Set();
+    const okMockAdmin = {
+      from(table) {
+        assert.strictEqual(table, "app_settings");
+        return {
+          async insert(row) {
+            if (seenAppSettings.has(row.key)) {
+              return { error: { code: "23505", message: "duplicate" } };
+            }
+            seenAppSettings.add(row.key);
+            return { error: null };
+          },
+        };
+      },
+    };
+
     // Valid signature via real resend.webhooks.verify()
     const okRes = await handleResendWebhook(
       new NextRequest("https://devvault.local/api/webhooks/resend", {
@@ -651,7 +706,7 @@ async function main() {
         },
         body,
       }),
-      { webhookSecret: secret }
+      { webhookSecret: secret, getAdminSupabase: () => okMockAdmin }
     );
     assert.strictEqual(okRes.status, 200);
     assert.strictEqual(getEmailOperationalMetrics().webhookDeliveredCount, 1);
@@ -767,6 +822,35 @@ async function main() {
     });
     assert.strictEqual((await r3.json()).deduplicated, true);
     assert.strictEqual(getEmailOperationalMetrics().webhookDeliveredCount, 1);
+
+    // Storage failure returns 503 retryable error and never increments counters
+    const failingAdmin = {
+      from() {
+        return {
+          async insert() {
+            return { error: { code: "57014", message: "statement timeout" } };
+          },
+        };
+      },
+    };
+    const errRes = await handleResendWebhook(makeReq(), {
+      webhookSecret: "whsec_mock",
+      verifier,
+      getAdminSupabase: () => failingAdmin,
+    });
+    assert.strictEqual(errRes.status, 503);
+    assert.strictEqual((await errRes.json()).code, "WEBHOOK_DEDUP_UNAVAILABLE");
+    assert.strictEqual(getEmailOperationalMetrics().webhookDeliveredCount, 1);
+  });
+
+  it("reply idempotency migration defines nullable idempotency_key and partial unique index", () => {
+    const sql = fs.readFileSync(
+      path.join(ROOT_DIR, "supabase/migrations/20261225000000_add_beta_feedback_reply_idempotency.sql"),
+      "utf8"
+    );
+    assert.ok(sql.includes("ADD COLUMN IF NOT EXISTS idempotency_key UUID"));
+    assert.ok(sql.includes("idx_beta_feedback_replies_idempotency"));
+    assert.ok(sql.includes("WHERE idempotency_key IS NOT NULL"));
   });
 
   it("never imports resend or @/lib/email in client components", () => {
