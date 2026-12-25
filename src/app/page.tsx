@@ -41,6 +41,13 @@ import { getBrowserSupabase } from "@/lib/supabase/client";
 import { MobileInstallBanner } from "@/components/pwa/mobile-install-banner";
 import { IOSInstallModal } from "@/components/pwa/ios-install-modal";
 import { executeThemeTransition } from "@/lib/theme-transition";
+import { SavedLinkHint } from "@/components/how-it-works/saved-link-hint";
+import {
+  countReplayHint,
+  forgetReplayLink,
+  rememberReplayLink,
+  shouldOfferReplay,
+} from "@/lib/how-it-works/replay-link";
 import { type User, type Session } from "@supabase/supabase-js";
 import {
   FigmaResource,
@@ -125,6 +132,7 @@ function DashboardContent() {
   }, []);
   const [toast, setToast] = React.useState(false);
   const [toastMessage, setToastMessage] = React.useState<string | null>(null);
+  const [showReplayHint, setShowReplayHint] = React.useState(false);
   const [betaEligibility, setBetaEligibility] =
     React.useState<BetaEligibilityState | null>(null);
   const [isFeedbackOpen, setIsFeedbackOpen] = React.useState(false);
@@ -410,6 +418,8 @@ function DashboardContent() {
 
         // Isolate state immediately
         offlineSyncService.cancel();
+        forgetReplayLink();
+        setShowReplayHint(false);
         setPendingSyncCount(0);
         setIsSyncEngineActive(false);
         resourceService.invalidateCache();
@@ -473,6 +483,7 @@ function DashboardContent() {
   }, [urlTheme]);
 
   const showToast = React.useCallback((message: string) => {
+    setShowReplayHint(false);
     setToastMessage(message);
     window.setTimeout(() => setToastMessage(null), 3000);
   }, []);
@@ -915,7 +926,15 @@ function DashboardContent() {
         setPendingSyncCount((c) => c + 1);
       }
     } else {
-      showToast("Resource captured to vault");
+      // Guest vaults stay in this browser, so the cloud journey would not be true for them
+      if (capturedUserId) rememberReplayLink(created);
+      if (capturedUserId && shouldOfferReplay()) {
+        countReplayHint();
+        setToastMessage(null);
+        setShowReplayHint(true);
+      } else {
+        showToast("Resource captured to vault");
+      }
     }
 
     // Refresh collection counts if assigned to a shelf
@@ -1840,6 +1859,9 @@ function DashboardContent() {
           </button>
         </div>
       )}
+
+      {/* After-save link to /how-it-works, shown for the first few saves only */}
+      {showReplayHint && <SavedLinkHint onClose={() => setShowReplayHint(false)} />}
 
       {/* Generic Feedback Toast */}
       {toastMessage && (
