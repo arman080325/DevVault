@@ -1,7 +1,10 @@
 import { getBrowserSupabase, isSupabaseConfigured } from "@/lib/supabase/client";
 import { captureOperationalException } from "@/lib/observability/telemetry";
 import { type ProfileRow } from "@/lib/supabase/types";
+import { beginProviderJourney, clearProviderJourney, type AuthProvider } from "@/lib/auth/sign-in-method";
 import { type User, type Session } from "@supabase/supabase-js";
+
+let enabledProviders: Promise<AuthProvider[] | null> | null = null;
 
 export interface AuthState {
   user: User | null;
@@ -121,6 +124,51 @@ export const authService = {
 
     if (error) throw error;
     return data;
+  },
+
+  /**
+   * Leaves for GitHub or Google. The browser client finishes the exchange when
+   * the person comes back, the same way it does for recovery links.
+   */
+  async signInWithProvider(provider: AuthProvider): Promise<void> {
+    const supabase = getBrowserSupabase();
+    if (!supabase) {
+      throw new Error("Supabase is not configured. Please add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to .env.local");
+    }
+
+    beginProviderJourney(provider);
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: `${window.location.origin}/` },
+    });
+    if (error) {
+      clearProviderJourney();
+      throw error;
+    }
+  },
+
+  /**
+   * Which providers are switched on in Supabase, or null when that is unknown.
+   * Lets the form hide a button that would only lead to an error page.
+   */
+  getEnabledProviders(): Promise<AuthProvider[] | null> {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const apikey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!isSupabaseConfigured() || !url || !apikey) return Promise.resolve(null);
+
+    enabledProviders ??= fetch(`${url}/auth/v1/settings`, { headers: { apikey } })
+      .then(async (response) => {
+        if (!response.ok) return null;
+        const settings = (await response.json()) as { external?: Record<string, boolean> };
+        if (!settings.external) return null;
+        return (["github", "google"] as const).filter((provider) => settings.external?.[provider] === true);
+      })
+      .catch(() => null)
+      .then((result) => {
+        if (result === null) enabledProviders = null; // Ask again next time
+        return result;
+      });
+    return enabledProviders;
   },
 
   async signOut() {

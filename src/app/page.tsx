@@ -22,6 +22,8 @@ import {
 import { AuthModal, type AuthModalMode } from "@/components/auth/auth-modal";
 import { Icon } from "@/components/shared/icon";
 import { authService } from "@/services/auth-service";
+import { PROVIDER_NAMES, rememberSignInMethod, takeProviderReturn } from "@/lib/auth/sign-in-method";
+import { describeLink, needsWelcome } from "@/lib/auth/first-visit";
 import { avatarService } from "@/services/avatar-service";
 import { resourceService } from "@/services/resource-service";
 import { collectionService } from "@/services/collection-service";
@@ -145,6 +147,8 @@ function DashboardContent() {
   );
   const [isAuthModalOpen, setIsAuthModalOpen] = React.useState(false);
   const [authModalMode, setAuthModalMode] = React.useState<AuthModalMode>("sign-in");
+  const [authNotice, setAuthNotice] = React.useState<string | null>(null);
+  const [authWelcome, setAuthWelcome] = React.useState<{ id: string; name: string } | null>(null);
 
   // Migration & Sync State (Phase 02 & Polish)
   const [migrationAvailable, setMigrationAvailable] = React.useState(false);
@@ -443,9 +447,22 @@ function DashboardContent() {
       };
     }
 
+    // Coming back from GitHub or Google. Their errors are not recovery link errors.
+    const providerReturn = takeProviderReturn();
+    const providerName = providerReturn ? PROVIDER_NAMES[providerReturn.provider] : "";
+
     // Check for recovery link errors (e.g. expired or invalid recovery token)
     const recoveryParams = authService.parseRecoveryUrlParams();
-    if (recoveryParams.error || recoveryParams.errorDescription) {
+    if (providerReturn && recoveryParams.error) {
+      setAuthNotice(
+        recoveryParams.error === "access_denied"
+          ? `${providerName} sign-in was cancelled. You can try again or use your email.`
+          : `${providerName} couldn’t sign you in. Try again or use your email.`
+      );
+      authService.clearRecoveryUrlParams();
+      setAuthModalMode("sign-in");
+      setIsAuthModalOpen(true);
+    } else if (recoveryParams.error || recoveryParams.errorDescription) {
       const errorMsg = recoveryParams.errorDescription || "Password recovery link has expired or is invalid. Please request a new one.";
       setToastMessage(errorMsg);
       setToast(true);
@@ -463,6 +480,17 @@ function DashboardContent() {
         const session = await authService.getSession();
         if (!initialResolutionDoneRef.current && isMountedRef.current) {
           await handleAuthEvent("INITIAL_SESSION", session, session?.user ?? null);
+        }
+        if (providerReturn?.answered && !recoveryParams.error && isMountedRef.current) {
+          if (session) {
+            rememberSignInMethod(providerReturn.provider);
+            setToastMessage(`Signed in with ${providerName}`);
+            window.setTimeout(() => setToastMessage(null), 3000);
+          } else {
+            setAuthNotice(`${providerName} sign-in didn’t finish. Try again or use your email.`);
+            setAuthModalMode("sign-in");
+            setIsAuthModalOpen(true);
+          }
         }
       } catch (err) {
         if (!initialResolutionDoneRef.current && isMountedRef.current) {
@@ -617,6 +645,7 @@ function DashboardContent() {
   }, [authUser?.id]);
 
   const handleOpenAuth = React.useCallback((mode: AuthModalMode = "sign-in") => {
+    setAuthNotice(null);
     setAuthModalMode(mode);
     setIsAuthModalOpen(true);
   }, []);
@@ -813,6 +842,26 @@ function DashboardContent() {
     },
     [theme]
   );
+
+  // The welcome steps change the theme behind a closed door, so no page-wide reveal is needed
+  const handleChooseTheme = React.useCallback((next: "light" | "dark") => {
+    setTheme(next);
+    document.documentElement.classList.toggle("dark", next === "dark");
+    document.documentElement.classList.toggle("light", next === "light");
+    try {
+      localStorage.setItem("devvault-theme", next);
+    } catch {}
+  }, []);
+
+  // A new account that signed in outside the form: GitHub, Google or an email confirmation link
+  React.useEffect(() => {
+    if (authStatus !== "authenticated" || isAuthModalOpen || isPasswordRecoveryActiveRef.current) return;
+    if (!authUser || !needsWelcome(authUser)) return;
+    const { full_name: fullName, name } = authUser.user_metadata ?? {};
+    setAuthNotice(null);
+    setAuthWelcome({ id: authUser.id, name: String(fullName ?? name ?? "") });
+    setIsAuthModalOpen(true);
+  }, [authStatus, authUser, isAuthModalOpen]);
 
   const handleUpdateProfile = React.useCallback(async (updated: UserProfile) => {
     setUserProfile(updated);
@@ -1672,8 +1721,17 @@ function DashboardContent() {
       {isAuthModalOpen && (
         <AuthModal
           isOpen={isAuthModalOpen}
-          onClose={() => setIsAuthModalOpen(false)}
+          onClose={() => {
+            setIsAuthModalOpen(false);
+            setAuthNotice(null);
+            setAuthWelcome(null);
+          }}
           initialMode={authModalMode}
+          notice={authNotice}
+          welcome={authWelcome}
+          theme={theme}
+          onThemeChange={handleChooseTheme}
+          onFirstLink={async (url) => handleSaveResource(await describeLink(url, authSession?.access_token))}
           onSuccess={() => {
             if (authModalMode === "update-password") {
               showToast("Password updated successfully. Vault synchronized!");
