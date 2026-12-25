@@ -1,8 +1,8 @@
 # DevVault — Resend Transactional Email Integration
 
-**Branch:** `feat/resend-transactional-emails`  
-**Verified Sending Domain:** `mail.devvault.site`  
-**Default Sender:** `DevVault <notifications@mail.devvault.site>`  
+**Branch:** `feat/resend-transactional-emails`
+**Verified Sending Domain:** `mail.devvault.site`
+**Default Sender:** `DevVault <notifications@mail.devvault.site>`
 **Canonical Production URL:** `https://devvault.site`
 
 ---
@@ -60,4 +60,3 @@ DevVault uses a centralized, server-only transactional email layer under `src/li
 
 - **Offline mocked test suite:** `node scripts/verify-resend-emails.js` (zero real emails sent).
 - **Production rollout:** Merge `feat/resend-transactional-emails` to `main` (Production already has `RESEND_API_KEY` and `RESEND_FROM_EMAIL` configured), optionally configure `ADMIN_NOTIFICATION_EMAILS` and `RESEND_WEBHOOK_SECRET` pointing to `https://devvault.site/api/webhooks/resend`, and verify `/api/admin/health` reports `services.emailProvider === "configured"`.
-

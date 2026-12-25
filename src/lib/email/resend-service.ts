@@ -337,4 +337,3 @@ export async function sendTransactionalEmail(
     retryable: lastRetryable,
   };
 }
-
