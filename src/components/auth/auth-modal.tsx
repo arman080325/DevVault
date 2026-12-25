@@ -178,6 +178,8 @@ function AuthScreen({
   const panel = React.useRef<HTMLDivElement>(null);
   const form = React.useRef<HTMLFormElement>(null);
   const scene = React.useRef<VaultScene | null>(null);
+  const closingRef = React.useRef(false);
+  const previousFocusRef = React.useRef<HTMLElement | null>(null);
 
   const busy = loading || leaving !== null || opened;
   const isConfigured = authService.isConfigured();
@@ -280,9 +282,10 @@ function AuthScreen({
   );
 
   const close = React.useCallback(() => {
-    if (busy || moving) return;
+    if (busy || closingRef.current) return;
+    closingRef.current = true;
     void leave(true);
-  }, [busy, leave, moving]);
+  }, [busy, leave]);
 
   // A recovery link can change the mode while this is already open
   const firstRender = React.useRef(true);
@@ -322,10 +325,17 @@ function AuthScreen({
     return () => window.removeEventListener("pageshow", restore);
   }, []);
 
+  // Capture the trigger element before the enter effect moves focus into the dialog
+  React.useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== root.current) {
+      previousFocusRef.current = active;
+    }
+  }, []);
+
   // Keep focus and scrolling inside, then put both back
   React.useEffect(() => {
     const screen = root.current;
-    const previous = document.activeElement as HTMLElement | null;
     const others = Array.from(document.body.children).filter(
       (element): element is HTMLElement =>
         element instanceof HTMLElement && element !== screen && !element.inert,
@@ -336,16 +346,62 @@ function AuthScreen({
     return () => {
       others.forEach((element) => (element.inert = false));
       document.documentElement.style.overflow = overflow;
-      if (previous && previous !== screen) previous.focus?.();
+      const previous = previousFocusRef.current;
+      if (previous && previous !== screen && previous.isConnected) {
+        previous.focus?.({ preventScroll: true });
+      }
     };
   }, []);
 
   React.useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
+    const getFocusables = () => {
+      const container = root.current;
+      if (!container) return [];
+      const candidates = container.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      return Array.from(candidates).filter((el) => {
+        if (el.hasAttribute("disabled") || el.getAttribute("aria-hidden") === "true") return false;
+        if (el.closest("[inert], [aria-hidden='true']")) return false;
+        if (el.getClientRects().length === 0) return false;
+        return window.getComputedStyle(el).visibility !== "hidden";
+      });
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+        return;
+      }
+
+      if (event.key === "Tab") {
+        const container = root.current;
+        if (!container) return;
+        const focusables = getFocusables();
+        if (focusables.length === 0) {
+          event.preventDefault();
+          container.focus({ preventScroll: true });
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (event.shiftKey) {
+          if (!active || !container.contains(active) || active === first || active === container) {
+            event.preventDefault();
+            last.focus({ preventScroll: true });
+          }
+        } else if (!active || !container.contains(active) || active === last) {
+          event.preventDefault();
+          first.focus({ preventScroll: true });
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [close]);
 
   /* Sending ---------------------------------------------------------------- */

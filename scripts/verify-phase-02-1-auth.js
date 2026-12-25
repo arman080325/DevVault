@@ -165,30 +165,31 @@ async function runAudit() {
     // --- SUITE 1: Unauthenticated Home & Discoverability ---
     console.log("\n[Suite 1] Unauthenticated Entry Points Discoverability (Desktop)");
     await client.setViewport(1440, 900, false);
-    await client.send("Page.navigate", { url: "http://localhost:3000" });
+    const targetUrl = process.env.AUTH_QA_URL || "http://localhost:3000";
+    await client.send("Page.navigate", { url: targetUrl });
     const ready = await client.waitFor(`Boolean(document.querySelector('.top-signin-btn'))`, 12000);
     if (!ready) throw new Error("Application failed to load or hydrate in 12s");
     await sleep(1000);
 
     const el = await client.eval(`(() => {
       const topSignIn = document.querySelector('.top-signin-btn');
-      const sidebarSignIn = document.querySelector('.sidebar-signin-btn');
-      const banner = document.querySelector('.vault-migration-banner');
+      const sidebarSignIn = document.querySelector('.sidebar-signin-btn, .sidebar-profile-compact[aria-label*="Sign in"]');
+      const banner = document.querySelector('.vault-sync-toast.local-mode-toast');
       return {
         hasTopSignIn: Boolean(topSignIn),
         topSignInText: topSignIn ? topSignIn.innerText.trim() : null,
         hasSidebarSignIn: Boolean(sidebarSignIn),
-        sidebarSignInText: sidebarSignIn ? sidebarSignIn.innerText.trim() : null,
+        sidebarSignInText: sidebarSignIn ? (sidebarSignIn.innerText.trim() || sidebarSignIn.getAttribute('aria-label')) : null,
         hasBanner: Boolean(banner),
-        bannerTitle: banner ? banner.querySelector('b')?.innerText : null
+        bannerTitle: banner ? banner.querySelector('.vault-sync-toast-title')?.innerText : null
       };
     })()`);
 
     assert(el.hasTopSignIn, "Top navigation contains prominent Sign In button");
     assert(el.topSignInText && el.topSignInText.includes("Sign In"), `Top navigation button displays 'Sign In' (found: '${el.topSignInText}')`);
     assert(el.hasSidebarSignIn, "Sidebar bottom displays discoverable Sign In trigger");
-    assert(el.sidebarSignInText && el.sidebarSignInText.includes("Sign In"), `Sidebar trigger displays 'Sign In' (found: '${el.sidebarSignInText}')`);
-    assert(el.hasBanner, "Unauthenticated user sees 'Local Vault Active' welcome banner");
+    assert(el.sidebarSignInText && el.sidebarSignInText.toLowerCase().includes("sign in"), `Sidebar trigger displays 'Sign In' (found: '${el.sidebarSignInText}')`);
+    assert(el.hasBanner && el.bannerTitle?.includes("Local Vault Active"), `Unauthenticated user sees 'Local Vault Active' notice (found: '${el.bannerTitle}')`);
 
     await client.captureScreenshot("auth-unauthenticated-home.png");
 
@@ -365,7 +366,11 @@ async function runAudit() {
     // Navigate to Settings
     await client.eval(`(() => {
       const settingsLinks = Array.from(document.querySelectorAll('a, button'));
-      const link = settingsLinks.find(l => l.innerText.includes('Settings'));
+      const link = settingsLinks.find(l =>
+        l.innerText.includes('Settings') ||
+        (l.getAttribute('aria-label') || '').includes('Settings') ||
+        (l.getAttribute('title') || '').includes('Settings')
+      );
       if (link) link.click();
     })()`);
     await sleep(800);
