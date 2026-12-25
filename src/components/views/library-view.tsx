@@ -18,6 +18,8 @@ import {
 import { resourceService } from "@/services/resource-service";
 import { SaveViewModal } from "@/components/library/save-view-modal";
 import { SavedViewsDropdown } from "@/components/library/saved-views-dropdown";
+import { LibraryHowItWorksCta } from "@/components/views/library-how-it-works-cta";
+import ctaStyles from "@/components/views/library-how-it-works-cta.module.css";
 
 type ViewMode = "grid" | "list";
 type SortOption = AdvancedSortOption;
@@ -724,10 +726,13 @@ export function LibraryView({
           <h1>Library</h1>
           <p>{resources.length} discoveries, kept with intention.</p>
         </div>
-        <button className="library-add" onClick={onCapture} aria-label="Add resource">
-          <Icon name="plus" />
-          Add resource
-        </button>
+        <div className={ctaStyles.actions}>
+          <LibraryHowItWorksCta />
+          <button className="library-add" onClick={onCapture} aria-label="Add resource">
+            <Icon name="plus" />
+            Add resource
+          </button>
+        </div>
       </header>
 
       {/* Search Bar */}
