@@ -43,7 +43,11 @@ export type TelemetryEventName =
   | 'feedback.submission.rejected'
   | 'feedback.attachment.uploaded'
   | 'feedback.attachment.rejected'
-  | 'feedback.attachment.cleanup_failed';
+  | 'feedback.attachment.cleanup_failed'
+  | 'email.send.succeeded'
+  | 'email.send.failed'
+  | 'email.send.skipped'
+  | 'email.webhook.received';
 
 export interface TelemetryRecord {
   event: TelemetryEventName;
