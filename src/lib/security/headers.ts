@@ -40,21 +40,59 @@ export function resolveSentryIngestOrigin(
   }
 }
 
+export function resolveLocalSupabaseConnectOrigin(
+  env: NodeJS.ProcessEnv = process.env
+): string | null {
+  if (env.DEVVAULT_LOCAL_SUPABASE_CSP !== "true") {
+    return null;
+  }
+  if (env.VERCEL === "1" || env.VERCEL_ENV !== undefined) {
+    return null;
+  }
+
+  const raw = env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!raw || raw.includes("?") || raw.includes("#") || raw.includes("@")) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:") {
+      return null;
+    }
+    if (parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost") {
+      return null;
+    }
+    if (parsed.port !== "54321") {
+      return null;
+    }
+    if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
 export function buildContentSecurityPolicy(
   isProduction: boolean,
-  sentryDsn: string | undefined = process.env.NEXT_PUBLIC_SENTRY_DSN
+  sentryDsn: string | undefined = process.env.NEXT_PUBLIC_SENTRY_DSN,
+  env: NodeJS.ProcessEnv = process.env
 ): string {
   const scriptSrc = isProduction
     ? "script-src 'self' 'unsafe-inline'"
     : "script-src 'self' 'unsafe-inline' 'unsafe-eval'";
 
   const sentryOrigin = resolveSentryIngestOrigin(sentryDsn);
+  const localSupabaseOrigin = resolveLocalSupabaseConnectOrigin(env);
   const baseConnectOrigins = isProduction
     ? "'self' https://*.supabase.co wss://*.supabase.co"
     : "'self' https://*.supabase.co wss://*.supabase.co ws: wss:";
-  const connectSrc = sentryOrigin
-    ? `connect-src ${baseConnectOrigins} ${sentryOrigin}`
-    : `connect-src ${baseConnectOrigins}`;
+  const connectOrigins = [baseConnectOrigins, localSupabaseOrigin, sentryOrigin]
+    .filter(Boolean)
+    .join(" ");
+  const connectSrc = `connect-src ${connectOrigins}`;
 
   const directives = [
     "default-src 'self'",
