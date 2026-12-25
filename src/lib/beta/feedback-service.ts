@@ -32,6 +32,10 @@ import { hashCorrelationId } from "@/lib/observability/redaction";
 import { emitTelemetry } from "@/lib/observability/telemetry";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 import { type Database } from "@/lib/supabase/types";
+import {
+  type EmailWorkflowDependencies,
+  sendFeedbackSubmissionEmails,
+} from "@/lib/email/workflows";
 
 export const FEEDBACK_STORAGE_BUCKET = "feedback-attachments";
 export const MAX_MULTIPART_CONTENT_LENGTH =
@@ -50,6 +54,7 @@ const defaultAttachmentRateLimiter = new SlidingWindowRateLimiter(
 export interface FeedbackServiceDependencies extends AdminGuardDependencies {
   feedbackRateLimiter?: RateLimiterBackend;
   attachmentRateLimiter?: RateLimiterBackend;
+  emailDeps?: EmailWorkflowDependencies;
 }
 
 type PublicFeedbackView = {
@@ -346,6 +351,25 @@ export async function handleCreateFeedback(
       category: input.category,
     },
   });
+
+  try {
+    await sendFeedbackSubmissionEmails(
+      adminSupabase,
+      {
+        feedbackId: inserted.id,
+        reportNumber: inserted.report_number,
+        userId,
+        userEmail: ctx.userEmail,
+        title: inserted.title,
+        category: inserted.category,
+        severity: inserted.severity,
+        createdAt: inserted.created_at,
+      },
+      deps.emailDeps
+    );
+  } catch {
+    // Email delivery must never roll back or fail a persisted feedback submission.
+  }
 
   return NextResponse.json(
     {
