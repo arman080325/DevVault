@@ -1,7 +1,11 @@
 import { getBrowserSupabase, isSupabaseConfigured } from "@/lib/supabase/client";
+import { buildWelcomedUserMetadata, hasWelcomedAt, markWelcomed } from "@/lib/auth/first-visit";
 import { captureOperationalException } from "@/lib/observability/telemetry";
 import { type ProfileRow } from "@/lib/supabase/types";
+import { beginProviderJourney, clearProviderJourney, type AuthProvider } from "@/lib/auth/sign-in-method";
 import { type User, type Session } from "@supabase/supabase-js";
+
+let enabledProviders: Promise<AuthProvider[] | null> | null = null;
 
 export interface AuthState {
   user: User | null;
@@ -123,6 +127,52 @@ export const authService = {
     return data;
   },
 
+  /**
+   * Leaves for GitHub or Google. The browser client finishes the exchange when
+   * the person comes back, the same way it does for recovery links.
+   */
+  async signInWithProvider(provider: AuthProvider): Promise<void> {
+    const supabase = getBrowserSupabase();
+    if (!supabase) {
+      throw new Error("Supabase is not configured. Please add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to .env.local");
+    }
+
+    const { data: sessionData } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+    beginProviderJourney(provider, { hadSession: Boolean(sessionData?.session) });
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: `${window.location.origin}/` },
+    });
+    if (error) {
+      clearProviderJourney();
+      throw error;
+    }
+  },
+
+  /**
+   * Which providers are switched on in Supabase, or null when that is unknown.
+   * Lets the form hide a button that would only lead to an error page.
+   */
+  getEnabledProviders(): Promise<AuthProvider[] | null> {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const apikey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!isSupabaseConfigured() || !url || !apikey) return Promise.resolve(null);
+
+    enabledProviders ??= fetch(`${url}/auth/v1/settings`, { headers: { apikey } })
+      .then(async (response) => {
+        if (!response.ok) return null;
+        const settings = (await response.json()) as { external?: Record<string, boolean> };
+        if (!settings.external) return null;
+        return (["github", "google"] as const).filter((provider) => settings.external?.[provider] === true);
+      })
+      .catch(() => null)
+      .then((result) => {
+        if (result === null) enabledProviders = null; // Ask again next time
+        return result;
+      });
+    return enabledProviders;
+  },
+
   async signOut() {
     const supabase = getBrowserSupabase();
     if (!supabase) return;
@@ -166,6 +216,40 @@ export const authService = {
     return data.user;
   },
 
+  async markWelcomeCompleted(expectedUserId?: string): Promise<User | null> {
+    const supabase = getBrowserSupabase();
+    if (!supabase) return null;
+
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+    if (userError) throw userError;
+    if (!user) {
+      throw new Error("Failed to persist welcome completion: No authenticated user session");
+    }
+    if (expectedUserId && user.id !== expectedUserId) {
+      throw new Error("Failed to persist welcome completion: Active account changed");
+    }
+
+    if (hasWelcomedAt(user)) {
+      markWelcomed(user.id);
+      return user;
+    }
+
+    const { data, error } = await supabase.auth.updateUser({
+      data: buildWelcomedUserMetadata(user.user_metadata),
+    });
+
+    if (error) throw error;
+    if (!data.user) {
+      throw new Error("Failed to persist welcome completion: No user returned");
+    }
+    if (expectedUserId && data.user.id !== expectedUserId) {
+      throw new Error("Failed to persist welcome completion: Active account changed");
+    }
+
+    markWelcomed(data.user.id);
+    return data.user;
+  },
+
   parseRecoveryUrlParams(): {
     isRecovery: boolean;
     error: string | null;
@@ -204,7 +288,14 @@ export const authService = {
       const url = new URL(window.location.href);
       let modified = false;
 
-      if (url.hash && (url.hash.includes("access_token") || url.hash.includes("type=recovery") || url.hash.includes("error="))) {
+      if (
+        url.hash &&
+        (url.hash.includes("access_token") ||
+          url.hash.includes("type=recovery") ||
+          url.hash.includes("error=") ||
+          url.hash.includes("error_code=") ||
+          url.hash.includes("error_description="))
+      ) {
         url.hash = "";
         modified = true;
       }

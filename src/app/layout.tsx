@@ -71,6 +71,23 @@ export default function RootLayout({
                 if (savedDensity === 'compact') {
                   document.documentElement.classList.add('compact-density');
                 }
+                var h = window.location.hash ? window.location.hash.slice(1) : '';
+                var hp = new URLSearchParams(h);
+                var re = hp.get('error') || urlParams.get('error');
+                var rc = hp.get('error_code') || urlParams.get('error_code');
+                var rd = hp.get('error_description') || urlParams.get('error_description');
+                if (re || rc || rd) {
+                  var knownCodes = ['access_denied','otp_expired','otp_disabled','invalid_request','unauthorized_client','server_error','temporarily_unavailable'];
+                  var rawCandidate = String(rc || re || '').trim().toLowerCase();
+                  var safeCode = knownCodes.indexOf(rawCandidate) !== -1 ? rawCandidate : 'invalid_or_expired';
+                  var payload = {
+                    kind: 'recovery_error',
+                    code: safeCode,
+                    message: 'This password reset link has expired or is invalid. Request a new password reset email to continue.'
+                  };
+                  window.__devvaultRecoveryError = payload;
+                  try { sessionStorage.setItem('devvault-recovery-error', JSON.stringify(payload)); } catch (e) {}
+                }
               } catch (e) {}
             `,
           }}

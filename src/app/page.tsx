@@ -22,6 +22,25 @@ import {
 import { AuthModal, type AuthModalMode } from "@/components/auth/auth-modal";
 import { Icon } from "@/components/shared/icon";
 import { authService } from "@/services/auth-service";
+import {
+  classifyOAuthOrRecoveryError,
+  isVerifiedOAuthExchange,
+  PROVIDER_NAMES,
+  rememberSignInMethod,
+  takeProviderReturn,
+} from "@/lib/auth/sign-in-method";
+import { describeLink, type FirstLinkSaveResult, markWelcomed, needsWelcome } from "@/lib/auth/first-visit";
+import {
+  type AccountRecoveryState,
+  beginAccountRecovery,
+  clearRecoveryErrorSnapshot,
+  completeAccountRecovery,
+  consumeRecoveryErrorSnapshot,
+  createAccountRecoveryState,
+  reconcileAccountRecovery,
+  SANITIZED_RECOVERY_ERROR_MESSAGE,
+  shouldSuppressWelcomeForRecovery,
+} from "@/lib/auth/recovery-url";
 import { avatarService } from "@/services/avatar-service";
 import { resourceService } from "@/services/resource-service";
 import { collectionService } from "@/services/collection-service";
@@ -145,6 +164,8 @@ function DashboardContent() {
   );
   const [isAuthModalOpen, setIsAuthModalOpen] = React.useState(false);
   const [authModalMode, setAuthModalMode] = React.useState<AuthModalMode>("sign-in");
+  const [authNotice, setAuthNotice] = React.useState<string | null>(null);
+  const [authWelcome, setAuthWelcome] = React.useState<{ id: string; name: string } | null>(null);
 
   // Migration & Sync State (Phase 02 & Polish)
   const [migrationAvailable, setMigrationAvailable] = React.useState(false);
@@ -162,7 +183,7 @@ function DashboardContent() {
   const activeUserIdRef = React.useRef<string | null | undefined>(undefined);
   const initialResolutionDoneRef = React.useRef(false);
   const isMountedRef = React.useRef(true);
-  const isPasswordRecoveryActiveRef = React.useRef(false);
+  const recoveryStateRef = React.useRef<AccountRecoveryState>(createAccountRecoveryState());
 
   // User Profile State
   const [userProfile, setUserProfile] = React.useState<UserProfile>({
@@ -313,14 +334,16 @@ function DashboardContent() {
           setAuthStatus("authenticated");
           const recoveryParams = authService.parseRecoveryUrlParams();
           if (recoveryParams.isRecovery) {
-            isPasswordRecoveryActiveRef.current = true;
+            recoveryStateRef.current = beginAccountRecovery(recoveryStateRef.current, user.id);
             authService.clearRecoveryUrlParams();
             setAuthModalMode("update-password");
             setIsAuthModalOpen(true);
           } else {
+            recoveryStateRef.current = reconcileAccountRecovery(recoveryStateRef.current, user.id);
             await loadAccountData(user.id, session, epoch);
           }
         } else {
+          recoveryStateRef.current = reconcileAccountRecovery(recoveryStateRef.current, null);
           setAuthStatus("guest");
           loadGuestData(epoch);
         }
@@ -343,8 +366,8 @@ function DashboardContent() {
         setAuthUser(user);
         if (user) {
           setUserProfile((prev) => resolveProfileDisplayName(null, user));
-          if (isPasswordRecoveryActiveRef.current && session) {
-            isPasswordRecoveryActiveRef.current = false;
+          if (recoveryStateRef.current.activeUserId === user.id && session) {
+            recoveryStateRef.current = completeAccountRecovery(recoveryStateRef.current, user.id);
             authEpochRef.current += 1;
             const epoch = authEpochRef.current;
             await loadAccountData(user.id, session, epoch);
@@ -355,10 +378,11 @@ function DashboardContent() {
 
       // 4. Password Recovery Flow (AUTH-RECOVERY-01)
       if (event === "PASSWORD_RECOVERY") {
+        clearRecoveryErrorSnapshot();
         initialResolutionDoneRef.current = true;
         activeUserIdRef.current = currentUserId;
         authEpochRef.current += 1;
-        isPasswordRecoveryActiveRef.current = true;
+        recoveryStateRef.current = beginAccountRecovery(recoveryStateRef.current, user?.id ?? null);
 
         setAuthSession(session);
         setAuthUser(user);
@@ -393,11 +417,12 @@ function DashboardContent() {
           setAuthStatus("authenticated");
           const recoveryParams = authService.parseRecoveryUrlParams();
           if (recoveryParams.isRecovery) {
-            isPasswordRecoveryActiveRef.current = true;
+            recoveryStateRef.current = beginAccountRecovery(recoveryStateRef.current, user.id);
             authService.clearRecoveryUrlParams();
             setAuthModalMode("update-password");
             setIsAuthModalOpen(true);
           } else {
+            recoveryStateRef.current = reconcileAccountRecovery(recoveryStateRef.current, user.id);
             await loadAccountData(user.id, session, epoch);
           }
         }
@@ -406,6 +431,7 @@ function DashboardContent() {
 
       // 6. Signed Out (explicit sign-out or cross-tab sign-out)
       if (event === "SIGNED_OUT" || !user) {
+        recoveryStateRef.current = reconcileAccountRecovery(recoveryStateRef.current, null);
         if (previousUserId === null && initialResolutionDoneRef.current) {
           // Already in guest state, ignore redundant event
           return;
@@ -443,12 +469,35 @@ function DashboardContent() {
       };
     }
 
+    // Coming back from GitHub or Google. Their errors are not recovery link errors.
+    const providerReturn = takeProviderReturn();
+    const providerName = providerReturn ? PROVIDER_NAMES[providerReturn.provider] : "";
+
     // Check for recovery link errors (e.g. expired or invalid recovery token)
     const recoveryParams = authService.parseRecoveryUrlParams();
-    if (recoveryParams.error || recoveryParams.errorDescription) {
-      const errorMsg = recoveryParams.errorDescription || "Password recovery link has expired or is invalid. Please request a new one.";
-      setToastMessage(errorMsg);
-      setToast(true);
+    const recoveryErrorSnapshot = consumeRecoveryErrorSnapshot();
+    const hasRecoveryError = Boolean(
+      recoveryParams.error || recoveryParams.errorDescription || recoveryErrorSnapshot
+    );
+    const errorClassification = classifyOAuthOrRecoveryError(providerReturn, {
+      isRecovery: recoveryParams.isRecovery,
+      error: recoveryParams.error,
+      errorCode: recoveryParams.errorCode,
+      errorDescription: recoveryParams.errorDescription,
+      snapshotCode: recoveryErrorSnapshot?.code ?? null,
+    });
+
+    if (errorClassification.kind === "oauth_error") {
+      setAuthNotice(
+        errorClassification.cancelled
+          ? `${PROVIDER_NAMES[errorClassification.provider]} sign-in was cancelled. You can try again or use your email.`
+          : `${PROVIDER_NAMES[errorClassification.provider]} couldn’t sign you in. Try again or use your email.`
+      );
+      authService.clearRecoveryUrlParams();
+      setAuthModalMode("sign-in");
+      setIsAuthModalOpen(true);
+    } else if (errorClassification.kind === "recovery_error") {
+      setAuthNotice(recoveryErrorSnapshot?.message ?? SANITIZED_RECOVERY_ERROR_MESSAGE);
       authService.clearRecoveryUrlParams();
       setAuthModalMode("reset");
       setIsAuthModalOpen(true);
@@ -463,6 +512,17 @@ function DashboardContent() {
         const session = await authService.getSession();
         if (!initialResolutionDoneRef.current && isMountedRef.current) {
           await handleAuthEvent("INITIAL_SESSION", session, session?.user ?? null);
+        }
+        if (providerReturn && !hasRecoveryError && !providerReturn.hasError && isMountedRef.current) {
+          if (isVerifiedOAuthExchange(providerReturn, session, hasRecoveryError)) {
+            rememberSignInMethod(providerReturn.provider);
+            setToastMessage(`Signed in with ${providerName}`);
+            window.setTimeout(() => setToastMessage(null), 3000);
+          } else if (providerReturn.answered && !providerReturn.expired && !session) {
+            setAuthNotice(`${providerName} sign-in didn’t finish. Try again or use your email.`);
+            setAuthModalMode("sign-in");
+            setIsAuthModalOpen(true);
+          }
         }
       } catch (err) {
         if (!initialResolutionDoneRef.current && isMountedRef.current) {
@@ -617,6 +677,7 @@ function DashboardContent() {
   }, [authUser?.id]);
 
   const handleOpenAuth = React.useCallback((mode: AuthModalMode = "sign-in") => {
+    setAuthNotice(null);
     setAuthModalMode(mode);
     setIsAuthModalOpen(true);
   }, []);
@@ -814,6 +875,60 @@ function DashboardContent() {
     [theme]
   );
 
+  // The welcome steps change the theme behind a closed door, so no page-wide reveal is needed
+  const handleChooseTheme = React.useCallback((next: "light" | "dark") => {
+    setTheme(next);
+    document.documentElement.classList.toggle("dark", next === "dark");
+    document.documentElement.classList.toggle("light", next === "light");
+    try {
+      localStorage.setItem("devvault-theme", next);
+    } catch {}
+  }, []);
+
+  const dismissedWelcomeUserIdRef = React.useRef<string | null>(null);
+
+  React.useEffect(() => {
+    if (dismissedWelcomeUserIdRef.current && dismissedWelcomeUserIdRef.current !== (authUser?.id ?? null)) {
+      dismissedWelcomeUserIdRef.current = null;
+    }
+  }, [authUser?.id]);
+
+  // A new account that signed in outside the form: GitHub, Google or an email confirmation link
+  React.useEffect(() => {
+    if (
+      authStatus !== "authenticated" ||
+      isAuthModalOpen ||
+      shouldSuppressWelcomeForRecovery(recoveryStateRef.current, authUser?.id ?? null)
+    ) return;
+    if (!authUser || !needsWelcome(authUser)) return;
+    if (dismissedWelcomeUserIdRef.current === authUser.id) return;
+
+    const capturedEpoch = authEpochRef.current;
+    const capturedUserId = authUser.id;
+    let cancelled = false;
+
+    void (async () => {
+      const freshUser = await authService.getUser();
+      if (cancelled || !isSameAuthSession(capturedEpoch, capturedUserId)) return;
+      if (dismissedWelcomeUserIdRef.current === capturedUserId) return;
+
+      const resolvedUser = freshUser && freshUser.id === capturedUserId ? freshUser : authUser;
+      if (!needsWelcome(resolvedUser)) {
+        markWelcomed(resolvedUser.id);
+        return;
+      }
+
+      const { full_name: fullName, name } = resolvedUser.user_metadata ?? {};
+      setAuthNotice(null);
+      setAuthWelcome({ id: resolvedUser.id, name: String(fullName ?? name ?? "") });
+      setIsAuthModalOpen(true);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus, authUser, isAuthModalOpen, isSameAuthSession]);
+
   const handleUpdateProfile = React.useCallback(async (updated: UserProfile) => {
     setUserProfile(updated);
     try {
@@ -875,7 +990,7 @@ function DashboardContent() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
-  const handleSaveResource = async (newRes: Partial<FigmaResource>) => {
+  const saveResourceInternal = async (newRes: Partial<FigmaResource>): Promise<FigmaResource | void> => {
     const capturedEpoch = authEpochRef.current;
     const capturedUserId = authUser?.id || null;
 
@@ -946,6 +1061,68 @@ function DashboardContent() {
           setCollections(colRes.items);
         }
       } catch {}
+    }
+
+    return created;
+  };
+
+  const handleSaveFirstLink = async (url: URL): Promise<FirstLinkSaveResult> => {
+    const capturedEpoch = authEpochRef.current;
+    const capturedUserId = authUser?.id || null;
+    if (!capturedUserId) {
+      return {
+        status: "aborted",
+        message: "Please sign in again to save your first link.",
+      };
+    }
+
+    let created: FigmaResource | void;
+    try {
+      const described = await describeLink(url, authSession?.access_token);
+      if (!isSameAuthSession(capturedEpoch, capturedUserId)) {
+        return {
+          status: "aborted",
+          message: "Your signed-in account changed. Please sign in again to continue.",
+        };
+      }
+      created = await saveResourceInternal(described);
+    } catch (err) {
+      return {
+        status: "failed",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Your link couldn’t be saved. Try again, or open your vault and add it there.",
+      };
+    }
+
+    if (!created || !isSameAuthSession(capturedEpoch, capturedUserId)) {
+      return {
+        status: "aborted",
+        message: "Your signed-in account changed. Please try again.",
+      };
+    }
+
+    if (created.isMemoryOnlyPending || (created.isPendingSync && !offlineQueueDB.isDurable())) {
+      return {
+        status: "memory_only",
+        message:
+          "Saved in memory only — browser storage isn’t durable right now. Reconnect and try again, or open your vault.",
+      };
+    }
+
+    if (created.isPendingSync) {
+      return { status: "durably_queued" };
+    }
+
+    return { status: "cloud_saved" };
+  };
+
+  const handleSaveResource = async (newRes: Partial<FigmaResource>): Promise<void> => {
+    try {
+      await saveResourceInternal(newRes);
+    } catch (err) {
+      throw err;
     }
   };
 
@@ -1672,8 +1849,21 @@ function DashboardContent() {
       {isAuthModalOpen && (
         <AuthModal
           isOpen={isAuthModalOpen}
-          onClose={() => setIsAuthModalOpen(false)}
+          onClose={() => {
+            setIsAuthModalOpen(false);
+            setAuthNotice(null);
+            setAuthWelcome(null);
+          }}
           initialMode={authModalMode}
+          notice={authNotice}
+          welcome={authWelcome}
+          currentUserId={authUser?.id ?? null}
+          onDismissWelcome={(userId) => {
+            if (userId) dismissedWelcomeUserIdRef.current = userId;
+          }}
+          theme={theme}
+          onThemeChange={handleChooseTheme}
+          onFirstLink={handleSaveFirstLink}
           onSuccess={() => {
             if (authModalMode === "update-password") {
               showToast("Password updated successfully. Vault synchronized!");

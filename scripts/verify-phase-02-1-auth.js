@@ -133,6 +133,15 @@ function assert(condition, message) {
   }
 }
 
+// Clicks are ignored while the camera flies between doors, so wait for it to arrive
+async function settle(client) {
+  await sleep(400);
+  for (let i = 0; i < 50; i++) {
+    if (await client.eval(`document.querySelector('[role="dialog"]')?.dataset.moving === 'false'`)) return;
+    await sleep(200);
+  }
+}
+
 async function runAudit() {
   console.log("================================================================================");
   console.log("      DevVault Phase 02.1: Authentication UI & Supabase Integration QA         ");
@@ -156,30 +165,31 @@ async function runAudit() {
     // --- SUITE 1: Unauthenticated Home & Discoverability ---
     console.log("\n[Suite 1] Unauthenticated Entry Points Discoverability (Desktop)");
     await client.setViewport(1440, 900, false);
-    await client.send("Page.navigate", { url: "http://localhost:3000" });
+    const targetUrl = process.env.AUTH_QA_URL || "http://localhost:3000";
+    await client.send("Page.navigate", { url: targetUrl });
     const ready = await client.waitFor(`Boolean(document.querySelector('.top-signin-btn'))`, 12000);
     if (!ready) throw new Error("Application failed to load or hydrate in 12s");
     await sleep(1000);
 
     const el = await client.eval(`(() => {
       const topSignIn = document.querySelector('.top-signin-btn');
-      const sidebarSignIn = document.querySelector('.sidebar-signin-btn');
-      const banner = document.querySelector('.vault-migration-banner');
+      const sidebarSignIn = document.querySelector('.sidebar-signin-btn, .sidebar-profile-compact[aria-label*="Sign in"]');
+      const banner = document.querySelector('.vault-sync-toast.local-mode-toast');
       return {
         hasTopSignIn: Boolean(topSignIn),
         topSignInText: topSignIn ? topSignIn.innerText.trim() : null,
         hasSidebarSignIn: Boolean(sidebarSignIn),
-        sidebarSignInText: sidebarSignIn ? sidebarSignIn.innerText.trim() : null,
+        sidebarSignInText: sidebarSignIn ? (sidebarSignIn.innerText.trim() || sidebarSignIn.getAttribute('aria-label')) : null,
         hasBanner: Boolean(banner),
-        bannerTitle: banner ? banner.querySelector('b')?.innerText : null
+        bannerTitle: banner ? banner.querySelector('.vault-sync-toast-title')?.innerText : null
       };
     })()`);
 
     assert(el.hasTopSignIn, "Top navigation contains prominent Sign In button");
     assert(el.topSignInText && el.topSignInText.includes("Sign In"), `Top navigation button displays 'Sign In' (found: '${el.topSignInText}')`);
     assert(el.hasSidebarSignIn, "Sidebar bottom displays discoverable Sign In trigger");
-    assert(el.sidebarSignInText && el.sidebarSignInText.includes("Sign In"), `Sidebar trigger displays 'Sign In' (found: '${el.sidebarSignInText}')`);
-    assert(el.hasBanner, "Unauthenticated user sees 'Local Vault Active' welcome banner");
+    assert(el.sidebarSignInText && el.sidebarSignInText.toLowerCase().includes("sign in"), `Sidebar trigger displays 'Sign In' (found: '${el.sidebarSignInText}')`);
+    assert(el.hasBanner && el.bannerTitle?.includes("Local Vault Active"), `Unauthenticated user sees 'Local Vault Active' notice (found: '${el.bannerTitle}')`);
 
     await client.captureScreenshot("auth-unauthenticated-home.png");
 
@@ -194,7 +204,7 @@ async function runAudit() {
       const title = document.querySelector('#auth-modal-title')?.innerText;
       const emailInput = document.querySelector('#auth-email');
       const passwordInput = document.querySelector('#auth-password');
-      const rememberMe = document.querySelector('#auth-remember');
+      const providers = modal?.querySelectorAll('button[data-provider]').length;
       const submitBtn = modal?.querySelector('button[type="submit"]')?.innerText;
       const togglePassword = modal?.querySelector('button[aria-label="Show password"], button[aria-label="Hide password"]');
       return {
@@ -202,7 +212,7 @@ async function runAudit() {
         title,
         hasEmail: Boolean(emailInput),
         hasPassword: Boolean(passwordInput),
-        hasRememberMe: Boolean(rememberMe),
+        providers,
         submitBtnText: submitBtn?.trim(),
         hasPasswordToggle: Boolean(togglePassword),
       };
@@ -212,7 +222,7 @@ async function runAudit() {
     assert(m.title && m.title.toLowerCase().includes("sign in"), `Modal title displays 'Sign in to your vault' (found: '${m.title}')`);
     assert(m.hasEmail, "Email address input is rendered");
     assert(m.hasPassword, "Password input is rendered");
-    assert(m.hasRememberMe, "Remember session checkbox is present");
+    console.log(`  GitHub/Google buttons shown: ${m.providers} (none without Supabase keys)`);
     assert(m.hasPasswordToggle, "Show/Hide password toggle button is present");
     assert(m.submitBtnText && m.submitBtnText.includes("Sign In"), `Submit button displays 'Sign In to Vault' (found: '${m.submitBtnText}')`);
 
@@ -245,73 +255,70 @@ async function runAudit() {
 
     // --- SUITE 3: Switch to Create Account & Inspect ---
     console.log("\n[Suite 3] Create Account Modal Verification (Desktop)");
+    await settle(client);
     await client.eval(`(() => {
       const buttons = Array.from(document.querySelectorAll('button'));
       const switchBtn = buttons.find(b => b.innerText.includes('Create an account'));
       if (switchBtn) switchBtn.click();
     })()`);
-    await sleep(400);
+    await settle(client);
 
-    const s = await client.eval(`(() => {
-      const title = document.querySelector('#auth-modal-title')?.innerText;
-      const nameInput = document.querySelector('#auth-fullname');
-      const emailInput = document.querySelector('#auth-email');
-      const passwordInput = document.querySelector('#auth-password');
-      const confirmInput = document.querySelector('#auth-confirm-password');
-      const submitBtn = document.querySelector('button[type="submit"]')?.innerText;
-      return {
-        title,
-        hasName: Boolean(nameInput),
-        hasEmail: Boolean(emailInput),
-        hasPassword: Boolean(passwordInput),
-        hasConfirm: Boolean(confirmInput),
-        submitBtnText: submitBtn?.trim(),
-      };
+    // One question per door: email, then name, then password
+    const readStep = () => client.eval(`(() => ({
+      title: document.querySelector('#auth-modal-title')?.innerText,
+      hasEmail: Boolean(document.querySelector('#auth-email')),
+      hasName: Boolean(document.querySelector('#auth-fullname')),
+      hasPassword: Boolean(document.querySelector('#auth-password')),
+      hasConfirm: Boolean(document.querySelector('#auth-confirm-password')),
+      submitBtnText: document.querySelector('[role="dialog"] button[type="submit"]')?.innerText.trim(),
+      errors: Array.from(document.querySelectorAll('[aria-invalid="true"]'))
+        .map(i => document.getElementById(i.id + '-note')?.innerText).filter(Boolean),
+    }))()`);
+    const fill = (id, value) => client.eval(`(() => {
+      const input = document.querySelector('${id}');
+      if (!input) return false;
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, '${value}');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
     })()`);
+    const submit = async () => {
+      await client.eval(`document.querySelector('[role="dialog"] button[type="submit"]')?.click()`);
+      await settle(client);
+    };
 
-    assert(s.title && s.title.toLowerCase().includes("create"), `Modal title switched to 'Create your personal vault' (found: '${s.title}')`);
-    assert(s.hasName, "Full name input field is present");
-    assert(s.hasConfirm, "Confirm password input field is present");
-    assert(s.submitBtnText && s.submitBtnText.includes("Create"), `Submit button displays 'Create My Vault' (found: '${s.submitBtnText}')`);
-
+    const s = await readStep();
+    assert(s.title && s.title.toLowerCase().includes("create"), `Modal title switched to 'Create your vault' (found: '${s.title}')`);
+    assert(s.hasEmail && !s.hasPassword, "Step 1 asks for the email only");
     await client.captureScreenshot("auth-signup-desktop.png");
 
     // --- SUITE 4: Client-Side Validation Feedback ---
     console.log("\n[Suite 4] Form Validation & Inline Errors");
-    await client.eval(`document.querySelector('button[type="submit"]')?.click()`);
-    await sleep(300);
+    await submit();
+    const emptyEmail = await readStep();
+    assert(emptyEmail.errors.length === 1, `Holds an empty email with an inline message (${emptyEmail.errors.join(", ")})`);
 
-    const vc = await client.eval(`(() => {
-      const errors = Array.from(document.querySelectorAll('.text-red-500')).map(e => e.innerText);
-      return {
-        errorCount: errors.length,
-        errors
-      };
-    })()`);
-    assert(vc.errorCount >= 2, `Triggers inline validation errors on empty submission (${vc.errors.join(", ")})`);
+    await fill("#auth-email", "test@example.com");
+    await submit();
+    assert((await readStep()).hasName, "Step 2 asks for the name");
 
-    // Test Password Mismatch Validation
-    await client.eval(`(() => {
-      function setVal(input, val) {
-        if (!input) return;
-        const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-        nativeSetter.call(input, val);
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-      setVal(document.querySelector('#auth-fullname'), 'Test User');
-      setVal(document.querySelector('#auth-email'), 'test@example.com');
-      setVal(document.querySelector('#auth-password'), 'password123');
-      setVal(document.querySelector('#auth-confirm-password'), 'password999');
-      document.querySelector('button[type="submit"]')?.click();
-    })()`);
-    await sleep(300);
+    await fill("#auth-fullname", "Test User");
+    await submit();
+    await fill("#auth-password", "password123");
+    await sleep(500);
+    const last = await readStep();
+    assert(last.hasPassword && last.hasConfirm, "Step 3 asks for the password, then to confirm it");
+    assert(last.submitBtnText && last.submitBtnText.includes("Create"), `Submit button displays 'Create My Vault' (found: '${last.submitBtnText}')`);
 
-    const mismatchOk = await client.eval(`(() => {
-      const err = Array.from(document.querySelectorAll('.text-red-500')).find(e => e.innerText.includes('match'));
-      return Boolean(err);
-    })()`);
-    assert(mismatchOk, "Detects and warns on password mismatch ('Passwords do not match.')");
+    await fill("#auth-confirm-password", "password999");
+    await submit();
+    const mismatch = await readStep();
+    assert(mismatch.errors.some(e => e.includes("match")), "Detects and warns on password mismatch ('Passwords do not match.')");
+
+    // Back to the first door for the mobile checks
+    for (let i = 0; i < 2; i++) {
+      await client.eval(`Array.from(document.querySelectorAll('[role="dialog"] button')).find(b => b.innerText.trim() === 'Back')?.click()`);
+      await settle(client);
+    }
 
     // --- SUITE 5: Responsive Mobile Testing (360px, 375px, 390px, 430px) ---
     console.log("\n[Suite 5] Responsive Mobile Viewport Audits");
@@ -353,13 +360,17 @@ async function runAudit() {
     console.log("\n[Suite 6] Settings Profile & Cloud Storage Integration");
     await client.setViewport(1440, 900, false);
     // Close modal
-    await client.eval(`document.querySelector('button[aria-label="Close authentication dialog"]')?.click()`);
-    await sleep(300);
+    await client.eval(`document.querySelector('[role="dialog"] button[aria-label="Close"]')?.click()`);
+    await sleep(1500);
 
     // Navigate to Settings
     await client.eval(`(() => {
       const settingsLinks = Array.from(document.querySelectorAll('a, button'));
-      const link = settingsLinks.find(l => l.innerText.includes('Settings'));
+      const link = settingsLinks.find(l =>
+        l.innerText.includes('Settings') ||
+        (l.getAttribute('aria-label') || '').includes('Settings') ||
+        (l.getAttribute('title') || '').includes('Settings')
+      );
       if (link) link.click();
     })()`);
     await sleep(800);

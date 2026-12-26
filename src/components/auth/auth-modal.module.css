@@ -1,0 +1,756 @@
+/* Sign-in, sign-up and welcome. The door itself is drawn in vault-scene.ts. */
+
+.screen {
+  --good: #477158;
+  --bad: #b3261e;
+
+  position: fixed;
+  z-index: 400;
+  inset: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  outline: none;
+}
+
+:global(html.dark) .screen {
+  --good: #6bb08a;
+  --bad: #ff8d7f;
+}
+
+.screen button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.scene {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Only used where WebGL is missing */
+.flatDoor {
+  display: none;
+}
+
+.screen[data-flat] {
+  background: #b94f37;
+}
+
+:global(html.dark) .screen[data-flat] {
+  background: #33201a;
+}
+
+.screen[data-flat] .flatDoor {
+  --cut: clamp(24px, 9vw, 96px);
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: var(--door-w);
+  height: var(--door-h);
+  display: block;
+  background: var(--surface);
+  clip-path: polygon(
+    var(--cut) 0,
+    calc(100% - var(--cut)) 0,
+    100% var(--cut),
+    100% calc(100% - var(--cut)),
+    calc(100% - var(--cut)) 100%,
+    var(--cut) 100%,
+    0 calc(100% - var(--cut)),
+    0 var(--cut)
+  );
+}
+
+.screen[data-flat] .finds {
+  display: none;
+}
+
+/* Links floating in the chambers ------------------------------------------ */
+
+.finds {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.finds > span {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  visibility: hidden;
+  will-change: transform;
+}
+
+.find {
+  height: 46px;
+  padding: 0 16px 0 13px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 10px;
+  background: #fffcf6;
+  color: #29241f;
+  font-size: 14.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 18px 34px -14px rgba(30, 12, 6, 0.65);
+  animation: drift 7s ease-in-out infinite alternate;
+}
+
+.finds > span:nth-child(even) .find {
+  animation-duration: 9s;
+  animation-delay: -4s;
+}
+
+.finds > span:nth-child(3n) .find {
+  animation-duration: 8s;
+  animation-delay: -2s;
+}
+
+@keyframes drift {
+  from {
+    transform: translate(-3px, 8px) rotate(-2.2deg);
+  }
+  to {
+    transform: translate(4px, -9px) rotate(1.8deg);
+  }
+}
+
+/* On the door --------------------------------------------------------------- */
+
+.close {
+  position: fixed;
+  z-index: 3;
+  top: 20px;
+  right: 20px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(25, 14, 10, 0.55);
+  color: #fff8ef;
+  transition: background 0.15s ease;
+}
+
+.close:hover {
+  background: rgba(25, 14, 10, 0.8);
+}
+
+.screen .close:focus-visible {
+  outline-color: #fff8ef;
+}
+
+.screen[data-moving="true"] .close {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.door {
+  position: relative;
+  min-height: 100%;
+  padding: 40px 28px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+}
+
+.panel {
+  width: 100%;
+  max-width: 400px;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.screen[data-moving="true"] .panel {
+  pointer-events: none;
+}
+
+.top {
+  min-height: 44px;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.back {
+  min-height: 44px;
+  margin-left: -6px;
+  padding: 0 12px 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.back svg {
+  transition: transform 0.2s ease;
+}
+
+.back:hover svg {
+  transform: translateX(-3px);
+}
+
+.count {
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel h2 {
+  font-family: var(--font-heading);
+  font-size: clamp(31px, 8.6vw, 40px);
+  font-weight: var(--font-heading-weight);
+  line-height: 1.06;
+  letter-spacing: -0.028em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+:global(html[data-font-pref="plex"]) .panel h2 {
+  font-size: clamp(26px, 7vw, 32px);
+}
+
+.lede {
+  margin-top: 9px;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.reveal {
+  overflow: hidden;
+  /* Room for focus rings, which the clipping would otherwise cut */
+  margin: 0 -5px;
+  padding: 0 5px;
+}
+
+.providers {
+  padding-top: 18px;
+  display: grid;
+  gap: 10px;
+}
+
+.providers button {
+  position: relative;
+  height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: 600;
+  transition:
+    transform 0.15s ease,
+    background 0.15s ease;
+}
+
+.providers i {
+  font-style: normal;
+}
+
+.providers button:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+
+.providers button:not(:disabled):active,
+.submit:not(:disabled):active {
+  transform: scale(0.985);
+}
+
+.providers button[data-provider="github"] {
+  background: #24292f;
+  color: #fff;
+}
+
+:global(html.dark) .providers button[data-provider="github"] {
+  background: #f1ece2;
+  color: #191613;
+}
+
+.providers button[data-provider="google"] {
+  border-color: #747775;
+  background: #fff;
+  color: #1f1f1f;
+}
+
+:global(html.dark) .providers button[data-provider="google"] {
+  border-color: #8e918f;
+  background: #131314;
+  color: #e3e3e3;
+}
+
+.providers small {
+  position: absolute;
+  top: -8px;
+  right: 12px;
+  padding: 2px 9px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.or {
+  margin: 18px 0 2px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.or::before,
+.or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--rule);
+}
+
+.problem,
+.local {
+  margin-top: 16px;
+  padding: 12px 14px;
+  display: flex;
+  gap: 10px;
+  border-radius: 10px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.problem {
+  background: color-mix(in srgb, var(--bad) 11%, var(--surface));
+  color: var(--bad);
+}
+
+.problem svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.local {
+  background: var(--surface-secondary);
+  color: var(--ink);
+}
+
+.fieldRow {
+  padding-top: 14px;
+}
+
+.labelRow {
+  margin-bottom: 6px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.labelRow button {
+  margin: -8px -4px;
+  padding: 8px 4px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.labelRow button:hover,
+.quiet:hover,
+.other button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.inputRow {
+  height: 50px;
+  display: flex;
+  align-items: center;
+  border: 1px solid color-mix(in srgb, var(--faint) 75%, var(--rule));
+  border-radius: 10px;
+  background: var(--raised);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.inputRow:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.inputRow[data-error="true"] {
+  border-color: var(--bad);
+}
+
+.inputRow input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 16px;
+  outline: none;
+}
+
+.inputRow input:-webkit-autofill {
+  -webkit-text-fill-color: var(--ink);
+  box-shadow: 0 0 0 60px var(--raised) inset;
+}
+
+.inputRow button {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--muted);
+}
+
+.inputRow button:hover {
+  color: var(--ink);
+}
+
+.tick {
+  padding: 0 12px 0 4px;
+  color: var(--good);
+}
+
+.tick:has(+ button) {
+  padding-right: 0;
+}
+
+.note,
+.wrong {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.wrong {
+  color: var(--bad);
+}
+
+.submit {
+  width: 100%;
+  height: 50px;
+  margin-top: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  transition:
+    transform 0.15s ease,
+    background 0.2s ease;
+}
+
+:global(html.dark) .submit {
+  color: #191613;
+}
+
+.submit:not(:disabled):hover {
+  background: color-mix(in srgb, var(--accent) 88%, #000);
+}
+
+.submit svg:not(.spin) {
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.submit[data-ready="true"]:not(:disabled) svg {
+  transform: translateX(4px);
+}
+
+.quiet {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.other {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 15px;
+  text-align: center;
+}
+
+.other button {
+  min-height: 44px;
+  padding: 0 4px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.sent {
+  margin-top: 26px;
+  color: var(--good);
+}
+
+.sent > span {
+  display: inline-block;
+}
+
+/* Welcome ------------------------------------------------------------------- */
+
+.choice {
+  margin-top: 20px;
+}
+
+.choice legend {
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.choice > div {
+  display: grid;
+  gap: 10px;
+}
+
+.choice > div[data-columns="2"] {
+  grid-template-columns: 1fr 1fr;
+}
+
+.choice > div[data-columns="3"] {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.choice label {
+  position: relative;
+  cursor: pointer;
+}
+
+.choice input {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.choice label > span {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border: 1px solid color-mix(in srgb, var(--faint) 75%, var(--rule));
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  transition:
+    box-shadow 0.2s ease,
+    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.choice label:hover > span {
+  transform: translateY(-2px);
+}
+
+.choice input:checked + span {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.choice input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.swatch > span {
+  min-height: 76px;
+}
+
+.swatch[data-theme-choice="light"] > span {
+  background: #fffcf6;
+  color: #29241f;
+}
+
+.swatch[data-theme-choice="dark"] > span {
+  background: #191613;
+  color: #f1ece2;
+}
+
+.face > span {
+  min-height: 92px;
+  flex-direction: column;
+  gap: 2px !important;
+  background: var(--raised);
+  font-size: 14px !important;
+}
+
+.face b {
+  font-size: 32px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.tray {
+  height: 82px;
+  display: grid;
+  align-items: center;
+}
+
+.found {
+  min-width: 0;
+  height: 56px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 10px;
+  background: #fffcf6;
+  color: #29241f;
+  font-size: 15px;
+  box-shadow:
+    0 14px 28px -14px rgba(30, 12, 6, 0.6),
+    0 0 0 1px rgba(41, 36, 31, 0.12);
+}
+
+.found svg {
+  flex-shrink: 0;
+}
+
+.found span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.form .tray + .submit {
+  margin-top: 0;
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Short laptop screens: keep the whole form on the door */
+@media (min-width: 700px) and (max-height: 760px) {
+  .door {
+    padding-block: 28px;
+  }
+
+  .top {
+    margin-bottom: 4px;
+  }
+
+  .panel h2 {
+    font-size: 34px;
+  }
+
+  .providers {
+    padding-top: 12px;
+  }
+
+  .or {
+    margin-top: 12px;
+  }
+
+  .fieldRow {
+    padding-top: 10px;
+  }
+
+  .submit {
+    margin-top: 16px;
+  }
+
+  .other {
+    margin-top: 2px;
+  }
+}
+
+@media (max-width: 699px) {
+  .close {
+    top: 24px;
+    right: 24px;
+    background: var(--surface-secondary);
+    color: var(--ink);
+  }
+
+  .close:hover {
+    background: var(--hover);
+  }
+
+  .screen .close:focus-visible {
+    outline-color: var(--accent);
+  }
+
+  .door {
+    padding-inline: 32px;
+  }
+}
+
+/* Short screens: GitHub and Google share a row, so everything fits without scrolling */
+@media (max-height: 700px) {
+  .providers {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .providers button:only-child {
+    grid-column: 1 / -1;
+  }
+
+  .providers i {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .door {
+    padding-block: 24px;
+  }
+}
+
+/* Small phones, where the form reaches up to the close button */
+@media (max-width: 699px) and (max-height: 700px) {
+  .top {
+    padding-right: 48px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .find {
+    animation: none;
+  }
+}

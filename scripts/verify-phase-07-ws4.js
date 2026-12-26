@@ -650,7 +650,8 @@ async function runSuite() {
 
   it("5.7: src/app/page.tsx clears recovery parameters and avoids premature data hydration", () => {
     assert(pageSrc.includes("authService.clearRecoveryUrlParams()"));
-    assert(pageSrc.includes("isPasswordRecoveryActiveRef"));
+    assert(pageSrc.includes("recoveryStateRef"));
+    assert(pageSrc.includes("beginAccountRecovery"));
   });
 
   console.log(`\n${BOLD}=======================================================${RESET}`);
