@@ -45,6 +45,10 @@ interface AuthModalProps {
   notice?: string | null;
   /** Opens on the welcome steps, for someone who has just come back from GitHub, Google or their inbox. */
   welcome?: { id: string; name: string } | null;
+  /** Currently authenticated user id in the parent shell, used to prevent cross-account welcome writes. */
+  currentUserId?: string | null;
+  /** Called when the user dismisses or finishes welcome so a failed remote save won't immediately reopen it. */
+  onDismissWelcome?: (userId: string | null) => void;
   theme: "light" | "dark";
   onThemeChange: (theme: "light" | "dark") => void;
   /** Saves the first link. Rejects if it could not be saved. */
@@ -153,11 +157,14 @@ function AuthScreen({
   initialMode = "sign-in",
   notice,
   welcome,
+  currentUserId,
+  onDismissWelcome,
   theme,
   onThemeChange,
   onFirstLink,
 }: AuthModalProps) {
   const [step, setStep] = React.useState<Step>(welcome ? "look" : FIRST_STEP[initialMode]);
+  const welcomeUserIdRef = React.useRef<string | null>(welcome?.id ?? null);
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
@@ -286,9 +293,11 @@ function AuthScreen({
     if (busy || closingRef.current) return;
     closingRef.current = true;
     if (inWelcome) {
+      const expectedUserId = welcomeUserIdRef.current ?? currentUserId ?? null;
+      onDismissWelcome?.(expectedUserId);
       void (async () => {
         try {
-          await authService.markWelcomeCompleted();
+          await authService.markWelcomeCompleted(expectedUserId ?? undefined);
         } catch {
           // Do not mark local cache if account-level persistence failed
         }
@@ -297,7 +306,19 @@ function AuthScreen({
       return;
     }
     void leave(true);
-  }, [busy, inWelcome, leave]);
+  }, [busy, currentUserId, inWelcome, leave, onDismissWelcome]);
+
+  React.useEffect(() => {
+    if (
+      inWelcome &&
+      welcomeUserIdRef.current &&
+      currentUserId !== undefined &&
+      currentUserId !== welcomeUserIdRef.current
+    ) {
+      welcomeUserIdRef.current = null;
+      void leave(true);
+    }
+  }, [currentUserId, inWelcome, leave]);
 
   // A recovery link can change the mode while this is already open
   const firstRender = React.useRef(true);
@@ -428,6 +449,7 @@ function AuthScreen({
   };
 
   const beginWelcome = async (user: { id: string; user_metadata?: Record<string, unknown> }) => {
+    welcomeUserIdRef.current = user.id;
     const name = user.user_metadata?.full_name ?? user.user_metadata?.name;
     if (!fullName && typeof name === "string") setFullName(name);
     setLoading(false);
@@ -502,9 +524,19 @@ function AuthScreen({
         await authService.updatePassword(password);
         await finish(true);
       } else if (parsedLink) {
+        const expectedUserId = welcomeUserIdRef.current ?? currentUserId ?? null;
+        if (
+          expectedUserId &&
+          currentUserId !== undefined &&
+          currentUserId !== expectedUserId
+        ) {
+          refuse("Your signed-in account changed. Please sign in again to continue.");
+          return;
+        }
         await onFirstLink(parsedLink);
+        onDismissWelcome?.(expectedUserId);
         try {
-          await authService.markWelcomeCompleted();
+          await authService.markWelcomeCompleted(expectedUserId ?? undefined);
         } catch {
           // Link capture succeeded; do not mark local cache if metadata update failed
         }

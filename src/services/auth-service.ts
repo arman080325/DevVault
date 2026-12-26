@@ -215,7 +215,7 @@ export const authService = {
     return data.user;
   },
 
-  async markWelcomeCompleted(): Promise<User | null> {
+  async markWelcomeCompleted(expectedUserId?: string): Promise<User | null> {
     const supabase = getBrowserSupabase();
     if (!supabase) return null;
 
@@ -223,6 +223,9 @@ export const authService = {
     if (userError) throw userError;
     if (!user) {
       throw new Error("Failed to persist welcome completion: No authenticated user session");
+    }
+    if (expectedUserId && user.id !== expectedUserId) {
+      throw new Error("Failed to persist welcome completion: Active account changed");
     }
 
     if (hasWelcomedAt(user)) {
@@ -237,6 +240,9 @@ export const authService = {
     if (error) throw error;
     if (!data.user) {
       throw new Error("Failed to persist welcome completion: No user returned");
+    }
+    if (expectedUserId && data.user.id !== expectedUserId) {
+      throw new Error("Failed to persist welcome completion: Active account changed");
     }
 
     markWelcomed(data.user.id);

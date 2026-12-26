@@ -23,7 +23,7 @@ import { AuthModal, type AuthModalMode } from "@/components/auth/auth-modal";
 import { Icon } from "@/components/shared/icon";
 import { authService } from "@/services/auth-service";
 import { PROVIDER_NAMES, rememberSignInMethod, takeProviderReturn } from "@/lib/auth/sign-in-method";
-import { describeLink, needsWelcome } from "@/lib/auth/first-visit";
+import { describeLink, markWelcomed, needsWelcome } from "@/lib/auth/first-visit";
 import {
   clearRecoveryErrorSnapshot,
   consumeRecoveryErrorSnapshot,
@@ -864,6 +864,14 @@ function DashboardContent() {
     } catch {}
   }, []);
 
+  const dismissedWelcomeUserIdRef = React.useRef<string | null>(null);
+
+  React.useEffect(() => {
+    if (dismissedWelcomeUserIdRef.current && dismissedWelcomeUserIdRef.current !== (authUser?.id ?? null)) {
+      dismissedWelcomeUserIdRef.current = null;
+    }
+  }, [authUser?.id]);
+
   // A new account that signed in outside the form: GitHub, Google or an email confirmation link
   React.useEffect(() => {
     if (
@@ -873,11 +881,33 @@ function DashboardContent() {
       recoveryCompletedInSessionRef.current
     ) return;
     if (!authUser || !needsWelcome(authUser)) return;
-    const { full_name: fullName, name } = authUser.user_metadata ?? {};
-    setAuthNotice(null);
-    setAuthWelcome({ id: authUser.id, name: String(fullName ?? name ?? "") });
-    setIsAuthModalOpen(true);
-  }, [authStatus, authUser, isAuthModalOpen]);
+    if (dismissedWelcomeUserIdRef.current === authUser.id) return;
+
+    const capturedEpoch = authEpochRef.current;
+    const capturedUserId = authUser.id;
+    let cancelled = false;
+
+    void (async () => {
+      const freshUser = await authService.getUser();
+      if (cancelled || !isSameAuthSession(capturedEpoch, capturedUserId)) return;
+      if (dismissedWelcomeUserIdRef.current === capturedUserId) return;
+
+      const resolvedUser = freshUser && freshUser.id === capturedUserId ? freshUser : authUser;
+      if (!needsWelcome(resolvedUser)) {
+        markWelcomed(resolvedUser.id);
+        return;
+      }
+
+      const { full_name: fullName, name } = resolvedUser.user_metadata ?? {};
+      setAuthNotice(null);
+      setAuthWelcome({ id: resolvedUser.id, name: String(fullName ?? name ?? "") });
+      setIsAuthModalOpen(true);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus, authUser, isAuthModalOpen, isSameAuthSession]);
 
   const handleUpdateProfile = React.useCallback(async (updated: UserProfile) => {
     setUserProfile(updated);
@@ -1745,6 +1775,10 @@ function DashboardContent() {
           initialMode={authModalMode}
           notice={authNotice}
           welcome={authWelcome}
+          currentUserId={authUser?.id ?? null}
+          onDismissWelcome={(userId) => {
+            if (userId) dismissedWelcomeUserIdRef.current = userId;
+          }}
           theme={theme}
           onThemeChange={handleChooseTheme}
           onFirstLink={async (url) => handleSaveResource(await describeLink(url, authSession?.access_token))}
