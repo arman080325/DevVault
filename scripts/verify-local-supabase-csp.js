@@ -102,7 +102,7 @@ for (const c of cases) {
   const origin = resolveLocalSupabaseConnectOrigin(c.env);
   assert.equal(origin, c.expectedOrigin, `Failed origin check: ${c.name}`);
 
-  const csp = buildContentSecurityPolicy(true, undefined, c.env);
+  const csp = buildContentSecurityPolicy(true, "", c.env);
   if (c.expectedOrigin === null) {
     assert.ok(csp.includes(EXPECTED_PROD_CONNECT), `Expected unchanged production connect-src for: ${c.name}`);
     assert.ok(!csp.includes("127.0.0.1") && !csp.includes("localhost"), `Unexpected loopback origin in CSP for: ${c.name}`);

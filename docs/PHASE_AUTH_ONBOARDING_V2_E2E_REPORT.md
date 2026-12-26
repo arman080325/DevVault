@@ -76,3 +76,18 @@
 - `AUTH_QA_URL=http://127.0.0.1:3030 node scripts/verify-phase-02-1-auth.js`: **27/27 passed** (exit `0`)
 - `npx tsc --noEmit`, `npm run lint`, `npm run build`, `git diff --check`: all **PASS** (exit `0`)
 - **Limitations / Untested:** GitHub & Google OAuth remain **NOT TESTED** (providers not configured).
+
+## 7. Phase 1.8 PR #45 Review Remediation Verification
+- **Regression & Unit Suites:**
+  - `node scripts/verify-auth-welcome-persistence.js`: **7/7 passed** (exit `0`)
+  - `node scripts/verify-auth-recovery-snapshot.js`: **10/10 passed** (exit `0`)
+  - `node scripts/verify-local-supabase-csp.js` (including with `NEXT_PUBLIC_SENTRY_DSN` set): **13/13 passed** (exit `0`)
+  - `node scripts/verify-auth-review-regressions.js`: **ALL PASSED** (exit `0`)
+  - `node scripts/verify-phase-07-ws4.js`: **25/25 passed** (exit `0`)
+  - `AUTH_QA_URL=http://127.0.0.1:3030 node scripts/verify-phase-02-1-auth.js`: **27/27 passed** (exit `0`)
+- **Build & Static Checks:** `npm run type-check`, `npm run lint`, and `npm run build` all **PASS** (exit `0`).
+- **Local Browser E2E (CDP against `http://127.0.0.1:3030` + local Supabase):**
+  - Recovery error consumption & reload (`sessionStorage` cleared on consume, modal does not reopen on reload): **PASS**
+  - Expired recovery link (`otp_expired`) not misclassified by a stale OAuth marker: **PASS**
+  - Genuine OAuth cancellation notice (`?error=access_denied`): **PASS**
+  - Headless CDP welcome-dismissal UI step (`E2E 4`): **INCOMPLETE** (headless CDP `input` dispatch did not submit the React sign-in form; server-side `markWelcomeCompleted(expectedUserId)` mismatch rejection and `dismissedWelcomeUserIdRef` loop-suppression are verified via `scripts/verify-auth-review-regressions.js`).
