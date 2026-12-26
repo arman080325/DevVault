@@ -1120,7 +1120,11 @@ function DashboardContent() {
   };
 
   const handleSaveResource = async (newRes: Partial<FigmaResource>): Promise<void> => {
-    await saveResourceInternal(newRes);
+    try {
+      await saveResourceInternal(newRes);
+    } catch (err) {
+      throw err;
+    }
   };
 
   const handleUpdateResource = React.useCallback(
