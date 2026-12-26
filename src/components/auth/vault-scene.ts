@@ -451,6 +451,8 @@ export class VaultScene {
   private goFlat(): void {
     this.gl = null;
     this.el.root.dataset.flat = "true";
+    this.el.panel.style.transform = "";
+    this.el.panel.getAnimations?.().forEach((anim) => anim.cancel());
   }
 
   /** Whether the form is too long to sit inside the door's outline, as on a short phone. */

@@ -73,6 +73,18 @@ export function linkKind(url: URL): Kind {
   return "article";
 }
 
+export type FirstLinkSaveStatus =
+  | "cloud_saved"
+  | "durably_queued"
+  | "memory_only"
+  | "aborted"
+  | "failed";
+
+export interface FirstLinkSaveResult {
+  status: FirstLinkSaveStatus;
+  message?: string;
+}
+
 const SOURCES: Partial<Record<Kind, string>> = { github: "GitHub", video: "YouTube", instagram: "Instagram" };
 
 /** Reads the page's title and picture where it can, and still works where it can't. */
@@ -82,7 +94,13 @@ export async function describeLink(
 ): Promise<Partial<FigmaResource>> {
   const domain = url.hostname.replace(/^www\./, "");
   const kind = linkKind(url);
-  const path = decodeURIComponent(url.pathname).split("/").filter(Boolean);
+  let decodedPathname = url.pathname;
+  try {
+    decodedPathname = decodeURIComponent(url.pathname);
+  } catch {
+    decodedPathname = url.pathname;
+  }
+  const path = decodedPathname.split("/").filter(Boolean);
   let title = kind === "github" ? path.slice(0, 2).join("/") : (path.at(-1) ?? "").replace(/[-_]+/g, " ");
   let description = "";
   let imageUrl: string | undefined;

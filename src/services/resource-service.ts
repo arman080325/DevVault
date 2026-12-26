@@ -1048,6 +1048,7 @@ export const resourceService = {
           );
         }
       } catch (qErr) {
+        created.isMemoryOnlyPending = true;
         console.warn("Failed to enqueue offline capture:", qErr);
       }
     } else if (!userId) {

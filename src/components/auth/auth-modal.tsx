@@ -21,7 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { Brand } from "@/components/layout/brand";
-import { firstNameOf, linkKind, needsWelcome, parseLink } from "@/lib/auth/first-visit";
+import { type FirstLinkSaveResult, firstNameOf, linkKind, needsWelcome, parseLink } from "@/lib/auth/first-visit";
 import { clearRecoveryErrorSnapshot } from "@/lib/auth/recovery-url";
 import {
   clearProviderJourney,
@@ -52,8 +52,8 @@ interface AuthModalProps {
   onDismissWelcome?: (userId: string | null) => void;
   theme: "light" | "dark";
   onThemeChange: (theme: "light" | "dark") => void;
-  /** Saves the first link. Rejects if it could not be saved. */
-  onFirstLink: (url: URL) => Promise<void>;
+  /** Saves the first link. Rejects or returns a non-durable status if it could not be saved. */
+  onFirstLink: (url: URL) => Promise<FirstLinkSaveResult | void>;
 }
 
 type FieldName = "fullName" | "email" | "password" | "confirmPassword" | "link";
@@ -537,7 +537,15 @@ function AuthScreen({
           refuse("Your signed-in account changed. Please sign in again to continue.");
           return;
         }
-        await onFirstLink(parsedLink);
+        const saveResult = await onFirstLink(parsedLink);
+        const saveStatus = saveResult?.status ?? "cloud_saved";
+        if (saveStatus === "memory_only" || saveStatus === "aborted" || saveStatus === "failed") {
+          refuse(
+            saveResult?.message ??
+              "Your link couldn’t be saved. Try again, or open your vault and add it there.",
+          );
+          return;
+        }
         onDismissWelcome?.(expectedUserId);
         try {
           await authService.markWelcomeCompleted(expectedUserId ?? undefined);

@@ -23,7 +23,7 @@ import { AuthModal, type AuthModalMode } from "@/components/auth/auth-modal";
 import { Icon } from "@/components/shared/icon";
 import { authService } from "@/services/auth-service";
 import { PROVIDER_NAMES, rememberSignInMethod, takeProviderReturn } from "@/lib/auth/sign-in-method";
-import { describeLink, markWelcomed, needsWelcome } from "@/lib/auth/first-visit";
+import { describeLink, type FirstLinkSaveResult, markWelcomed, needsWelcome } from "@/lib/auth/first-visit";
 import {
   clearRecoveryErrorSnapshot,
   consumeRecoveryErrorSnapshot,
@@ -991,7 +991,7 @@ function DashboardContent() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
-  const handleSaveResource = async (newRes: Partial<FigmaResource>) => {
+  const saveResourceInternal = async (newRes: Partial<FigmaResource>): Promise<FigmaResource | void> => {
     const capturedEpoch = authEpochRef.current;
     const capturedUserId = authUser?.id || null;
 
@@ -1063,6 +1063,64 @@ function DashboardContent() {
         }
       } catch {}
     }
+
+    return created;
+  };
+
+  const handleSaveFirstLink = async (url: URL): Promise<FirstLinkSaveResult> => {
+    const capturedEpoch = authEpochRef.current;
+    const capturedUserId = authUser?.id || null;
+    if (!capturedUserId) {
+      return {
+        status: "aborted",
+        message: "Please sign in again to save your first link.",
+      };
+    }
+
+    let created: FigmaResource | void;
+    try {
+      const described = await describeLink(url, authSession?.access_token);
+      if (!isSameAuthSession(capturedEpoch, capturedUserId)) {
+        return {
+          status: "aborted",
+          message: "Your signed-in account changed. Please sign in again to continue.",
+        };
+      }
+      created = await saveResourceInternal(described);
+    } catch (err) {
+      return {
+        status: "failed",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Your link couldn’t be saved. Try again, or open your vault and add it there.",
+      };
+    }
+
+    if (!created || !isSameAuthSession(capturedEpoch, capturedUserId)) {
+      return {
+        status: "aborted",
+        message: "Your signed-in account changed. Please try again.",
+      };
+    }
+
+    if (created.isMemoryOnlyPending || (created.isPendingSync && !offlineQueueDB.isDurable())) {
+      return {
+        status: "memory_only",
+        message:
+          "Saved in memory only — browser storage isn’t durable right now. Reconnect and try again, or open your vault.",
+      };
+    }
+
+    if (created.isPendingSync) {
+      return { status: "durably_queued" };
+    }
+
+    return { status: "cloud_saved" };
+  };
+
+  const handleSaveResource = async (newRes: Partial<FigmaResource>): Promise<void> => {
+    await saveResourceInternal(newRes);
   };
 
   const handleUpdateResource = React.useCallback(
@@ -1802,7 +1860,7 @@ function DashboardContent() {
           }}
           theme={theme}
           onThemeChange={handleChooseTheme}
-          onFirstLink={async (url) => handleSaveResource(await describeLink(url, authSession?.access_token))}
+          onFirstLink={handleSaveFirstLink}
           onSuccess={() => {
             if (authModalMode === "update-password") {
               showToast("Password updated successfully. Vault synchronized!");
