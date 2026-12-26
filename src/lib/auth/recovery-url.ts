@@ -74,23 +74,37 @@ export function captureRecoveryErrorSnapshot(): RecoveryErrorSnapshot | null {
     initialCaptureDone = true;
     let preCaptured = (
       window as Window & {
-        __devvaultRecoveryError?: { error?: string | null; errorCode?: string | null };
+        __devvaultRecoveryError?: {
+          kind?: string;
+          code?: string | null;
+          error?: string | null;
+          errorCode?: string | null;
+        };
       }
     ).__devvaultRecoveryError;
     if (!preCaptured) {
       try {
         const stored = sessionStorage.getItem("devvault-recovery-error");
         if (stored) {
-          preCaptured = JSON.parse(stored) as { error?: string | null; errorCode?: string | null };
+          preCaptured = JSON.parse(stored) as {
+            kind?: string;
+            code?: string | null;
+            error?: string | null;
+            errorCode?: string | null;
+          };
         }
       } catch {
         // Ignore restricted storage
       }
     }
-    if (preCaptured) {
+    if (preCaptured && typeof preCaptured === "object") {
+      const code =
+        preCaptured.kind === "recovery_error"
+          ? normalizeErrorCode(preCaptured.code ?? null, null)
+          : normalizeErrorCode(preCaptured.errorCode ?? null, preCaptured.error ?? null);
       pendingSnapshot = {
         kind: "recovery_error",
-        code: normalizeErrorCode(preCaptured.errorCode ?? null, preCaptured.error ?? null),
+        code,
         message: SANITIZED_RECOVERY_ERROR_MESSAGE,
       };
       delete (window as Window & { __devvaultRecoveryError?: unknown }).__devvaultRecoveryError;
@@ -113,6 +127,12 @@ export function consumeRecoveryErrorSnapshot(): RecoveryErrorSnapshot | null {
   captureRecoveryErrorSnapshot();
   const snapshot = pendingSnapshot;
   pendingSnapshot = null;
+  delete (window as Window & { __devvaultRecoveryError?: unknown }).__devvaultRecoveryError;
+  try {
+    sessionStorage.removeItem("devvault-recovery-error");
+  } catch {
+    // Ignore restricted storage
+  }
   return snapshot;
 }
 

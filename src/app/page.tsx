@@ -466,7 +466,14 @@ function DashboardContent() {
     const hasRecoveryError = Boolean(
       recoveryParams.error || recoveryParams.errorDescription || recoveryErrorSnapshot
     );
-    if (providerReturn && hasRecoveryError) {
+    const isExplicitRecoveryError =
+      recoveryParams.isRecovery ||
+      recoveryParams.errorCode === "otp_expired" ||
+      recoveryParams.errorCode === "otp_disabled" ||
+      recoveryErrorSnapshot?.code === "otp_expired" ||
+      recoveryErrorSnapshot?.code === "otp_disabled";
+
+    if (providerReturn && hasRecoveryError && !isExplicitRecoveryError) {
       setAuthNotice(
         recoveryParams.error === "access_denied" || recoveryErrorSnapshot?.code === "access_denied"
           ? `${providerName} sign-in was cancelled. You can try again or use your email.`
@@ -483,7 +490,13 @@ function DashboardContent() {
     }
 
     // Subscribe to auth state updates
-    const unsubscribe = authService.onAuthStateChange(handleAuthEvent);
+    let sawSignedInEvent = false;
+    const unsubscribe = authService.onAuthStateChange((event, session, user) => {
+      if (event === "SIGNED_IN") {
+        sawSignedInEvent = true;
+      }
+      return handleAuthEvent(event, session, user);
+    });
 
     // Resolve initial session exactly once via fallback if INITIAL_SESSION is delayed
     const resolveInitialFallback = async () => {
@@ -492,12 +505,20 @@ function DashboardContent() {
         if (!initialResolutionDoneRef.current && isMountedRef.current) {
           await handleAuthEvent("INITIAL_SESSION", session, session?.user ?? null);
         }
-        if (providerReturn?.answered && !recoveryParams.error && isMountedRef.current) {
-          if (session) {
+        if (
+          providerReturn &&
+          !hasRecoveryError &&
+          !providerReturn.hasError &&
+          (providerReturn.answered || sawSignedInEvent) &&
+          isMountedRef.current
+        ) {
+          const verifiedOAuthExchange =
+            Boolean(session) && (providerReturn.hasSuccessToken || sawSignedInEvent);
+          if (verifiedOAuthExchange) {
             rememberSignInMethod(providerReturn.provider);
             setToastMessage(`Signed in with ${providerName}`);
             window.setTimeout(() => setToastMessage(null), 3000);
-          } else {
+          } else if (providerReturn.answered && !session) {
             setAuthNotice(`${providerName} sign-in didn’t finish. Try again or use your email.`);
             setAuthModalMode("sign-in");
             setIsAuthModalOpen(true);

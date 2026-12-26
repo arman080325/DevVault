@@ -17,22 +17,69 @@ function isProvider(value: unknown): value is AuthProvider {
   return value === "github" || value === "google";
 }
 
-export function beginProviderJourney(provider: AuthProvider): void {
+export const PROVIDER_JOURNEY_TTL_MS = 15 * 60 * 1000;
+
+interface ProviderJourneyRecord {
+  provider: AuthProvider;
+  startedAt: number;
+  hadSession?: boolean;
+}
+
+export interface ProviderReturnState {
+  provider: AuthProvider;
+  answered: boolean;
+  hasError: boolean;
+  hasSuccessToken: boolean;
+  hadSession: boolean;
+}
+
+export function beginProviderJourney(
+  provider: AuthProvider,
+  options?: { hadSession?: boolean; now?: number }
+): void {
   try {
-    sessionStorage.setItem(JOURNEY_KEY, provider);
+    const record: ProviderJourneyRecord = {
+      provider,
+      startedAt: options?.now ?? Date.now(),
+      hadSession: Boolean(options?.hadSession),
+    };
+    sessionStorage.setItem(JOURNEY_KEY, JSON.stringify(record));
   } catch {
     // Sign-in still works. Only the tailored message on return is lost.
   }
 }
 
-/** Reads and clears the flag. `answered` is false when someone simply pressed Back. */
-export function takeProviderReturn(): { provider: AuthProvider; answered: boolean } | null {
+/** Reads and clears the flag. Returns null if missing, malformed, or expired beyond TTL. */
+export function takeProviderReturn(now = Date.now()): ProviderReturnState | null {
   try {
-    const provider = sessionStorage.getItem(JOURNEY_KEY);
+    const raw = sessionStorage.getItem(JOURNEY_KEY);
     sessionStorage.removeItem(JOURNEY_KEY);
-    if (!isProvider(provider)) return null;
+    if (!raw) return null;
+
+    let provider: unknown = null;
+    let startedAt: unknown = null;
+    let hadSession = false;
+
+    if (raw.startsWith("{")) {
+      const parsed = JSON.parse(raw) as Partial<ProviderJourneyRecord>;
+      provider = parsed.provider;
+      startedAt = parsed.startedAt;
+      hadSession = Boolean(parsed.hadSession);
+    }
+
+    if (!isProvider(provider) || typeof startedAt !== "number" || !Number.isFinite(startedAt)) {
+      return null;
+    }
+
+    if (now < startedAt || now - startedAt > PROVIDER_JOURNEY_TTL_MS) {
+      return null;
+    }
+
     const answer = `${window.location.search}&${window.location.hash.replace(/^#/, "")}`;
-    return { provider, answered: /[?&](code|error|access_token)=/.test(answer) };
+    const hasError = /[?&]error=/.test(answer);
+    const hasSuccessToken = !hasError && /[?&](code|access_token)=/.test(answer);
+    const answered = hasError || hasSuccessToken;
+    return { provider, answered, hasError, hasSuccessToken, hadSession };
   } catch {
     return null;
   }

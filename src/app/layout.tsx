@@ -77,7 +77,14 @@ export default function RootLayout({
                 var rc = hp.get('error_code') || urlParams.get('error_code');
                 var rd = hp.get('error_description') || urlParams.get('error_description');
                 if (re || rc || rd) {
-                  var payload = { error: re, errorCode: rc };
+                  var knownCodes = ['access_denied','otp_expired','otp_disabled','invalid_request','unauthorized_client','server_error','temporarily_unavailable'];
+                  var rawCandidate = String(rc || re || '').trim().toLowerCase();
+                  var safeCode = knownCodes.indexOf(rawCandidate) !== -1 ? rawCandidate : 'invalid_or_expired';
+                  var payload = {
+                    kind: 'recovery_error',
+                    code: safeCode,
+                    message: 'This password reset link has expired or is invalid. Request a new password reset email to continue.'
+                  };
                   window.__devvaultRecoveryError = payload;
                   try { sessionStorage.setItem('devvault-recovery-error', JSON.stringify(payload)); } catch (e) {}
                 }

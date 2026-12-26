@@ -24,6 +24,7 @@ import { Brand } from "@/components/layout/brand";
 import { firstNameOf, linkKind, needsWelcome, parseLink } from "@/lib/auth/first-visit";
 import { clearRecoveryErrorSnapshot } from "@/lib/auth/recovery-url";
 import {
+  clearProviderJourney,
   lastSignInMethod,
   rememberSignInMethod,
   type AuthProvider,
@@ -349,7 +350,10 @@ function AuthScreen({
   // Pressing Back from GitHub or Google can restore this page exactly as it was left
   React.useEffect(() => {
     const restore = (event: PageTransitionEvent) => {
-      if (event.persisted) setLeaving(null);
+      if (event.persisted) {
+        setLeaving(null);
+        clearProviderJourney();
+      }
     };
     window.addEventListener("pageshow", restore);
     return () => window.removeEventListener("pageshow", restore);
