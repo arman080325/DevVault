@@ -31,6 +31,7 @@ export interface ProviderReturnState {
   hasError: boolean;
   hasSuccessToken: boolean;
   hadSession: boolean;
+  expired: boolean;
 }
 
 export function beginProviderJourney(
@@ -49,7 +50,14 @@ export function beginProviderJourney(
   }
 }
 
-/** Reads and clears the flag. Returns null if missing, malformed, or expired beyond TTL. */
+/**
+ * Reads and clears the flag.
+ * - Expired journeys never confirm sign-in (`hasSuccessToken` is always false and
+ *   non-error returns yield null).
+ * - Delayed OAuth error callbacks (e.g. `access_denied` after >15m) preserve
+ *   provider provenance with `expired: true` so cancellation is not misclassified
+ *   as a password recovery error.
+ */
 export function takeProviderReturn(now = Date.now()): ProviderReturnState | null {
   try {
     const raw = sessionStorage.getItem(JOURNEY_KEY);
@@ -71,18 +79,104 @@ export function takeProviderReturn(now = Date.now()): ProviderReturnState | null
       return null;
     }
 
-    if (now < startedAt || now - startedAt > PROVIDER_JOURNEY_TTL_MS) {
-      return null;
-    }
-
     const answer = `${window.location.search}&${window.location.hash.replace(/^#/, "")}`;
     const hasError = /[?&]error=/.test(answer);
+    const expired = now < startedAt || now - startedAt > PROVIDER_JOURNEY_TTL_MS;
+    if (expired) {
+      return hasError
+        ? {
+            provider,
+            answered: true,
+            hasError: true,
+            hasSuccessToken: false,
+            hadSession,
+            expired: true,
+          }
+        : null;
+    }
+
     const hasSuccessToken = !hasError && /[?&](code|access_token)=/.test(answer);
     const answered = hasError || hasSuccessToken;
-    return { provider, answered, hasError, hasSuccessToken, hadSession };
+    return { provider, answered, hasError, hasSuccessToken, hadSession, expired: false };
   } catch {
     return null;
   }
+}
+
+export type OAuthCallbackClassification =
+  | { kind: "none" }
+  | { kind: "oauth_error"; provider: AuthProvider; cancelled: boolean }
+  | { kind: "recovery_error" };
+
+export function classifyOAuthOrRecoveryError(
+  providerReturn: ProviderReturnState | null,
+  params: {
+    isRecovery: boolean;
+    error: string | null;
+    errorCode: string | null;
+    errorDescription: string | null;
+    snapshotCode: string | null;
+  }
+): OAuthCallbackClassification {
+  const hasAnyError = Boolean(params.error || params.errorDescription || params.snapshotCode);
+  if (!hasAnyError) return { kind: "none" };
+
+  const isExplicitRecoveryError =
+    params.isRecovery ||
+    params.errorCode === "otp_expired" ||
+    params.errorCode === "otp_disabled" ||
+    params.snapshotCode === "otp_expired" ||
+    params.snapshotCode === "otp_disabled";
+
+  const isAccessDenied =
+    params.error === "access_denied" || params.snapshotCode === "access_denied";
+
+  if (
+    providerReturn &&
+    !isExplicitRecoveryError &&
+    (!providerReturn.expired || isAccessDenied)
+  ) {
+    return {
+      kind: "oauth_error",
+      provider: providerReturn.provider,
+      cancelled: isAccessDenied,
+    };
+  }
+
+  if (!params.isRecovery) {
+    return { kind: "recovery_error" };
+  }
+
+  return { kind: "none" };
+}
+
+export function isVerifiedOAuthExchange(
+  providerReturn: ProviderReturnState | null,
+  session: {
+    user?: {
+      app_metadata?: {
+        provider?: unknown;
+        providers?: unknown;
+      };
+    } | null;
+  } | null,
+  hasRecoveryError: boolean
+): boolean {
+  if (!providerReturn || providerReturn.expired || hasRecoveryError || providerReturn.hasError) {
+    return false;
+  }
+  if (!providerReturn.answered || !providerReturn.hasSuccessToken || !session) {
+    return false;
+  }
+  const appMeta = session.user?.app_metadata;
+  const sessionProvider = appMeta?.provider;
+  const providersList = Array.isArray(appMeta?.providers) ? appMeta.providers : null;
+  if (typeof sessionProvider === "string") {
+    if (sessionProvider === providerReturn.provider) return true;
+    if (providersList && providersList.includes(providerReturn.provider)) return true;
+    return false;
+  }
+  return true;
 }
 
 export function clearProviderJourney(): void {

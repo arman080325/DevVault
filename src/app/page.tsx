@@ -22,12 +22,24 @@ import {
 import { AuthModal, type AuthModalMode } from "@/components/auth/auth-modal";
 import { Icon } from "@/components/shared/icon";
 import { authService } from "@/services/auth-service";
-import { PROVIDER_NAMES, rememberSignInMethod, takeProviderReturn } from "@/lib/auth/sign-in-method";
+import {
+  classifyOAuthOrRecoveryError,
+  isVerifiedOAuthExchange,
+  PROVIDER_NAMES,
+  rememberSignInMethod,
+  takeProviderReturn,
+} from "@/lib/auth/sign-in-method";
 import { describeLink, type FirstLinkSaveResult, markWelcomed, needsWelcome } from "@/lib/auth/first-visit";
 import {
+  type AccountRecoveryState,
+  beginAccountRecovery,
   clearRecoveryErrorSnapshot,
+  completeAccountRecovery,
   consumeRecoveryErrorSnapshot,
+  createAccountRecoveryState,
+  reconcileAccountRecovery,
   SANITIZED_RECOVERY_ERROR_MESSAGE,
+  shouldSuppressWelcomeForRecovery,
 } from "@/lib/auth/recovery-url";
 import { avatarService } from "@/services/avatar-service";
 import { resourceService } from "@/services/resource-service";
@@ -171,8 +183,7 @@ function DashboardContent() {
   const activeUserIdRef = React.useRef<string | null | undefined>(undefined);
   const initialResolutionDoneRef = React.useRef(false);
   const isMountedRef = React.useRef(true);
-  const isPasswordRecoveryActiveRef = React.useRef(false);
-  const recoveryCompletedInSessionRef = React.useRef(false);
+  const recoveryStateRef = React.useRef<AccountRecoveryState>(createAccountRecoveryState());
 
   // User Profile State
   const [userProfile, setUserProfile] = React.useState<UserProfile>({
@@ -323,14 +334,16 @@ function DashboardContent() {
           setAuthStatus("authenticated");
           const recoveryParams = authService.parseRecoveryUrlParams();
           if (recoveryParams.isRecovery) {
-            isPasswordRecoveryActiveRef.current = true;
+            recoveryStateRef.current = beginAccountRecovery(recoveryStateRef.current, user.id);
             authService.clearRecoveryUrlParams();
             setAuthModalMode("update-password");
             setIsAuthModalOpen(true);
           } else {
+            recoveryStateRef.current = reconcileAccountRecovery(recoveryStateRef.current, user.id);
             await loadAccountData(user.id, session, epoch);
           }
         } else {
+          recoveryStateRef.current = reconcileAccountRecovery(recoveryStateRef.current, null);
           setAuthStatus("guest");
           loadGuestData(epoch);
         }
@@ -353,9 +366,8 @@ function DashboardContent() {
         setAuthUser(user);
         if (user) {
           setUserProfile((prev) => resolveProfileDisplayName(null, user));
-          if (isPasswordRecoveryActiveRef.current && session) {
-            isPasswordRecoveryActiveRef.current = false;
-            recoveryCompletedInSessionRef.current = true;
+          if (recoveryStateRef.current.activeUserId === user.id && session) {
+            recoveryStateRef.current = completeAccountRecovery(recoveryStateRef.current, user.id);
             authEpochRef.current += 1;
             const epoch = authEpochRef.current;
             await loadAccountData(user.id, session, epoch);
@@ -370,7 +382,7 @@ function DashboardContent() {
         initialResolutionDoneRef.current = true;
         activeUserIdRef.current = currentUserId;
         authEpochRef.current += 1;
-        isPasswordRecoveryActiveRef.current = true;
+        recoveryStateRef.current = beginAccountRecovery(recoveryStateRef.current, user?.id ?? null);
 
         setAuthSession(session);
         setAuthUser(user);
@@ -405,11 +417,12 @@ function DashboardContent() {
           setAuthStatus("authenticated");
           const recoveryParams = authService.parseRecoveryUrlParams();
           if (recoveryParams.isRecovery) {
-            isPasswordRecoveryActiveRef.current = true;
+            recoveryStateRef.current = beginAccountRecovery(recoveryStateRef.current, user.id);
             authService.clearRecoveryUrlParams();
             setAuthModalMode("update-password");
             setIsAuthModalOpen(true);
           } else {
+            recoveryStateRef.current = reconcileAccountRecovery(recoveryStateRef.current, user.id);
             await loadAccountData(user.id, session, epoch);
           }
         }
@@ -418,7 +431,7 @@ function DashboardContent() {
 
       // 6. Signed Out (explicit sign-out or cross-tab sign-out)
       if (event === "SIGNED_OUT" || !user) {
-        recoveryCompletedInSessionRef.current = false;
+        recoveryStateRef.current = reconcileAccountRecovery(recoveryStateRef.current, null);
         if (previousUserId === null && initialResolutionDoneRef.current) {
           // Already in guest state, ignore redundant event
           return;
@@ -466,23 +479,24 @@ function DashboardContent() {
     const hasRecoveryError = Boolean(
       recoveryParams.error || recoveryParams.errorDescription || recoveryErrorSnapshot
     );
-    const isExplicitRecoveryError =
-      recoveryParams.isRecovery ||
-      recoveryParams.errorCode === "otp_expired" ||
-      recoveryParams.errorCode === "otp_disabled" ||
-      recoveryErrorSnapshot?.code === "otp_expired" ||
-      recoveryErrorSnapshot?.code === "otp_disabled";
+    const errorClassification = classifyOAuthOrRecoveryError(providerReturn, {
+      isRecovery: recoveryParams.isRecovery,
+      error: recoveryParams.error,
+      errorCode: recoveryParams.errorCode,
+      errorDescription: recoveryParams.errorDescription,
+      snapshotCode: recoveryErrorSnapshot?.code ?? null,
+    });
 
-    if (providerReturn && hasRecoveryError && !isExplicitRecoveryError) {
+    if (errorClassification.kind === "oauth_error") {
       setAuthNotice(
-        recoveryParams.error === "access_denied" || recoveryErrorSnapshot?.code === "access_denied"
-          ? `${providerName} sign-in was cancelled. You can try again or use your email.`
-          : `${providerName} couldn’t sign you in. Try again or use your email.`
+        errorClassification.cancelled
+          ? `${PROVIDER_NAMES[errorClassification.provider]} sign-in was cancelled. You can try again or use your email.`
+          : `${PROVIDER_NAMES[errorClassification.provider]} couldn’t sign you in. Try again or use your email.`
       );
       authService.clearRecoveryUrlParams();
       setAuthModalMode("sign-in");
       setIsAuthModalOpen(true);
-    } else if (hasRecoveryError && !recoveryParams.isRecovery) {
+    } else if (errorClassification.kind === "recovery_error") {
       setAuthNotice(recoveryErrorSnapshot?.message ?? SANITIZED_RECOVERY_ERROR_MESSAGE);
       authService.clearRecoveryUrlParams();
       setAuthModalMode("reset");
@@ -490,13 +504,7 @@ function DashboardContent() {
     }
 
     // Subscribe to auth state updates
-    let sawSignedInEvent = false;
-    const unsubscribe = authService.onAuthStateChange((event, session, user) => {
-      if (event === "SIGNED_IN") {
-        sawSignedInEvent = true;
-      }
-      return handleAuthEvent(event, session, user);
-    });
+    const unsubscribe = authService.onAuthStateChange(handleAuthEvent);
 
     // Resolve initial session exactly once via fallback if INITIAL_SESSION is delayed
     const resolveInitialFallback = async () => {
@@ -505,20 +513,12 @@ function DashboardContent() {
         if (!initialResolutionDoneRef.current && isMountedRef.current) {
           await handleAuthEvent("INITIAL_SESSION", session, session?.user ?? null);
         }
-        if (
-          providerReturn &&
-          !hasRecoveryError &&
-          !providerReturn.hasError &&
-          (providerReturn.answered || sawSignedInEvent) &&
-          isMountedRef.current
-        ) {
-          const verifiedOAuthExchange =
-            Boolean(session) && (providerReturn.hasSuccessToken || sawSignedInEvent);
-          if (verifiedOAuthExchange) {
+        if (providerReturn && !hasRecoveryError && !providerReturn.hasError && isMountedRef.current) {
+          if (isVerifiedOAuthExchange(providerReturn, session, hasRecoveryError)) {
             rememberSignInMethod(providerReturn.provider);
             setToastMessage(`Signed in with ${providerName}`);
             window.setTimeout(() => setToastMessage(null), 3000);
-          } else if (providerReturn.answered && !session) {
+          } else if (providerReturn.answered && !providerReturn.expired && !session) {
             setAuthNotice(`${providerName} sign-in didn’t finish. Try again or use your email.`);
             setAuthModalMode("sign-in");
             setIsAuthModalOpen(true);
@@ -898,8 +898,7 @@ function DashboardContent() {
     if (
       authStatus !== "authenticated" ||
       isAuthModalOpen ||
-      isPasswordRecoveryActiveRef.current ||
-      recoveryCompletedInSessionRef.current
+      shouldSuppressWelcomeForRecovery(recoveryStateRef.current, authUser?.id ?? null)
     ) return;
     if (!authUser || !needsWelcome(authUser)) return;
     if (dismissedWelcomeUserIdRef.current === authUser.id) return;

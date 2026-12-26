@@ -12,7 +12,10 @@
 
 ### Commit 1 — `fix(auth): bind welcome completion to authenticated account` (`5b98068`)
 - **Finding A (Cross-account welcome completion):**
-  - `src/services/auth-service.ts`: `markWelcomeCompleted(expectedUserId?: string)` verifies `supabase.auth.getUser()` and `updateUser()` results match `expectedUserId` before writing metadata or updating `localStorage`.
+  - `src/services/auth-service.ts`: `markWelcomeCompleted(expectedUserId?: string)` follows this exact verification order:
+    1. `supabase.auth.getUser()` checks the expected account before metadata persistence.
+    2. `supabase.auth.updateUser()` performs the metadata write.
+    3. The returned `updateUser()` user ID is checked against `expectedUserId` after the write before updating `localStorage`.
   - `src/components/auth/auth-modal.tsx`: Tracks `welcomeUserIdRef` and receives `currentUserId` from `src/app/page.tsx`, aborting/refusing `first-link` and closing welcome if the active account changes.
 - **Finding B (Re-open loop when remote persistence fails):**
   - `src/app/page.tsx` & `src/components/auth/auth-modal.tsx`: Tracks `dismissedWelcomeUserIdRef` (cleared on account change) via `onDismissWelcome`, preventing welcome from reopening in a loop during the current visit if `markWelcomeCompleted()` fails without suppressing other accounts.
@@ -61,7 +64,11 @@
   - First-link durability — memory-only / IndexedDB queue failure rejected without closing welcome: **PASS**
   - First-link durability — cloud persistence (`https://example.com/100%/cloud-guide`) accepted & `welcomed_at` persisted: **PASS**
   - First-link durability — durable offline queue (`context.setOffline(true)`) accepted: **PASS**
-  - Account-switch cancellation during `first-link` / `markWelcomeCompleted`: **PASS** via unit/contract suite `scripts/verify-auth-review-regressions.js` (live dual-tab mid-flight race **NOT TESTED** in Playwright).
+  - Account-switch coverage breakdown:
+    - Existing account mismatch check (`markWelcomeCompleted("user-A")` rejected when `getUser()` returns `"user-B"`): **PASS** via `scripts/verify-auth-review-regressions.js`.
+    - First-link cancellation & non-durable rejection (`memory_only` / IndexedDB failure): **PASS** in Playwright (`verify-phase-181-browser.js`); `aborted` status contract checked in `scripts/verify-auth-review-regressions.js`.
+    - Account changes during pending async `first-link` / dual-tab mid-flight race: **NOT TESTED** in live Playwright browser (only `markWelcomeCompleted` mismatch and static `isSameAuthSession` / `welcomeUserIdRef` guards were checked in Phase 1.8.1).
+    - Recovery isolation across account switches: **PASS** via Phase 1.10 behavioral tests in `scripts/verify-auth-review-regressions.js` (added in Phase 1.10).
 
 ## 4. Final Ten-Commit History & Changed Files
 - **HEAD SHA:** `ce9c5021a749319eaad4241957bc832096a9e8ee` (`origin/main` & merge-base: `293cf713ea14a84c03f366afb4adad0efca87150`)

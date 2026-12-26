@@ -150,6 +150,57 @@ export function clearRecoveryErrorSnapshot(): void {
   }
 }
 
+export interface AccountRecoveryState {
+  activeUserId: string | null;
+  completedUserId: string | null;
+}
+
+export function createAccountRecoveryState(): AccountRecoveryState {
+  return { activeUserId: null, completedUserId: null };
+}
+
+export function beginAccountRecovery(
+  state: AccountRecoveryState,
+  userId: string | null,
+): AccountRecoveryState {
+  if (!userId) return { activeUserId: null, completedUserId: null };
+  return {
+    activeUserId: userId,
+    completedUserId: state.completedUserId === userId ? state.completedUserId : null,
+  };
+}
+
+export function completeAccountRecovery(
+  state: AccountRecoveryState,
+  userId: string | null,
+): AccountRecoveryState {
+  if (!userId || state.activeUserId !== userId) {
+    return state;
+  }
+  return { activeUserId: null, completedUserId: userId };
+}
+
+export function reconcileAccountRecovery(
+  state: AccountRecoveryState,
+  nextUserId: string | null,
+): AccountRecoveryState {
+  if (!nextUserId) {
+    return { activeUserId: null, completedUserId: null };
+  }
+  return {
+    activeUserId: state.activeUserId === nextUserId ? state.activeUserId : null,
+    completedUserId: state.completedUserId === nextUserId ? state.completedUserId : null,
+  };
+}
+
+export function shouldSuppressWelcomeForRecovery(
+  state: AccountRecoveryState,
+  userId: string | null,
+): boolean {
+  if (!userId) return false;
+  return state.activeUserId === userId || state.completedUserId === userId;
+}
+
 // Capture immediately on browser module evaluation before Supabase processes the URL.
 if (typeof window !== "undefined") {
   captureRecoveryErrorSnapshot();

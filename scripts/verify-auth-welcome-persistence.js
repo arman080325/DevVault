@@ -164,7 +164,10 @@ const { authService } = loadTsModule("src/services/auth-service.ts", {
 
   // 7. Static check: page.tsx suppresses welcome after recovery completion
   const pageSrc = fs.readFileSync(path.resolve(__dirname, "../src/app/page.tsx"), "utf8");
-  assert.ok(pageSrc.includes("recoveryCompletedInSessionRef"), "page.tsx guards welcome after recovery");
+  assert.ok(
+    pageSrc.includes("shouldSuppressWelcomeForRecovery(recoveryStateRef.current"),
+    "page.tsx guards welcome after recovery"
+  );
   console.log("  PASS: Recovery welcome suppression contract present in page.tsx");
 
   console.log("\nWelcome Persistence Verification Complete: 7/7 passed");

@@ -107,10 +107,22 @@ authService.clearRecoveryUrlParams();
 assert.equal(global.window.location.hash, "", "Hash fragment cleaned up");
 console.log("  PASS: URL cleanup removes recovery error fragment");
 
-// 5. Static contract: valid recovery session is not overridden
+// 5. Static & behavioral contract: valid recovery session is not overridden
 const pageSrc = fs.readFileSync(path.resolve(__dirname, "../src/app/page.tsx"), "utf8");
 assert.ok(pageSrc.includes("clearRecoveryErrorSnapshot()"), "PASSWORD_RECOVERY clears error snapshot");
-assert.ok(pageSrc.includes("hasRecoveryError && !recoveryParams.isRecovery"), "Error snapshot does not override valid recovery");
+assert.ok(pageSrc.includes("classifyOAuthOrRecoveryError("), "page.tsx uses classifyOAuthOrRecoveryError");
+const { classifyOAuthOrRecoveryError } = loadTsModule("src/lib/auth/sign-in-method.ts");
+assert.equal(
+  classifyOAuthOrRecoveryError(null, {
+    isRecovery: true,
+    error: "access_denied",
+    errorCode: "otp_expired",
+    errorDescription: "expired",
+    snapshotCode: "otp_expired",
+  }).kind,
+  "none",
+  "Error snapshot must not override valid recovery"
+);
 console.log("  PASS: Valid recovery session protection verified");
 
 console.log("\nRecovery Snapshot Verification Complete: 10/10 passed");

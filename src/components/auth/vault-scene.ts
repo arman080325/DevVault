@@ -247,6 +247,10 @@ const smooth = (from: number, to: number, value: number) => {
   const x = clamp((value - from) / (to - from));
   return x * x * (3 - 2 * x);
 };
+const isAbortError = (err: unknown): boolean =>
+  (err instanceof Error || (typeof err === "object" && err !== null)) &&
+  (err as { name?: unknown }).name === "AbortError";
+
 const inOut = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 
 interface Elements {
@@ -368,10 +372,35 @@ export class VaultScene {
       change();
       return;
     }
-    await panel.animate({ opacity: [1, 0] }, { duration: 110, fill: "forwards" }).finished;
-    change();
-    panel.getAnimations().forEach((animation) => animation.cancel());
-    panel.animate({ opacity: [0, 1] }, { duration: 260, easing: "ease-out" });
+    let applied = false;
+    const applyOnce = () => {
+      if (applied) return;
+      applied = true;
+      change();
+    };
+    const fadeOut = panel.animate({ opacity: [1, 0] }, { duration: 110, fill: "forwards" });
+    try {
+      await fadeOut.finished;
+    } catch (err) {
+      if (!isAbortError(err)) {
+        throw err;
+      }
+      applyOnce();
+      panel.style.opacity = "1";
+      return;
+    }
+    applyOnce();
+    panel.getAnimations?.().forEach((animation) => animation.cancel());
+    if (this.isFlat) {
+      panel.style.opacity = "1";
+      return;
+    }
+    const fadeIn = panel.animate({ opacity: [0, 1] }, { duration: 260, easing: "ease-out" });
+    fadeIn.finished?.catch?.((err) => {
+      if (!isAbortError(err)) {
+        throw err;
+      }
+    });
   }
 
   setProgress(progress: number): void {
@@ -452,6 +481,7 @@ export class VaultScene {
     this.gl = null;
     this.el.root.dataset.flat = "true";
     this.el.panel.style.transform = "";
+    this.el.panel.style.opacity = "";
     this.el.panel.getAnimations?.().forEach((anim) => anim.cancel());
   }
 

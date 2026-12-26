@@ -276,9 +276,12 @@ function AuthScreen({
       root.current?.scrollTo({ top: 0 });
       focusFirst();
     };
-    if (direction === "stay") await vault.swap(change);
-    else await vault[direction](change);
-    setMoving(false);
+    try {
+      if (direction === "stay") await vault.swap(change);
+      else await vault[direction](change);
+    } finally {
+      setMoving(false);
+    }
   };
 
   const leave = React.useCallback(
