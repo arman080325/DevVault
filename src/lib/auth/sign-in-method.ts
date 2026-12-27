@@ -19,10 +19,14 @@ function isProvider(value: unknown): value is AuthProvider {
 
 export const PROVIDER_JOURNEY_TTL_MS = 15 * 60 * 1000;
 
+export type ProviderJourneyMode = "sign-in" | "link";
+
 interface ProviderJourneyRecord {
   provider: AuthProvider;
   startedAt: number;
   hadSession?: boolean;
+  mode?: ProviderJourneyMode;
+  expectedUserId?: string | null;
 }
 
 export interface ProviderReturnState {
@@ -32,17 +36,27 @@ export interface ProviderReturnState {
   hasSuccessToken: boolean;
   hadSession: boolean;
   expired: boolean;
+  mode: ProviderJourneyMode;
+  expectedUserId: string | null;
 }
 
 export function beginProviderJourney(
   provider: AuthProvider,
-  options?: { hadSession?: boolean; now?: number }
+  options?: {
+    hadSession?: boolean;
+    mode?: ProviderJourneyMode;
+    expectedUserId?: string | null;
+    now?: number;
+  }
 ): void {
   try {
+    const mode: ProviderJourneyMode = options?.mode === "link" ? "link" : "sign-in";
     const record: ProviderJourneyRecord = {
       provider,
       startedAt: options?.now ?? Date.now(),
       hadSession: Boolean(options?.hadSession),
+      mode,
+      expectedUserId: mode === "link" ? (options?.expectedUserId ?? null) : null,
     };
     sessionStorage.setItem(JOURNEY_KEY, JSON.stringify(record));
   } catch {
@@ -67,12 +81,19 @@ export function takeProviderReturn(now = Date.now()): ProviderReturnState | null
     let provider: unknown = null;
     let startedAt: unknown = null;
     let hadSession = false;
+    let mode: ProviderJourneyMode = "sign-in";
+    let expectedUserId: string | null = null;
 
     if (raw.startsWith("{")) {
       const parsed = JSON.parse(raw) as Partial<ProviderJourneyRecord>;
       provider = parsed.provider;
       startedAt = parsed.startedAt;
       hadSession = Boolean(parsed.hadSession);
+      mode = parsed.mode === "link" ? "link" : "sign-in";
+      expectedUserId =
+        mode === "link" && typeof parsed.expectedUserId === "string"
+          ? parsed.expectedUserId
+          : null;
     }
 
     if (!isProvider(provider) || typeof startedAt !== "number" || !Number.isFinite(startedAt)) {
@@ -91,13 +112,24 @@ export function takeProviderReturn(now = Date.now()): ProviderReturnState | null
             hasSuccessToken: false,
             hadSession,
             expired: true,
+            mode,
+            expectedUserId,
           }
         : null;
     }
 
     const hasSuccessToken = !hasError && /[?&](code|access_token)=/.test(answer);
     const answered = hasError || hasSuccessToken;
-    return { provider, answered, hasError, hasSuccessToken, hadSession, expired: false };
+    return {
+      provider,
+      answered,
+      hasError,
+      hasSuccessToken,
+      hadSession,
+      expired: false,
+      mode,
+      expectedUserId,
+    };
   } catch {
     return null;
   }
@@ -105,7 +137,13 @@ export function takeProviderReturn(now = Date.now()): ProviderReturnState | null
 
 export type OAuthCallbackClassification =
   | { kind: "none" }
-  | { kind: "oauth_error"; provider: AuthProvider; cancelled: boolean }
+  | {
+      kind: "oauth_error";
+      provider: AuthProvider;
+      cancelled: boolean;
+      mode: ProviderJourneyMode;
+      linkingConflict: boolean;
+    }
   | { kind: "recovery_error" };
 
 export function classifyOAuthOrRecoveryError(
@@ -116,9 +154,12 @@ export function classifyOAuthOrRecoveryError(
     errorCode: string | null;
     errorDescription: string | null;
     snapshotCode: string | null;
+    snapshotLinkingConflict?: boolean;
   }
 ): OAuthCallbackClassification {
-  const hasAnyError = Boolean(params.error || params.errorDescription || params.snapshotCode);
+  const hasAnyError = Boolean(
+    params.error || params.errorDescription || params.snapshotCode
+  );
   if (!hasAnyError) return { kind: "none" };
 
   const isExplicitRecoveryError =
@@ -131,15 +172,23 @@ export function classifyOAuthOrRecoveryError(
   const isAccessDenied =
     params.error === "access_denied" || params.snapshotCode === "access_denied";
 
+  const linkingConflict =
+    Boolean(params.snapshotLinkingConflict) ||
+    params.errorCode === "unexpected_failure" ||
+    params.snapshotCode === "unexpected_failure" ||
+    /multiple accounts.*linking domain/i.test(params.errorDescription || "");
+
   if (
     providerReturn &&
     !isExplicitRecoveryError &&
-    (!providerReturn.expired || isAccessDenied)
+    (!providerReturn.expired || isAccessDenied || providerReturn.mode === "link")
   ) {
     return {
       kind: "oauth_error",
       provider: providerReturn.provider,
       cancelled: isAccessDenied,
+      mode: providerReturn.mode,
+      linkingConflict,
     };
   }
 
@@ -154,10 +203,12 @@ export function isVerifiedOAuthExchange(
   providerReturn: ProviderReturnState | null,
   session: {
     user?: {
+      id?: string;
       app_metadata?: {
         provider?: unknown;
         providers?: unknown;
       };
+      identities?: Array<{ provider?: string }> | null;
     } | null;
   } | null,
   hasRecoveryError: boolean
@@ -168,6 +219,15 @@ export function isVerifiedOAuthExchange(
   if (!providerReturn.answered || !providerReturn.hasSuccessToken || !session) {
     return false;
   }
+  if (providerReturn.mode === "link") {
+    if (!providerReturn.expectedUserId || session.user?.id !== providerReturn.expectedUserId) {
+      return false;
+    }
+  }
+  const identities = Array.isArray(session.user?.identities) ? session.user.identities : null;
+  if (identities && identities.some((identity) => identity?.provider === providerReturn.provider)) {
+    return true;
+  }
   const appMeta = session.user?.app_metadata;
   const sessionProvider = appMeta?.provider;
   const providersList = Array.isArray(appMeta?.providers) ? appMeta.providers : null;
@@ -176,7 +236,7 @@ export function isVerifiedOAuthExchange(
     if (providersList && providersList.includes(providerReturn.provider)) return true;
     return false;
   }
-  return true;
+  return providerReturn.mode !== "link";
 }
 
 export function clearProviderJourney(): void {
