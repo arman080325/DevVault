@@ -45,6 +45,14 @@
 - `node scripts/verify-auth-review-regressions.js`: **PASS — ALL PASSED (8/8)**
 - **Browser QA (`qa-stage3.mjs` on `/admin/health`):** Light (`stage3-health-light-1440.png`), Dark (`stage3-health-dark-1440.png`), Reduced Motion, and `320/390/820/1440/1920` viewports passed (`0` pageErrors, `0` consoleErrors, `0` horizontal overflows).
 
-## 4. Limitations & Approval Dependencies
+## 4. Review Remediation Applied
+All five findings from `PHASE_ADMIN_CONSOLE_V2_STAGE_3_MIGRATION_REVIEW.md` have been implemented and verified:
+1. **Bounded process-local rate limiting** (`MAX_RATE_BUCKETS = 2000` with expired/oldest eviction — not distributed across serverless instances), trusted proxy IP preference (`x-vercel-forwarded-for`, `x-real-ip`), and `CLS <= 25` validation in `src/lib/admin/vitals.ts` and `src/app/api/ops/vitals/route.ts`.
+2. **Bounded pagination** via `fetchAllPages` (`PAGE_SIZE = 1000`, `MAX_ADMIN_SCAN_PAGES = 50`, up to 50,000 rows; does not yet emit an explicit `incomplete` flag at 50,000 rows or use `id` tie-breaker) for `email_events` and `page_vitals` in `src/lib/admin/operations.ts`.
+3. Independent `isMissingRelationError` distinction (`"ready"` vs `"migration_pending"` vs `"error"`) per telemetry panel in `src/lib/admin/operations.ts` and `src/app/admin/health/page.tsx`.
+4. Added `idx_page_vitals_created_at`, `service_checks.service` `CHECK` constraint, and callable 90-day cleanup RPC `public.prune_admin_telemetry(p_keep_days)` in `20261227010000_create_admin_stage3_telemetry.sql` (manual/cron invocation required; not automatically scheduled).
+5. Added keyed HMAC-SHA256 `recipient_hash` (returning `null` if no server secret is set) and allowlisted `workflow` attribution in `src/lib/email/webhook.ts`.
+
+## 5. Limitations & Approval Dependencies
 - `supabase/migrations/20261227010000_create_admin_stage3_telemetry.sql` is **NOT executed** pending Arman's review and approval. Until applied, `/admin/health` displays `migration pending` badges for `email_events`, `service_checks`, and `page_vitals`.
 - Stage 4 (Plan limits, backups, Turn back time) is not started.

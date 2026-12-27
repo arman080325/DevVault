@@ -1,46 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 import { isMissingRelationError } from "@/lib/admin/queries";
+import {
+  checkVitalsRateLimit,
+  resolveTrustedClientIp,
+  VitalsSchema,
+} from "@/lib/admin/vitals";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const ALLOWED_ROUTES = [
-  "/",
-  "/library",
-  "/collections",
-  "/explore",
-  "/settings",
-  "/how-it-works",
-] as const;
-
-const VitalsSchema = z.object({
-  route: z.enum(ALLOWED_ROUTES),
-  device: z.enum(["phone", "desktop"]),
-  metric: z.enum(["FCP", "LCP", "INP", "CLS"]),
-  value: z.number().finite().min(0).max(60000),
-});
-
-const RATE_WINDOW_MS = 60_000;
-const RATE_MAX = 30;
-const rateBuckets = new Map<string, { count: number; resetAt: number }>();
-
-function checkRateLimit(clientKey: string): boolean {
-  const now = Date.now();
-  const cur = rateBuckets.get(clientKey);
-  if (!cur || now >= cur.resetAt) {
-    rateBuckets.set(clientKey, { count: 1, resetAt: now + RATE_WINDOW_MS });
-    return true;
-  }
-  if (cur.count >= RATE_MAX) return false;
-  cur.count++;
-  return true;
-}
-
 export async function POST(req: NextRequest) {
-  const forwarded = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  if (!checkRateLimit(forwarded)) {
+  const clientIp = resolveTrustedClientIp(req);
+  if (!checkVitalsRateLimit(clientIp)) {
     return NextResponse.json(
       { error: "Too Many Requests", code: "RATE_LIMITED" },
       { status: 429, headers: { "Cache-Control": "no-store" } }

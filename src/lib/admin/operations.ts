@@ -16,7 +16,7 @@ import {
 import { createAdminSupabase } from "@/lib/supabase/admin";
 import { type SupabaseClient } from "@supabase/supabase-js";
 import { type AuditWriteResult, recordAuditLog } from "@/lib/admin/audit";
-import { isMissingRelationError } from "@/lib/admin/queries";
+import { fetchAllPages, isMissingRelationError } from "@/lib/admin/queries";
 import { getEmailConfig } from "@/lib/email/config";
 import { getEmailOperationalMetrics } from "@/lib/email/resend-service";
 import { type Database } from "@/lib/supabase/types";
@@ -80,51 +80,62 @@ export async function handleAdminHealth(
   }
   storageDurationMs = Math.max(0, Date.now() - storageStart);
 
-  // Stage 3 persistent telemetry (fails gracefully as migration_pending when tables are unapplied)
-  let emailEventsStatus: "ready" | "migration_pending" = "migration_pending";
+  // Stage 3 persistent telemetry (distinguishes missing relation vs genuine DB error per panel)
+  type TelemetryStatus = "ready" | "migration_pending" | "error";
+  let emailEventsStatus: TelemetryStatus = "ready";
   const emailCounts = { accepted: 0, delivered: 0, bounced: 0, complained: 0, failed: 0 };
   try {
     const sinceIso = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
-    const { data: evRows, error: evErr } = await auth.adminSupabase
-      .from("email_events")
-      .select("event")
-      .gte("created_at", sinceIso)
-      .limit(1000);
-    if (!evErr && evRows) {
-      emailEventsStatus = "ready";
-      for (const row of evRows) {
-        if (row.event in emailCounts) {
-          emailCounts[row.event as keyof typeof emailCounts]++;
-        }
+    const evRows = await fetchAllPages<{ event: string }>(async (from, to) => {
+      const res = await auth.adminSupabase
+        .from("email_events")
+        .select("event")
+        .gte("created_at", sinceIso)
+        .order("created_at", { ascending: false })
+        .range(from, to);
+      if (res.error) {
+        emailEventsStatus = isMissingRelationError(res.error)
+          ? "migration_pending"
+          : "error";
+        throw res.error;
+      }
+      return res;
+    });
+    for (const row of evRows) {
+      if (row.event in emailCounts) {
+        emailCounts[row.event as keyof typeof emailCounts]++;
       }
     }
   } catch {
-    emailEventsStatus = "migration_pending";
+    if (emailEventsStatus === "ready") emailEventsStatus = "error";
   }
 
-  let heartbeatsStatus: "ready" | "migration_pending" = "migration_pending";
+  let heartbeatsStatus: TelemetryStatus = "ready";
   let heartbeats: Array<{ service: string; ok: boolean; duration_ms: number; created_at: string }> = [];
   try {
     const { error: insErr } = await auth.adminSupabase.from("service_checks").insert([
       { service: "database", ok: dbStatus === "ok", duration_ms: dbDurationMs },
       { service: "storage", ok: storageStatus === "ok", duration_ms: storageDurationMs },
     ]);
-    if (!insErr) {
+    if (insErr) {
+      heartbeatsStatus = isMissingRelationError(insErr) ? "migration_pending" : "error";
+    } else {
       const { data: hbRows, error: hbErr } = await auth.adminSupabase
         .from("service_checks")
         .select("service, ok, duration_ms, created_at")
         .order("created_at", { ascending: false })
         .limit(40);
-      if (!hbErr && hbRows) {
-        heartbeatsStatus = "ready";
-        heartbeats = hbRows;
+      if (hbErr) {
+        heartbeatsStatus = isMissingRelationError(hbErr) ? "migration_pending" : "error";
+      } else {
+        heartbeats = hbRows || [];
       }
     }
   } catch {
-    heartbeatsStatus = "migration_pending";
+    heartbeatsStatus = "error";
   }
 
-  let vitalsStatus: "ready" | "migration_pending" = "migration_pending";
+  let vitalsStatus: TelemetryStatus = "ready";
   const vitalsSummary: Array<{
     route: string;
     device: "phone" | "desktop";
@@ -134,35 +145,47 @@ export async function handleAdminHealth(
   }> = [];
   try {
     const sinceIso = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
-    const { data: vRows, error: vErr } = await auth.adminSupabase
-      .from("page_vitals")
-      .select("route, device, metric, value")
-      .gte("created_at", sinceIso)
-      .limit(1000);
-    if (!vErr && vRows) {
-      vitalsStatus = "ready";
-      const grouped = new Map<string, number[]>();
-      for (const r of vRows) {
-        const key = `${r.route}|${r.device}|${r.metric}`;
-        const arr = grouped.get(key) || [];
-        arr.push(r.value);
-        grouped.set(key, arr);
+    const vRows = await fetchAllPages<{
+      route: string;
+      device: string;
+      metric: string;
+      value: number;
+    }>(async (from, to) => {
+      const res = await auth.adminSupabase
+        .from("page_vitals")
+        .select("route, device, metric, value")
+        .gte("created_at", sinceIso)
+        .order("created_at", { ascending: false })
+        .range(from, to);
+      if (res.error) {
+        vitalsStatus = isMissingRelationError(res.error)
+          ? "migration_pending"
+          : "error";
+        throw res.error;
       }
-      for (const [key, vals] of grouped.entries()) {
-        const [route, device, metric] = key.split("|");
-        vals.sort((a, b) => a - b);
-        const p75Idx = Math.min(vals.length - 1, Math.floor(vals.length * 0.75));
-        vitalsSummary.push({
-          route,
-          device: device === "phone" ? "phone" : "desktop",
-          metric,
-          p75: Number(vals[p75Idx].toFixed(2)),
-          samples: vals.length,
-        });
-      }
+      return res;
+    });
+    const grouped = new Map<string, number[]>();
+    for (const r of vRows) {
+      const key = `${r.route}|${r.device}|${r.metric}`;
+      const arr = grouped.get(key) || [];
+      arr.push(r.value);
+      grouped.set(key, arr);
+    }
+    for (const [key, vals] of grouped.entries()) {
+      const [route, device, metric] = key.split("|");
+      vals.sort((a, b) => a - b);
+      const p75Idx = Math.min(vals.length - 1, Math.floor(vals.length * 0.75));
+      vitalsSummary.push({
+        route,
+        device: device === "phone" ? "phone" : "desktop",
+        metric,
+        p75: Number(vals[p75Idx].toFixed(2)),
+        samples: vals.length,
+      });
     }
   } catch {
-    vitalsStatus = "migration_pending";
+    if (vitalsStatus === "ready") vitalsStatus = "error";
   }
 
   const envKeys = ENV_KEY_NAMES.map((name) => ({

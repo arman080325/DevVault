@@ -19,7 +19,7 @@ interface HealthPayload {
   envKeys: Array<{ name: string; status: "set" | "missing" }>;
   stage3?: {
     emailEvents: {
-      status: "ready" | "migration_pending";
+      status: "ready" | "migration_pending" | "error";
       counts: {
         accepted: number;
         delivered: number;
@@ -29,7 +29,7 @@ interface HealthPayload {
       };
     };
     heartbeats: {
-      status: "ready" | "migration_pending";
+      status: "ready" | "migration_pending" | "error";
       recent: Array<{
         service: string;
         ok: boolean;
@@ -38,7 +38,7 @@ interface HealthPayload {
       }>;
     };
     pageVitals: {
-      status: "ready" | "migration_pending";
+      status: "ready" | "migration_pending" | "error";
       summary: Array<{
         route: string;
         device: "phone" | "desktop";
@@ -153,13 +153,23 @@ export default function AdminHealthPage() {
                     className={`admin-badge ${
                       data.stage3.emailEvents.status === "ready"
                         ? "admin-badge-good"
-                        : "admin-badge-warn"
+                        : data.stage3.emailEvents.status === "error"
+                          ? "admin-badge-bad"
+                          : "admin-badge-warn"
                     }`}
                   >
-                    {data.stage3.emailEvents.status === "ready" ? "live" : "migration pending"}
+                    {data.stage3.emailEvents.status === "ready"
+                      ? "live"
+                      : data.stage3.emailEvents.status === "error"
+                        ? "error"
+                        : "migration pending"}
                   </span>
                 </div>
-                {data.stage3.emailEvents.status === "migration_pending" ? (
+                {data.stage3.emailEvents.status === "error" ? (
+                  <p className="text-xs text-[var(--bad)]">
+                    Unable to query <code className="font-mono">email_events</code> due to a database error.
+                  </p>
+                ) : data.stage3.emailEvents.status === "migration_pending" ? (
                   <p className="text-xs text-[var(--muted)]">
                     Apply <code className="font-mono">20261227010000_create_admin_stage3_telemetry.sql</code> to persist <code className="font-mono">email_events</code>.
                   </p>
@@ -197,13 +207,23 @@ export default function AdminHealthPage() {
                     className={`admin-badge ${
                       data.stage3.heartbeats.status === "ready"
                         ? "admin-badge-good"
-                        : "admin-badge-warn"
+                        : data.stage3.heartbeats.status === "error"
+                          ? "admin-badge-bad"
+                          : "admin-badge-warn"
                     }`}
                   >
-                    {data.stage3.heartbeats.status === "ready" ? "live" : "migration pending"}
+                    {data.stage3.heartbeats.status === "ready"
+                      ? "live"
+                      : data.stage3.heartbeats.status === "error"
+                        ? "error"
+                        : "migration pending"}
                   </span>
                 </div>
-                {data.stage3.heartbeats.status === "migration_pending" ? (
+                {data.stage3.heartbeats.status === "error" ? (
+                  <p className="text-xs text-[var(--bad)]">
+                    Unable to record or query <code className="font-mono">service_checks</code> due to a database error.
+                  </p>
+                ) : data.stage3.heartbeats.status === "migration_pending" ? (
                   <p className="text-xs text-[var(--muted)]">
                     Apply Stage 3 telemetry migration to store <code className="font-mono">service_checks</code> history.
                   </p>
@@ -233,13 +253,23 @@ export default function AdminHealthPage() {
                     className={`admin-badge ${
                       data.stage3.pageVitals.status === "ready"
                         ? "admin-badge-good"
-                        : "admin-badge-warn"
+                        : data.stage3.pageVitals.status === "error"
+                          ? "admin-badge-bad"
+                          : "admin-badge-warn"
                     }`}
                   >
-                    {data.stage3.pageVitals.status === "ready" ? "live" : "migration pending"}
+                    {data.stage3.pageVitals.status === "ready"
+                      ? "live"
+                      : data.stage3.pageVitals.status === "error"
+                        ? "error"
+                        : "migration pending"}
                   </span>
                 </div>
-                {data.stage3.pageVitals.status === "migration_pending" ? (
+                {data.stage3.pageVitals.status === "error" ? (
+                  <p className="text-xs text-[var(--bad)]">
+                    Unable to query <code className="font-mono">page_vitals</code> due to a database error.
+                  </p>
+                ) : data.stage3.pageVitals.status === "migration_pending" ? (
                   <p className="text-xs text-[var(--muted)]">
                     Apply Stage 3 telemetry migration to collect <code className="font-mono">page_vitals</code> via <code className="font-mono">/api/ops/vitals</code>.
                   </p>

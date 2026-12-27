@@ -34,7 +34,11 @@ export interface WebhookVerifyInput {
 
 export interface WebhookEventResult {
   type?: string;
-  data?: { email_id?: string };
+  data?: {
+    email_id?: string;
+    to?: string[];
+    tags?: Record<string, string> | Array<{ name?: string; value?: string }>;
+  };
 }
 
 export type WebhookVerifier = (input: WebhookVerifyInput) => WebhookEventResult;
@@ -125,10 +129,48 @@ function mapWebhookEventKind(
   return null;
 }
 
+const ALLOWED_WORKFLOWS = new Set([
+  "beta_invitation",
+  "feedback_confirmation",
+  "feedback_admin_alert",
+  "feedback_status_update",
+  "feedback_admin_reply",
+  "resend_webhook",
+]);
+
+function resolveWebhookWorkflow(eventData: WebhookEventResult): string {
+  const tags = eventData.data?.tags;
+  let candidate: string | undefined;
+  if (Array.isArray(tags)) {
+    const match = tags.find((t) => t?.name === "workflow" && typeof t.value === "string");
+    candidate = match?.value;
+  } else if (tags && typeof tags === "object") {
+    const val = (tags as Record<string, unknown>).workflow;
+    if (typeof val === "string") candidate = val;
+  }
+  const normalized = (candidate || "").trim().toLowerCase();
+  return ALLOWED_WORKFLOWS.has(normalized) ? normalized : "resend_webhook";
+}
+
+function computeKeyedRecipientHash(
+  eventData: WebhookEventResult,
+  hmacSecret: string | null | undefined
+): string | null {
+  const key = (hmacSecret || process.env.EMAIL_HASH_SECRET || process.env.RESEND_WEBHOOK_SECRET || "").trim();
+  if (!key) return null;
+  const firstRecipient = Array.isArray(eventData.data?.to) ? eventData.data.to[0] : undefined;
+  if (typeof firstRecipient !== "string") return null;
+  const normalized = firstRecipient.trim().toLowerCase();
+  if (!normalized || !normalized.includes("@")) return null;
+  return `hmac_${crypto.createHmac("sha256", key).update(normalized).digest("hex").slice(0, 32)}`;
+}
+
 async function persistEmailEventBestEffort(
   svixId: string,
   eventType: string,
   emailId: string,
+  eventData: WebhookEventResult,
+  hmacSecret: string | null | undefined,
   deps: WebhookHandlerDeps
 ): Promise<void> {
   const mapped = mapWebhookEventKind(eventType);
@@ -150,9 +192,9 @@ async function persistEmailEventBestEffort(
     await db.from("email_events").insert({
       provider_event_id: svixId,
       message_id: emailId || svixId,
-      workflow: "resend_webhook",
+      workflow: resolveWebhookWorkflow(eventData),
       event: mapped,
-      recipient_hash: null,
+      recipient_hash: computeKeyedRecipientHash(eventData, hmacSecret),
     });
   } catch {
     // Table may be unapplied (migration_pending) or mocked in tests; do not fail webhook ACK.
@@ -248,7 +290,7 @@ export async function handleResendWebhook(
   }
 
   recordWebhookMetric(eventType);
-  await persistEmailEventBestEffort(svixId, eventType, emailId, deps);
+  await persistEmailEventBestEffort(svixId, eventType, emailId, verifiedEvent, secret, deps);
   emitTelemetry({
     event: "email.webhook.received",
     level:

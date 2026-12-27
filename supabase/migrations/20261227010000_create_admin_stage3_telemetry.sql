@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS public.page_vitals (
 
 CREATE TABLE IF NOT EXISTS public.service_checks (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  service text NOT NULL,
+  service text NOT NULL CHECK (service IN ('database', 'storage', 'auth', 'resend')),
   ok boolean NOT NULL,
   duration_ms integer NOT NULL CHECK (duration_ms >= 0),
   created_at timestamptz NOT NULL DEFAULT now()
@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS public.service_checks (
 
 CREATE INDEX IF NOT EXISTS idx_email_events_created_at
   ON public.email_events (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_page_vitals_created_at
+  ON public.page_vitals (created_at DESC);
 
 CREATE INDEX IF NOT EXISTS idx_page_vitals_route_device_metric_created
   ON public.page_vitals (route, device, metric, created_at DESC);
@@ -56,3 +59,43 @@ REVOKE ALL ON TABLE public.service_checks FROM PUBLIC, anon, authenticated;
 GRANT ALL ON TABLE public.email_events TO service_role;
 GRANT ALL ON TABLE public.page_vitals TO service_role;
 GRANT ALL ON TABLE public.service_checks TO service_role;
+
+CREATE OR REPLACE FUNCTION public.prune_admin_telemetry(p_keep_days integer DEFAULT 90)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_cutoff timestamptz;
+  v_email_deleted integer := 0;
+  v_vitals_deleted integer := 0;
+  v_checks_deleted integer := 0;
+BEGIN
+  IF p_keep_days IS NULL OR p_keep_days < 7 OR p_keep_days > 365 THEN
+    RAISE EXCEPTION 'p_keep_days must be between 7 and 365'
+      USING ERRCODE = '22023';
+  END IF;
+
+  v_cutoff := pg_catalog.now() - pg_catalog.make_interval(days => p_keep_days);
+
+  DELETE FROM public.email_events WHERE created_at < v_cutoff;
+  GET DIAGNOSTICS v_email_deleted = ROW_COUNT;
+
+  DELETE FROM public.page_vitals WHERE created_at < v_cutoff;
+  GET DIAGNOSTICS v_vitals_deleted = ROW_COUNT;
+
+  DELETE FROM public.service_checks WHERE created_at < v_cutoff;
+  GET DIAGNOSTICS v_checks_deleted = ROW_COUNT;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'keepDays', p_keep_days,
+    'emailEventsDeleted', v_email_deleted,
+    'pageVitalsDeleted', v_vitals_deleted,
+    'serviceChecksDeleted', v_checks_deleted
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.prune_admin_telemetry(integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.prune_admin_telemetry(integer) TO service_role;
