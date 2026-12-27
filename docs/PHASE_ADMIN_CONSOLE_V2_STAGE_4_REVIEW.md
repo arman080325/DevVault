@@ -3,7 +3,7 @@
 - **Worktree:** `D:\Projects\DevVault-admin-console-v2`
 - **Branch:** `feat/admin-console-v2`
 - **Stage 3 Commit:** `7e7467f68e0442b40f04ef940794138ffdd008d4`
-- **Stage 4 Commit:** `1bd519d7ac217515edbad700479ee99196cdab59` (remediated in follow-up Stage 4 commit on `feat/admin-console-v2`)
+- **Stage 4 Commit:** `1bd519d7ac217515edbad700479ee99196cdab59` (remediated in `2791cfdecb1704cd01e4ea441fc1541249ff09f0`)
 - **Review Mode:** Independent review + post-remediation verification
 - **Final Verdict:** **Ready for overall acceptance** (All 7 review findings `M-1`..`M-4` and `L-1`..`L-3` + enforcement notice remediated and verified)
 
@@ -13,7 +13,7 @@
 
 Stage 4 implements Plan Limits & Capacity, Backups & Recovery Readiness, and Turn Back Time (read-only dry-run impact preview) on `/admin/health`, backed by `src/lib/admin/stage4.ts`, `src/lib/admin/operations.ts`, and `src/components/admin/stage4-panels.tsx` without introducing any new database migration.
 
-Security boundaries are sound: `requireAdmin()` protects every Stage 4 read and write path (`401`/`403`, `Cache-Control: no-store`), `admin_audit_log` writes are mandatory and fail closed with HTTP `503`, `restoreSupported` is hardcoded `false`, and Turn Back Time returns aggregate counts only with zero private data leakage. Four medium-severity engineering/UX items should be addressed before release: non-atomic `app_settings` concurrency in `savePlanLimits`, 1,000-row truncation on `beta_feedback_attachments` size aggregation, missing UI disclosure that Turn Back Time counts only newly created rows (excluding edits, deletions, and cascades), and silent fallback of `app_settings` query errors to `not configured`.
+Security boundaries are sound: `requireAdmin()` protects every Stage 4 read and write path (`401`/`403`, `Cache-Control: no-store`), `admin_audit_log` writes are mandatory and fail closed with HTTP `503`, `restoreSupported` is hardcoded `false`, and Turn Back Time returns aggregate counts only with zero private data leakage. All seven review findings (`M-1`–`M-4` and `L-1`–`L-3`) plus the configuration-only enforcement notice have been **RESOLVED** in commit `2791cfdecb1704cd01e4ea441fc1541249ff09f0`.
 
 ---
 
@@ -31,25 +31,25 @@ Compared against `devvault-admin-console-v2/ANTIGRAVITY_PROMPT.md` (L50-51), `de
 
 ### Medium Severity
 
-#### [M-1] Non-atomic read-then-upsert in `savePlanLimits` (TOCTOU race)
+#### [M-1] Non-atomic read-then-upsert in `savePlanLimits` (TOCTOU race) — RESOLVED
 - **Files:** `src/lib/admin/stage4.ts:225-256`
 - **Evidence:** `savePlanLimits` reads `existing.data.updated_at` in one query (`L225-229`), compares `existing.data.updated_at !== input.updatedAt` in Node (`L240`), and then performs an unconditional `upsert` (`L250-254`).
 - **Impact:** Stale UI submissions are rejected with `409 STALE_RECORD`, but two concurrent administrators who load the same `updatedAt` (or both save when `admin_plan_limits` does not yet exist) can overwrite each other's quotas between the `SELECT` and `UPSERT`.
 - **Recommendation:** Use a conditional `UPDATE ... WHERE key = 'admin_plan_limits' AND updated_at = $1` (or `INSERT ... ON CONFLICT DO NOTHING` for initial creation) or a small `service_role` RPC so concurrency checking is atomic in PostgreSQL.
 
-#### [M-2] `storage_mb` quota usage truncates at 1,000 attachment rows
+#### [M-2] `storage_mb` quota usage truncates at 1,000 attachment rows — RESOLVED
 - **Files:** `src/lib/admin/stage4.ts:109`
 - **Evidence:** `adminSupabase.from("beta_feedback_attachments").select("size_bytes").limit(1000)` fetches at most 1,000 rows, unlike Stage 2/3 queries that use `fetchAllPages`.
 - **Impact:** Once `beta_feedback_attachments` exceeds 1,000 rows, `storage_mb` will silently underreport bucket usage.
 - **Recommendation:** Paginate with `fetchAllPages` (from `@/lib/admin/queries`) or sum `size_bytes` via a bounded server RPC.
 
-#### [M-3] Turn Back Time UI does not disclose created-only semantics or cascade scope
+#### [M-3] Turn Back Time UI does not disclose created-only semantics or cascade scope — RESOLVED
 - **Files:** `src/lib/admin/stage4.ts:297-315`, `src/components/admin/stage4-panels.tsx:348-350,417-419`
 - **Evidence:** `previewTurnBackTime` counts `.gt("created_at", recoveryPointIso)` on `resources`, `beta_feedback`, and `profiles`. Meanwhile, migrations (`002_create_resources.sql`, `003_create_collections.sql`, `004_create_tags.sql`, `005_create_activity.sql`, `009_saved_searches.sql`, `20261217020000_create_beta_feedback_schema.sql`, `20261223000000_create_admin_console_foundation.sql`) define `ON DELETE CASCADE` across `collections`, `collection_resources`, `tags`, `resource_tags`, `activity_events`, `saved_searches`, `beta_feedback_attachments`, and `beta_feedback_replies`.
 - **Impact:** The UI copy (`"Read-only impact count after a recovery point"` / `"Dry-run impact since ... (zero records changed)"`) does not state that counts reflect **newly created** rows only and exclude records modified or deleted after `recoveryPointIso`, as well as cascading child records. Operators could mistake the counts for a complete data-loss assessment.
 - **Recommendation:** Update the Turn Back Time card subtitle/summary to explicitly state: `"Counts rows created after this timestamp only; edits, deletions, and cascading child records are not included."`
 
-#### [M-4] `getStage4Overview` collapses `app_settings` query errors into unconfigured state
+#### [M-4] `getStage4Overview` collapses `app_settings` query errors into unconfigured state — RESOLVED
 - **Files:** `src/lib/admin/stage4.ts:82-119,137,179`
 - **Evidence:** `safeQuery` catches driver exceptions and returns `emptySingle` (`{ data: null, error: null }`), and `L137`/`L179` only populate limits/backups when `!error && data`.
 - **Impact:** A genuine database or permission error reading `app_settings` is indistinguishable from `not configured` in the UI (unlike Stage 3's `ready` / `migration_pending` / `error` distinction in `src/lib/admin/operations.ts`).
@@ -59,17 +59,17 @@ Compared against `devvault-admin-console-v2/ANTIGRAVITY_PROMPT.md` (L50-51), `de
 
 ### Low Severity
 
-#### [L-1] Static `1.15x` projection labeled `30d proj`
+#### [L-1] Static `1.15x` projection labeled `30d proj` — RESOLVED
 - **Files:** `src/lib/admin/stage4.ts:173`, `src/components/admin/stage4-panels.tsx:277`
 - **Evidence:** `projected: max !== null ? Math.round(used * 1.15) : null` is a fixed +15% multiplier, not a time-series growth projection.
 - **Recommendation:** Label as `est. (+15%)` or compute from recent 30-day growth rate.
 
-#### [L-2] `admin_backup_records` timestamp not validated as ISO datetime
+#### [L-2] `admin_backup_records` timestamp not validated as ISO datetime — RESOLVED
 - **Files:** `src/lib/admin/stage4.ts:181-202`, `src/components/admin/stage4-panels.tsx:325`
 - **Evidence:** `getStage4Overview` checks `typeof r.timestamp === "string"` without validating ISO parseability before comparing `r.timestamp > lastVerifiedAt` or rendering `new Date(rec.timestamp).toLocaleString()`.
 - **Recommendation:** Validate `Number.isFinite(Date.parse(r.timestamp))` and compare numeric timestamps.
 
-#### [L-3] Duplicate quota IDs allowed in `PlanLimitInputSchema`
+#### [L-3] Duplicate quota IDs allowed in `PlanLimitInputSchema` — RESOLVED
 - **Files:** `src/lib/admin/stage4.ts:40-52`
 - **Evidence:** `quotas` array (`min(1).max(10)`) does not enforce unique `id` values; duplicates silently overwrite earlier entries in `quotaMap`. Also note `stage4-panels.tsx:86,227` rounds UI inputs to integers (`step={1}`), whereas `PlanLimitInputSchema` allows positive floats (which could matter for `storage_mb`).
 - **Recommendation:** Add a `.refine()` check for unique quota IDs and allow decimal `step="any"` for `storage_mb` if fractional MB quotas are desired.
