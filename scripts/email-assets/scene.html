@@ -68,6 +68,23 @@ const THINGS = {
     return at(x + 20, mix(y + 36, y, e), e * 1.06, -28, `<g transform="translate(-6 12)" opacity=".3">${link("#1C0F08")}</g>${link(CREAM)}`)
       + spark(x + 146, y - 118, pop(span(t, 2.2, 2.55)) * 1.25) + spark(x + 188, y - 62, pop(span(t, 2.35, 2.7)) * 0.7) + spark(x - 108, y + 128, pop(span(t, 2.45, 2.8)) * 0.6);
   },
+  "password-changed": (t, x, y) => {
+    const e = pop(span(t, 1, 1.7)), shut = pop(span(t, 1.85, 2.2)), jolt = Math.sin(span(t, 2.02, 2.3) * Math.PI) * 5;
+    const up = mix(-34, 0, shut);
+    const loop = (c) => `<path d="M-42 ${-20 + up}V${-58 + up}a42 42 0 0 1 84 0V${mix(-46, -14, shut) + up * 0.4}" fill="none" stroke="${c}" stroke-width="22" stroke-linecap="round"/>`;
+    const body = round(158, 122, 22);
+    return at(x + 20, mix(y + 60, y + 26, e) + jolt, e * 1.04, mix(-14, -4, e), `<g transform="translate(0 12)" opacity=".3">${loop("#1C0F08")}</g>${loop("#E9DCC5")}
+      <g transform="translate(0 30)">${lift(body)}<path d="${body}" fill="${CREAM}"/><circle cy="-10" r="15" fill="${INK}"/><path d="M0-6V24" stroke="${INK}" stroke-width="12" stroke-linecap="round"/></g>`)
+      + badge(x + 116, y + 112, span(t, 2.3, 2.7), out(span(t, 2.55, 2.95)));
+  },
+  "sign-in-removed": (t, x, y) => {
+    const e = pop(span(t, 1, 1.7)), part = pop(span(t, 1.95, 2.4)), tug = Math.sin(span(t, 1.7, 1.95) * Math.PI) * 4, gap = part * 30 - tug;
+    const half = (c, s) => `<path d="M${s * (18 + gap)}-46H${s * (74 + gap)}a46 46 0 0 ${s < 0 ? 0 : 1} 0 92H${s * (18 + gap)}" fill="none" stroke="${c}" stroke-width="30" stroke-linecap="round"/>`;
+    const bar = (c) => `<path d="M${-46 - gap} 0H${-10 - gap}M${10 + gap} 0H${46 + gap}" stroke="${c}" stroke-width="30" stroke-linecap="round"/>${part <= 0.02 ? `<path d="M-20 0H20" stroke="${c}" stroke-width="30"/>` : ""}`;
+    const link = (c) => half(c, -1) + half(c, 1) + bar(c);
+    const snap = span(t, 1.98, 2.5), fly = [-1, 0, 1].map((i) => `<path d="M${i * 26} ${-54 - 20 * out(snap)}v${-20 * (1 - snap)}M${i * 26} ${54 + 20 * out(snap)}v${20 * (1 - snap)}" stroke="${CREAM}" stroke-width="7" stroke-linecap="round"/>`).join("");
+    return at(x + 20, mix(y + 36, y, e), e, -28, `<g transform="translate(-6 12)" opacity=".3">${link("#1C0F08")}</g>${link(CREAM)}${snap > 0 && snap < 1 ? fly : ""}`);
+  },
   "change-email": (t, x, y) => {
     const e = pop(span(t, 1, 1.7)), swap = inOut(span(t, 1.75, 2.4));
     const card = (fill, ink) => `${lift(round(236, 150, 18))}<path d="${round(236, 150, 18)}" fill="${fill}"/><text y="27" text-anchor="middle" font-family="Arial" font-weight="700" font-size="86" fill="${ink}">@</text>`;

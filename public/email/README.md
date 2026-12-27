@@ -7,9 +7,11 @@ Files here are served at `https://devvault.site/email/<file>`, which is how an i
 | `logo.png` | the top of every email |
 | `verify-email` | Confirm sign up |
 | `reset-password` | Reset password |
-| `magic-link` | Magic link |
-| `change-email` | Change email address |
+| `magic-link` | Magic link, Sign-in method linked |
+| `change-email` | Change email address, Email address changed |
 | `security-code` | Reauthentication |
+| `password-changed` | Password changed |
+| `sign-in-removed` | Sign-in method removed |
 | `invitation` | Beta invitation, Invite user |
 | `feedback-received` | Feedback received |
 | `feedback-new` | New feedback, for admins |

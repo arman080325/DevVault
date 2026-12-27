@@ -471,11 +471,14 @@ async function main() {
     const local = buildBetaInvitationEmail({ recipientEmail: "beta@example.com", siteUrl: "http://localhost:3000" }).html;
     assert.ok(!local.includes("localhost:3000/email/") && local.includes("https://devvault.site/email/invitation.gif"));
 
-    assert.strictEqual(auth.length, 6);
+    assert.strictEqual(auth.length, 10);
+    const warnings = ["password_changed", "email_changed", "identity_linked", "identity_unlinked"];
     for (const { name, html } of auth) {
       const saved = fs.readFileSync(path.join(ROOT_DIR, "supabase/templates", `${name}.html`), "utf8").replace(/\r\n/g, "\n");
       assert.strictEqual(saved, `${html}\n`, `Run node scripts/build-auth-emails.js: ${name}.html is out of date`);
-      assert.ok(html.includes(name === "reauthentication" ? "{{ .Token }}" : 'href="{{ .ConfirmationURL }}"'));
+      // Supabase has no confirmation link to give the warnings, so they must not ask for one
+      if (warnings.includes(name)) assert.ok(!html.includes("ConfirmationURL") && !html.includes(".Token"));
+      else assert.ok(html.includes(name === "reauthentication" ? "{{ .Token }}" : 'href="{{ .ConfirmationURL }}"'));
     }
   });
 

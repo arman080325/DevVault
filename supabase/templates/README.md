@@ -22,6 +22,17 @@ node scripts/build-auth-emails.js
 | Reset password | `recovery.html` | Reset your DevVault password |
 | Reauthentication | `reauthentication.html` | Your DevVault security code |
 
+These are in the **Security** part of the same page. Paste the subject and body, turn on the switch, then choose **Save changes**.
+
+| Row in Supabase | File | Subject |
+|---|---|---|
+| Password changed | `password_changed.html` | Your DevVault password was changed |
+| Email address changed | `email_changed.html` | Your DevVault email was changed |
+| Sign-in method linked | `identity_linked.html` | A new way to sign in was added to DevVault |
+| Sign-in method removed | `identity_unlinked.html` | A way to sign in was removed from DevVault |
+
+Leave the phone and MFA rows off. DevVault uses neither.
+
 Leave every `{{ .Name }}` part as it is. Supabase fills those in.
 
 ## Good to know

@@ -30,6 +30,8 @@ const ALL = [
   "magic-link",
   "change-email",
   "security-code",
+  "password-changed",
+  "sign-in-removed",
   "invitation",
   "feedback-received",
   "feedback-new",

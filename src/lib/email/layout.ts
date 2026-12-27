@@ -37,6 +37,8 @@ export type EmailPicture =
   | "magic-link"
   | "change-email"
   | "security-code"
+  | "password-changed"
+  | "sign-in-removed"
   | "invitation"
   | "feedback-received"
   | "feedback-new"
