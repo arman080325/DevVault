@@ -32,10 +32,14 @@ BEGIN
   END IF;
 
   v_start_utc := v_today_utc - (p_days - 1);
-  v_start_ts := v_start_utc::timestamptz;
+  v_start_ts := (v_start_utc::timestamp AT TIME ZONE 'UTC');
 
   WITH day_series AS (
-    SELECT pg_catalog.generate_series(v_start_utc, v_today_utc, interval '1 day')::date AS day_utc
+    SELECT pg_catalog.generate_series(
+      v_start_utc::timestamp,
+      v_today_utc::timestamp,
+      interval '1 day'
+    )::date AS day_utc
   ),
   res_daily AS (
     SELECT
@@ -49,9 +53,9 @@ BEGIN
   res_status_daily AS (
     SELECT
       (pg_catalog.timezone('UTC', r.created_at))::date AS day_utc,
-      pg_catalog.coalesce(r.platform, 'WEBSITE') AS platform,
-      pg_catalog.coalesce(r.category, 'General') AS category,
-      pg_catalog.coalesce(r.status, 'To explore') AS status,
+      COALESCE(r.platform, 'WEBSITE') AS platform,
+      COALESCE(r.category, 'General') AS category,
+      COALESCE(r.status, 'To explore') AS status,
       pg_catalog.count(*)::integer AS cnt
     FROM public.resources r
     WHERE r.created_at >= v_start_ts
@@ -101,16 +105,16 @@ BEGIN
     FROM res_status_daily rsd
     GROUP BY rsd.day_utc
   )
-  SELECT pg_catalog.coalesce(
+  SELECT COALESCE(
     pg_catalog.jsonb_agg(
       pg_catalog.jsonb_build_object(
         'date', pg_catalog.to_char(ds.day_utc, 'YYYY-MM-DD'),
-        'links', pg_catalog.coalesce(rd.links, 0),
-        'activeSavers', pg_catalog.coalesce(rd.active_savers, 0),
-        'joined', pg_catalog.coalesce(pd.joined, 0),
-        'reports', pg_catalog.coalesce(fd.reports, 0),
-        'openReports', pg_catalog.coalesce(ofd.open_reports, 0),
-        'slices', pg_catalog.coalesce(db.slices, '[]'::jsonb)
+        'links', COALESCE(rd.links, 0),
+        'activeSavers', COALESCE(rd.active_savers, 0),
+        'joined', COALESCE(pd.joined, 0),
+        'reports', COALESCE(fd.reports, 0),
+        'openReports', COALESCE(ofd.open_reports, 0),
+        'slices', COALESCE(db.slices, '[]'::jsonb)
       )
       ORDER BY ds.day_utc ASC
     ),
@@ -124,7 +128,7 @@ BEGIN
   LEFT JOIN open_fb_daily ofd ON ofd.day_utc = ds.day_utc
   LEFT JOIN day_breakdown db ON db.day_utc = ds.day_utc;
 
-  SELECT pg_catalog.coalesce(
+  SELECT COALESCE(
     pg_catalog.jsonb_agg(
       pg_catalog.jsonb_build_object('label', sub.platform, 'count', sub.cnt)
       ORDER BY sub.cnt DESC, sub.platform ASC
@@ -134,15 +138,16 @@ BEGIN
   INTO v_platforms_json
   FROM (
     SELECT
-      pg_catalog.coalesce(r.platform, 'WEBSITE') AS platform,
+      COALESCE(r.platform, 'WEBSITE') AS platform,
       pg_catalog.count(*)::integer AS cnt
     FROM public.resources r
     WHERE r.created_at >= v_start_ts
     GROUP BY 1
+    ORDER BY cnt DESC, 1 ASC
     LIMIT 24
   ) sub;
 
-  SELECT pg_catalog.coalesce(
+  SELECT COALESCE(
     pg_catalog.jsonb_agg(
       pg_catalog.jsonb_build_object('label', sub.category, 'count', sub.cnt)
       ORDER BY sub.cnt DESC, sub.category ASC
@@ -152,43 +157,48 @@ BEGIN
   INTO v_categories_json
   FROM (
     SELECT
-      pg_catalog.coalesce(r.category, 'General') AS category,
+      COALESCE(r.category, 'General') AS category,
       pg_catalog.count(*)::integer AS cnt
     FROM public.resources r
     WHERE r.created_at >= v_start_ts
     GROUP BY 1
+    ORDER BY cnt DESC, 1 ASC
     LIMIT 24
   ) sub;
 
-  SELECT pg_catalog.coalesce(
-    pg_catalog.jsonb_agg(ev ORDER BY ev->>'date' ASC, (ev->>'weight')::integer DESC),
+  SELECT COALESCE(
+    pg_catalog.jsonb_agg(sub.ev ORDER BY sub.ev->>'date' ASC, (sub.ev->>'weight')::integer DESC, sub.ev->>'title' ASC),
     '[]'::jsonb
   )
   INTO v_events_json
   FROM (
-    SELECT pg_catalog.jsonb_build_object(
-      'date', pg_catalog.to_char((pg_catalog.timezone('UTC', a.published_at))::date, 'YYYY-MM-DD'),
-      'kind', 'announcement',
-      'title', a.title,
-      'href', '/admin/operations',
-      'weight', 1
-    ) AS ev
-    FROM public.announcements a
-    WHERE a.state = 'live'
-      AND a.published_at IS NOT NULL
-      AND a.published_at >= v_start_ts
-    UNION ALL
-    SELECT pg_catalog.jsonb_build_object(
-      'date', pg_catalog.to_char((pg_catalog.timezone('UTC', i.created_at))::date, 'YYYY-MM-DD'),
-      'kind', 'incident',
-      'title', 'SEV-' || i.severity::text || ': ' || i.title,
-      'href', '/admin/operations',
-      'weight', 3
-    ) AS ev
-    FROM public.incidents i
-    WHERE i.created_at >= v_start_ts
+    SELECT events_union.ev
+    FROM (
+      SELECT pg_catalog.jsonb_build_object(
+        'date', pg_catalog.to_char((pg_catalog.timezone('UTC', a.published_at))::date, 'YYYY-MM-DD'),
+        'kind', 'announcement',
+        'title', a.title,
+        'href', '/admin/operations',
+        'weight', 1
+      ) AS ev
+      FROM public.announcements a
+      WHERE a.state = 'live'
+        AND a.published_at IS NOT NULL
+        AND a.published_at >= v_start_ts
+      UNION ALL
+      SELECT pg_catalog.jsonb_build_object(
+        'date', pg_catalog.to_char((pg_catalog.timezone('UTC', i.started_at))::date, 'YYYY-MM-DD'),
+        'kind', 'incident',
+        'title', 'SEV-' || i.severity::text || ': ' || i.title,
+        'href', '/admin/operations',
+        'weight', 3
+      ) AS ev
+      FROM public.incidents i
+      WHERE i.started_at >= v_start_ts
+    ) events_union
+    ORDER BY (events_union.ev->>'weight')::integer DESC, events_union.ev->>'date' DESC, events_union.ev->>'title' ASC
     LIMIT 60
-  ) events_union;
+  ) sub;
 
   RETURN pg_catalog.jsonb_build_object(
     'rangeDays', p_days,

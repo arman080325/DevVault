@@ -26,7 +26,7 @@ Verified against the local DevVault schema (`public.*`):
 - `public.profiles`: `created_at` (`timestamptz`).
 - `public.beta_feedback`: `created_at` (`timestamptz`), `resolved_at` (`timestamptz`).
 - `public.announcements`: `title` (`text`), `state` (`text`), `published_at` (`timestamptz`) — filtered strictly to `state = 'live'`.
-- `public.incidents`: `title` (`text`), `severity` (`integer`), `created_at` (`timestamptz`).
+- `public.incidents`: `title` (`text`), `severity` (`integer`), `started_at` (`timestamptz`).
 
 Supporting index added:
 
