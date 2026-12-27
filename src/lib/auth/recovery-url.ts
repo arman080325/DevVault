@@ -6,11 +6,13 @@ export type SafeRecoveryErrorCode =
   | "unauthorized_client"
   | "server_error"
   | "temporarily_unavailable"
+  | "unexpected_failure"
   | "invalid_or_expired";
 
 export interface RecoveryErrorSnapshot {
   kind: "recovery_error";
   code: SafeRecoveryErrorCode;
+  linkingConflict?: boolean;
   message: string;
 }
 
@@ -25,6 +27,7 @@ const KNOWN_ERROR_CODES = new Set<SafeRecoveryErrorCode>([
   "unauthorized_client",
   "server_error",
   "temporarily_unavailable",
+  "unexpected_failure",
 ]);
 
 let pendingSnapshot: RecoveryErrorSnapshot | null = null;
@@ -57,6 +60,7 @@ export function parseRecoveryErrorFromStrings(
   return {
     kind: "recovery_error",
     code: normalizeErrorCode(errorCode, error),
+    linkingConflict: /multiple accounts.*linking domain/i.test(errorDescription || ""),
     message: SANITIZED_RECOVERY_ERROR_MESSAGE,
   };
 }
@@ -77,6 +81,7 @@ export function captureRecoveryErrorSnapshot(): RecoveryErrorSnapshot | null {
         __devvaultRecoveryError?: {
           kind?: string;
           code?: string | null;
+          linkingConflict?: boolean;
           error?: string | null;
           errorCode?: string | null;
         };
@@ -89,6 +94,7 @@ export function captureRecoveryErrorSnapshot(): RecoveryErrorSnapshot | null {
           preCaptured = JSON.parse(stored) as {
             kind?: string;
             code?: string | null;
+            linkingConflict?: boolean;
             error?: string | null;
             errorCode?: string | null;
           };
@@ -105,6 +111,7 @@ export function captureRecoveryErrorSnapshot(): RecoveryErrorSnapshot | null {
       pendingSnapshot = {
         kind: "recovery_error",
         code,
+        linkingConflict: Boolean(preCaptured.linkingConflict),
         message: SANITIZED_RECOVERY_ERROR_MESSAGE,
       };
       delete (window as Window & { __devvaultRecoveryError?: unknown }).__devvaultRecoveryError;
