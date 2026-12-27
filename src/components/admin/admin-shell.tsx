@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { VaultEmblem } from "@/components/layout/brand";
 import {
   Activity,
   BarChart3,
@@ -230,6 +231,7 @@ function AdminShellInner({
       >
         <div className="mb-4 flex items-center justify-between px-2">
           <Link href="/admin" className="flex items-center gap-2 text-[var(--side-ink)]">
+            <VaultEmblem size={24} />
             <span className="text-lg font-semibold tracking-tight">
               Dev
               <em

@@ -91,6 +91,7 @@ function renderSecurityNotice(notice: string): string {
     </p>`;
 }
 
+/** The logo in the header is a styled table cell, so it shows even when images are blocked. */
 function renderEmailLayout(params: {
   preheader: string;
   heading: string;
@@ -112,8 +113,15 @@ function renderEmailLayout(params: {
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:580px;background-color:#FFFFFF;border:1px solid #E5DDD2;border-radius:14px;overflow:hidden;">
           <tr>
             <td style="padding:22px 28px;border-bottom:1px solid #EFE9DF;background-color:#FAF8F4;">
-              <span style="font-family:Georgia,'Times New Roman',serif;font-size:20px;font-weight:700;letter-spacing:-0.02em;color:#1E1915;">DevVault</span>
-              <span style="display:inline-block;margin-left:8px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#B4532A;">Notifications</span>
+              <table role="presentation" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td aria-hidden="true" width="28" height="28" align="center" valign="middle" style="width:28px;height:28px;background-color:#B94F37;border-radius:4px 14px 14px 4px;font-family:Arial,Helvetica,sans-serif;font-size:17px;line-height:28px;font-weight:700;color:#FFFDF8;">V</td>
+                  <td valign="middle" style="padding-left:10px;">
+                    <span style="font-family:Georgia,'Times New Roman',serif;font-size:20px;font-weight:700;letter-spacing:-0.02em;color:#1E1915;">DevVault</span>
+                    <span style="display:inline-block;margin-left:8px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#B4532A;">Notifications</span>
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>
           <tr>

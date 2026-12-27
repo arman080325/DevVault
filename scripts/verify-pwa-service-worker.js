@@ -147,7 +147,7 @@ async function runServiceWorkerVerification() {
   }
   await installPromise;
 
-  const coreCache = mockCaches.get("devvault-core-v1");
+  const coreCache = mockCaches.get("devvault-core-v2");
   if (coreCache && coreCache.store.has("/offline")) {
     console.log("  ✓ Install event: Precached core /offline shell successfully");
   } else {
@@ -174,7 +174,7 @@ async function runServiceWorkerVerification() {
   const remainingCacheKeys = await cachesApi.keys();
   if (
     !remainingCacheKeys.includes("devvault-core-v0-old") &&
-    remainingCacheKeys.includes("devvault-core-v1") &&
+    remainingCacheKeys.includes("devvault-core-v2") &&
     remainingCacheKeys.includes("thirdparty-analytics-cache")
   ) {
     console.log("  ✓ Activate event: Obsolete DevVault cache purged");

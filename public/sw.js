@@ -1,6 +1,6 @@
 /**
  * DevVault Native Service Worker
- * Version: v1
+ * Version: v2
  * 
  * Strict Security Architecture:
  * - NEVER caches Supabase API, Auth, Storage, or Realtime requests.
@@ -12,7 +12,7 @@
  * - Stale-while-revalidate for public icons and manifest.
  */
 
-const CACHE_VERSION = "v1";
+const CACHE_VERSION = "v2";
 const CORE_CACHE = `devvault-core-${CACHE_VERSION}`;
 const STATIC_CACHE = `devvault-static-${CACHE_VERSION}`;
 
@@ -22,6 +22,8 @@ const CURRENT_CACHES = [CORE_CACHE, STATIC_CACHE];
 const PRECACHE_ASSETS = [
   "/offline",
   "/manifest.json",
+  "/favicon.ico",
+  "/icons/favicon.svg",
   "/icons/icon.svg",
   "/icons/icon-192x192.png",
   "/icons/icon-512x512.png",

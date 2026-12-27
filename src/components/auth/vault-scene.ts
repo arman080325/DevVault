@@ -30,7 +30,7 @@ const float TAU = 6.2831853;
 
 float hash(vec2 q) { return fract(sin(dot(q, vec2(12.9898, 78.233))) * 43758.5453); }
 
-/* Distance to the outline of the emblem's chamfered square */
+/* Distance to the outline of the door, a chamfered square */
 float outline(vec2 q) {
   q = abs(q);
   return max(max(q.x - uHalf.x, q.y - uHalf.y), (q.x + q.y - uHalf.x - uHalf.y + uCut) * 0.7071);

@@ -1,131 +1,155 @@
+/**
+ * Draws every DevVault icon file from one set of shapes.
+ *
+ * The mark is a D that is also a vault door: hung on two hinges, with the V cut
+ * through it. The shapes live in src/components/layout/logo-shapes.json, which
+ * the in-app logo (src/components/layout/brand.tsx) reads too.
+ *
+ * Run: node scripts/generate-pwa-icons.js
+ */
 const fs = require("fs");
 const path = require("path");
 const sharp = require("sharp");
+const shapes = require("../src/components/layout/logo-shapes.json");
 
 const ICONS_DIR = path.resolve(__dirname, "../public/icons");
 const ROOT_DIR = path.resolve(__dirname, "../public");
 
-// Canonical artwork elements from public/icons/icon.svg
-const VAULT_ARTWORK_PATHS = `
-  <!-- Outer Chamfered Vault Boundary -->
-  <path
-    d="M148 64 h216 l96 96 v192 l-96 96 H148 l-96-96 V160 l96-96 z"
-    stroke="#f1ece2"
-    stroke-width="24"
-    stroke-linejoin="round"
-    fill="#211e1a"
-  />
+const PARCHMENT = "#F5F1E9";
 
-  <!-- Vault Door Arch (D Monogram) -->
-  <path
-    d="M176 144 v224 h88 a112 112 0 0 0 0-224 H176 z"
-    stroke="#f1ece2"
-    stroke-width="20"
-    stroke-linejoin="round"
-    fill="#f1ece2"
-    fill-opacity="0.08"
-  />
+// The face of the door, and the same outline pulled 20 units down for its thickness
+const { door: DOOR, opening: OPENING } = shapes;
+const DOOR_EDGE =
+  "M155.28 74H271.44C368.64 74 447.44 152.8 447.44 250V270C447.44 367.2 368.64 446 271.44 446H155.28C133.9 446 116.56 428.66 116.56 407.28V112.72C116.56 91.34 133.9 74 155.28 74Z";
 
-  <!-- Vault Locking Bolt (V Monogram) -->
-  <path
-    d="M256 244 L320 368 L384 244"
-    stroke="#b6503a"
-    stroke-width="26"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-  />
+const HINGES = [142, 312];
 
-  <!-- Central Tumbler Keystone -->
-  <circle cx="256" cy="256" r="32" fill="#b6503a" />
-  <circle cx="256" cy="256" r="14" fill="#171512" />
-`;
+const DEFS = `
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFEFA"/><stop offset=".45" stop-color="#F6F1E8"/><stop offset="1" stop-color="#E0D6C3"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/><stop offset=".5" stop-color="#EAE4D8"/><stop offset="1" stop-color="#978E7F"/>
+    </linearGradient>
+    <linearGradient id="face" x1=".25" y1="0" x2=".6" y2="1">
+      <stop offset="0" stop-color="#E8876C"/><stop offset=".45" stop-color="#CC5B3F"/><stop offset="1" stop-color="#A53C27"/>
+    </linearGradient>
+    <linearGradient id="gleam" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".85"/><stop offset=".5" stop-color="#FFFFFF" stop-opacity=".12"/><stop offset="1" stop-color="#FFFFFF" stop-opacity=".1"/>
+    </linearGradient>
+    <linearGradient id="inside" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F3ECDF"/><stop offset="1" stop-color="#FFFEFB"/>
+    </linearGradient>
+    <linearGradient id="brass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#EFE0BE"/><stop offset=".55" stop-color="#C2A877"/><stop offset="1" stop-color="#957C51"/>
+    </linearGradient>
+    <filter id="cast" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="9"/></filter>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
+    <filter id="well" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="5"/></filter>
+    <clipPath id="cut"><path d="${OPENING}"/></clipPath>
+  </defs>`;
 
-// 1. Standard SVG: Original rounded square with border
-const standardSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
-  <!-- DevVault App Icon: Warm Espresso and Rust Keystone Vault -->
-  <rect width="512" height="512" rx="112" fill="#171512" />
-  <rect x="24" y="24" width="464" height="464" rx="88" stroke="#3c3730" stroke-width="4" stroke-opacity="0.6" fill="none" />
-  ${VAULT_ARTWORK_PATHS}
-</svg>`;
+const hinge = (y) => `
+    <rect x="78" y="${y + 8}" width="74" height="46" rx="12" fill="#4A2A17" opacity=".45" filter="url(#soft)"/>
+    <rect x="76" y="${y + 5}" width="76" height="46" rx="12" fill="#5C4B30"/>
+    <rect x="76" y="${y}" width="76" height="46" rx="12" fill="url(#brass)"/>
+    <rect x="77.5" y="${y + 1.5}" width="73" height="43" rx="10.5" fill="none" stroke="#FFF8E6" stroke-opacity=".55" stroke-width="2"/>
+    <circle cx="132" cy="${y + 24}" r="6.5" fill="#6B5533"/>
+    <circle cx="132" cy="${y + 22}" r="6.5" fill="#F4E8CB"/>`;
 
-// 2. Maskable SVG: Solid edge-to-edge background with artwork scaled within the central 80% safe zone
-// Safe zone diameter = 512 * 0.8 = 409.6px (radius = 204.8px from center 256, 256).
-// Artwork is scaled by 0.82 so every stroke, corner, and path falls within radius <= 186px (< 204.8px safe radius).
-// The outer boundary rectangle is omitted in maskable to ensure the adaptive device mask frames the vault icon cleanly.
-const maskableSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
-  <!-- Solid edge-to-edge Warm Espresso background for adaptive masking -->
-  <rect width="512" height="512" fill="#171512" />
-  <g transform="translate(256, 256) scale(0.82) translate(-256, -256)">
-    ${VAULT_ARTWORK_PATHS}
+const DOOR_ART = `
+  <path d="${DOOR_EDGE}" transform="translate(2 12)" fill="#7A3A22" opacity=".42" filter="url(#cast)"/>
+  <path d="${DOOR_EDGE}" fill="#6D2416"/>
+  <path d="${DOOR}" fill="url(#face)"/>
+  <path d="${DOOR}" fill="none" stroke="url(#gleam)" stroke-width="3"/>
+  <path d="${OPENING}" fill="url(#inside)"/>
+  <g clip-path="url(#cut)">
+    <path d="M0 0H512V512H0Z${OPENING}" fill-rule="evenodd" transform="translate(0 15)" fill="#2B1A12" opacity=".68" filter="url(#well)"/>
   </g>
-</svg>`;
+  <path d="${OPENING}" fill="none" stroke="#FFFFFF" stroke-opacity=".3" stroke-width="2"/>
+  ${HINGES.map(hinge).join("")}`;
 
-// 3. Apple Touch Icon SVG: Opaque background (no transparent rounded corners to avoid black iOS artifacts)
-// Apple applies its own squircle mask, so the background must extend to edges.
-const appleSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
-  <rect width="512" height="512" fill="#171512" />
-  <g transform="translate(256, 256) scale(0.85) translate(-256, -256)">
-    <rect x="24" y="24" width="464" height="464" rx="88" stroke="#3c3730" stroke-width="4" stroke-opacity="0.6" fill="none" />
-    ${VAULT_ARTWORK_PATHS}
-  </g>
-</svg>`;
+const svg = (body, viewBox = "0 0 512 512") =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" fill="none">${body}\n</svg>\n`;
+const scaled = (scale) =>
+  `<g transform="translate(256 256) scale(${scale}) translate(-262 -260)">${DOOR_ART}\n  </g>`;
+
+// 1. App icon: the door on a parchment plate with rounded corners
+const standardSvg = svg(`${DEFS}
+  <rect width="512" height="512" rx="115" fill="url(#rim)"/>
+  <rect x="9" y="9" width="494" height="494" rx="106" fill="url(#plate)"/>
+  ${DOOR_ART}`);
+
+// 2. Maskable: flat parchment to every edge. At 0.84 the whole mark, hinges
+// included, stays inside the 204.8px circle that no Android mask cuts into.
+const maskableSvg = svg(`${DEFS}
+  <rect width="512" height="512" fill="${PARCHMENT}"/>
+  ${scaled(0.84)}`);
+
+// 3. Apple touch icon: square and opaque, because iOS rounds the corners itself
+const appleSvg = svg(`${DEFS}
+  <rect width="512" height="512" fill="url(#plate)"/>
+  ${scaled(0.94)}`);
+
+// 4. Browser tab: no plate and no hinges, which turn to mush at 16px
+const faviconSvg = svg(
+  `
+  <style>.door{fill:#B94F37}@media (prefers-color-scheme:dark){.door{fill:#DA755C}}</style>
+  <path class="door" d="${DOOR}"/>
+  <path d="${OPENING}" fill="#FFFDF8"/>`,
+  "102 70 360 360",
+);
+
+const renderPng = (source, size) =>
+  sharp(Buffer.from(source), { density: 288 })
+    .resize(size, size)
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+
+/** An .ico file is a small directory followed by ordinary PNGs. */
+function toIco(images) {
+  const header = Buffer.alloc(6 + images.length * 16);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(images.length, 4);
+  let offset = header.length;
+  images.forEach(({ size, png }, i) => {
+    const at = 6 + i * 16;
+    header.writeUInt8(size, at);
+    header.writeUInt8(size, at + 1);
+    header.writeUInt16LE(1, at + 4);
+    header.writeUInt16LE(32, at + 6);
+    header.writeUInt32LE(png.length, at + 8);
+    header.writeUInt32LE(offset, at + 12);
+    offset += png.length;
+  });
+  return Buffer.concat([header, ...images.map(({ png }) => png)]);
+}
 
 async function generateIcons() {
-  console.log("Generating DevVault PWA Icon Suite...");
+  console.log("Generating DevVault icon suite...");
+  fs.mkdirSync(ICONS_DIR, { recursive: true });
 
-  if (!fs.existsSync(ICONS_DIR)) {
-    fs.mkdirSync(ICONS_DIR, { recursive: true });
-  }
+  const appleIcon = await renderPng(appleSvg, 180);
+  const tabIcons = await Promise.all(
+    [16, 32, 48].map(async (size) => ({ size, png: await renderPng(faviconSvg, size) })),
+  );
 
-  const targets = [
-    {
-      name: "icon-192x192.png",
-      svg: standardSvg,
-      size: 192,
-      path: path.join(ICONS_DIR, "icon-192x192.png"),
-      desc: "Standard PWA icon (192×192)",
-    },
-    {
-      name: "icon-512x512.png",
-      svg: standardSvg,
-      size: 512,
-      path: path.join(ICONS_DIR, "icon-512x512.png"),
-      desc: "High-resolution PWA icon (512×512)",
-    },
-    {
-      name: "maskable-icon-512x512.png",
-      svg: maskableSvg,
-      size: 512,
-      path: path.join(ICONS_DIR, "maskable-icon-512x512.png"),
-      desc: "Adaptive maskable icon with 80% safe-zone (512×512)",
-    },
-    {
-      name: "apple-touch-icon.png",
-      svg: appleSvg,
-      size: 180,
-      path: path.join(ICONS_DIR, "apple-touch-icon.png"),
-      desc: "iOS Home Screen apple-touch-icon (180×180)",
-    },
-    {
-      name: "apple-touch-icon.png (root fallback)",
-      svg: appleSvg,
-      size: 180,
-      path: path.join(ROOT_DIR, "apple-touch-icon.png"),
-      desc: "iOS root fallback apple-touch-icon (180×180)",
-    },
+  const files = [
+    [path.join(ICONS_DIR, "icon.svg"), standardSvg],
+    [path.join(ICONS_DIR, "favicon.svg"), faviconSvg],
+    [path.join(ICONS_DIR, "icon-192x192.png"), await renderPng(standardSvg, 192)],
+    [path.join(ICONS_DIR, "icon-512x512.png"), await renderPng(standardSvg, 512)],
+    [path.join(ICONS_DIR, "maskable-icon-512x512.png"), await renderPng(maskableSvg, 512)],
+    [path.join(ICONS_DIR, "apple-touch-icon.png"), appleIcon],
+    [path.join(ROOT_DIR, "apple-touch-icon.png"), appleIcon],
+    [path.join(ROOT_DIR, "favicon.ico"), toIco(tabIcons)],
   ];
 
-  for (const t of targets) {
-    await sharp(Buffer.from(t.svg))
-      .resize(t.size, t.size)
-      .png({ compressionLevel: 9, quality: 100 })
-      .toFile(t.path);
-
-    const meta = await sharp(t.path).metadata();
-    console.log(`✓ ${t.name}: ${meta.width}×${meta.height} (${meta.format}) - ${t.desc}`);
+  for (const [file, content] of files) {
+    fs.writeFileSync(file, content);
+    console.log(`✓ ${path.relative(ROOT_DIR, file)} (${(content.length / 1024).toFixed(1)} KB)`);
   }
-
-  console.log("\nAll icons generated successfully!");
 }
 
 generateIcons().catch((err) => {

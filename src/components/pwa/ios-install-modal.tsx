@@ -48,9 +48,9 @@ export function IOSInstallModal() {
         aria-labelledby="ios-install-title"
       >
         <div className="ios-install-header">
-          <div className="ios-install-app-badge" aria-hidden="true">
-            <span className="ios-vault-monogram">DV</span>
-          </div>
+          {/* The same picture iOS will put on the Home Screen */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/icons/apple-touch-icon.png" alt="" width={44} height={44} className="ios-install-app-badge" />
           <div>
             <h3 id="ios-install-title" className="ios-install-title">
               Install DevVault on iOS
