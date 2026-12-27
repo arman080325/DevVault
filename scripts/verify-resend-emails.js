@@ -440,6 +440,45 @@ async function main() {
     assert.ok(reply.html.includes("Fixed in build 42.") && reply.text.includes("Fixed in build 42."));
   });
 
+  it("points every email at pictures that exist, stays under Gmail's cut-off, and keeps Supabase templates current", () => {
+    const { buildAuthEmailTemplates } = jiti("@/lib/email/auth-templates");
+    const siteUrl = "https://devvault.site";
+    const report = { feedbackId: "fb-1", reportNumber: 42, title: "Search bug", siteUrl };
+    const sent = { ...report, category: "ux", severity: "high", submittedAt: "2026-12-25T08:00:00Z" };
+    const auth = buildAuthEmailTemplates();
+    const emails = [
+      buildBetaInvitationEmail({ recipientEmail: "beta@example.com", siteUrl }).html,
+      buildFeedbackConfirmationEmail(sent).html,
+      buildAdminNewFeedbackEmail(sent).html,
+      buildAdminFeedbackReplyEmail({ ...report, replyBody: "Fixed." }).html,
+      ...["new", "triaged", "in_progress", "resolved", "wont_fix", "something_else"].map(
+        (newStatus) => buildFeedbackStatusUpdateEmail({ ...report, previousStatus: "new", newStatus }).html
+      ),
+      ...auth.map((template) => template.html),
+    ];
+    for (const html of emails) {
+      const pictures = [...html.matchAll(/(?:src|srcset)="([^"]+)"/g)].map((match) => match[1]);
+      assert.strictEqual(pictures.length, 3);
+      for (const url of pictures) {
+        assert.ok(url.startsWith("https://devvault.site/email/"), url);
+        assert.ok(fs.existsSync(path.join(ROOT_DIR, "public", new URL(url).pathname)), `Missing picture: ${url}`);
+      }
+      assert.ok(Buffer.byteLength(html) < 102 * 1024);
+      assert.ok(!html.includes("<script"));
+    }
+
+    // Inboxes can't reach localhost, so pictures there come from the live site
+    const local = buildBetaInvitationEmail({ recipientEmail: "beta@example.com", siteUrl: "http://localhost:3000" }).html;
+    assert.ok(!local.includes("localhost:3000/email/") && local.includes("https://devvault.site/email/invitation.gif"));
+
+    assert.strictEqual(auth.length, 6);
+    for (const { name, html } of auth) {
+      const saved = fs.readFileSync(path.join(ROOT_DIR, "supabase/templates", `${name}.html`), "utf8");
+      assert.strictEqual(saved, `${html}\n`, `Run node scripts/build-auth-emails.js: ${name}.html is out of date`);
+      assert.ok(html.includes(name === "reauthentication" ? "{{ .Token }}" : 'href="{{ .ConfirmationURL }}"'));
+    }
+  });
+
   console.log(`\n${BOLD}[3] End-to-End Workflow Integration (Mocked Resend)${RESET}`);
   await itAsync("sends beta invitation on tester create and survives provider failure", async () => {
     resetEmailServiceStateForTests();
