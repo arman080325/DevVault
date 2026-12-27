@@ -112,6 +112,53 @@ async function claimWebhookEventOnce(
   }
 }
 
+function mapWebhookEventKind(
+  eventType: string
+): "accepted" | "delivered" | "bounced" | "complained" | "failed" | null {
+  if (eventType === "email.sent") return "accepted";
+  if (eventType === "email.delivered") return "delivered";
+  if (eventType === "email.bounced") return "bounced";
+  if (eventType === "email.complained") return "complained";
+  if (eventType === "email.failed" || eventType === "email.delivery_delayed") {
+    return "failed";
+  }
+  return null;
+}
+
+async function persistEmailEventBestEffort(
+  svixId: string,
+  eventType: string,
+  emailId: string,
+  deps: WebhookHandlerDeps
+): Promise<void> {
+  const mapped = mapWebhookEventKind(eventType);
+  if (!mapped) return;
+  let adminSupabase: SupabaseClient<Database> | null = null;
+  try {
+    adminSupabase = (deps.getAdminSupabase ?? (() => createAdminSupabase()))();
+  } catch {
+    return;
+  }
+  if (!adminSupabase) return;
+
+  try {
+    const db = adminSupabase as unknown as {
+      from: (table: string) => {
+        insert: (row: Record<string, unknown>) => Promise<{ error: unknown }>;
+      };
+    };
+    await db.from("email_events").insert({
+      provider_event_id: svixId,
+      message_id: emailId || svixId,
+      workflow: "resend_webhook",
+      event: mapped,
+      recipient_hash: null,
+    });
+  } catch {
+    // Table may be unapplied (migration_pending) or mocked in tests; do not fail webhook ACK.
+  }
+}
+
 export async function handleResendWebhook(
   req: NextRequest,
   deps: WebhookHandlerDeps = {}
@@ -201,6 +248,7 @@ export async function handleResendWebhook(
   }
 
   recordWebhookMetric(eventType);
+  await persistEmailEventBestEffort(svixId, eventType, emailId, deps);
   emitTelemetry({
     event: "email.webhook.received",
     level:

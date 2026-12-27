@@ -52,7 +52,10 @@ export async function handleAdminHealth(
   let dbStatus: "ok" | "error" = "error";
   let storageStatus: "ok" | "error" = "error";
   let storageBucketPrivate: boolean | null = null;
+  let dbDurationMs = 0;
+  let storageDurationMs = 0;
 
+  const dbStart = Date.now();
   try {
     const { error } = await auth.adminSupabase
       .from("profiles")
@@ -61,7 +64,9 @@ export async function handleAdminHealth(
   } catch {
     dbStatus = "error";
   }
+  dbDurationMs = Math.max(0, Date.now() - dbStart);
 
+  const storageStart = Date.now();
   try {
     const { data, error } = await auth.adminSupabase.storage.getBucket(
       "feedback-attachments"
@@ -72,6 +77,92 @@ export async function handleAdminHealth(
     }
   } catch {
     storageStatus = "error";
+  }
+  storageDurationMs = Math.max(0, Date.now() - storageStart);
+
+  // Stage 3 persistent telemetry (fails gracefully as migration_pending when tables are unapplied)
+  let emailEventsStatus: "ready" | "migration_pending" = "migration_pending";
+  const emailCounts = { accepted: 0, delivered: 0, bounced: 0, complained: 0, failed: 0 };
+  try {
+    const sinceIso = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
+    const { data: evRows, error: evErr } = await auth.adminSupabase
+      .from("email_events")
+      .select("event")
+      .gte("created_at", sinceIso)
+      .limit(1000);
+    if (!evErr && evRows) {
+      emailEventsStatus = "ready";
+      for (const row of evRows) {
+        if (row.event in emailCounts) {
+          emailCounts[row.event as keyof typeof emailCounts]++;
+        }
+      }
+    }
+  } catch {
+    emailEventsStatus = "migration_pending";
+  }
+
+  let heartbeatsStatus: "ready" | "migration_pending" = "migration_pending";
+  let heartbeats: Array<{ service: string; ok: boolean; duration_ms: number; created_at: string }> = [];
+  try {
+    const { error: insErr } = await auth.adminSupabase.from("service_checks").insert([
+      { service: "database", ok: dbStatus === "ok", duration_ms: dbDurationMs },
+      { service: "storage", ok: storageStatus === "ok", duration_ms: storageDurationMs },
+    ]);
+    if (!insErr) {
+      const { data: hbRows, error: hbErr } = await auth.adminSupabase
+        .from("service_checks")
+        .select("service, ok, duration_ms, created_at")
+        .order("created_at", { ascending: false })
+        .limit(40);
+      if (!hbErr && hbRows) {
+        heartbeatsStatus = "ready";
+        heartbeats = hbRows;
+      }
+    }
+  } catch {
+    heartbeatsStatus = "migration_pending";
+  }
+
+  let vitalsStatus: "ready" | "migration_pending" = "migration_pending";
+  const vitalsSummary: Array<{
+    route: string;
+    device: "phone" | "desktop";
+    metric: string;
+    p75: number;
+    samples: number;
+  }> = [];
+  try {
+    const sinceIso = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
+    const { data: vRows, error: vErr } = await auth.adminSupabase
+      .from("page_vitals")
+      .select("route, device, metric, value")
+      .gte("created_at", sinceIso)
+      .limit(1000);
+    if (!vErr && vRows) {
+      vitalsStatus = "ready";
+      const grouped = new Map<string, number[]>();
+      for (const r of vRows) {
+        const key = `${r.route}|${r.device}|${r.metric}`;
+        const arr = grouped.get(key) || [];
+        arr.push(r.value);
+        grouped.set(key, arr);
+      }
+      for (const [key, vals] of grouped.entries()) {
+        const [route, device, metric] = key.split("|");
+        vals.sort((a, b) => a - b);
+        const p75Idx = Math.min(vals.length - 1, Math.floor(vals.length * 0.75));
+        vitalsSummary.push({
+          route,
+          device: device === "phone" ? "phone" : "desktop",
+          metric,
+          p75: Number(vals[p75Idx].toFixed(2)),
+          samples: vals.length,
+        });
+      }
+    }
+  } catch {
+    vitalsStatus = "migration_pending";
   }
 
   const envKeys = ENV_KEY_NAMES.map((name) => ({
@@ -105,6 +196,11 @@ export async function handleAdminHealth(
         nodeVersion: process.version,
       },
       envKeys,
+      stage3: {
+        emailEvents: { status: emailEventsStatus, counts: emailCounts },
+        heartbeats: { status: heartbeatsStatus, recent: heartbeats },
+        pageVitals: { status: vitalsStatus, summary: vitalsSummary },
+      },
     },
     { status: 200, headers: NO_STORE_HEADERS }
   );
