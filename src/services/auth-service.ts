@@ -2,8 +2,13 @@ import { getBrowserSupabase, isSupabaseConfigured } from "@/lib/supabase/client"
 import { buildWelcomedUserMetadata, hasWelcomedAt, markWelcomed } from "@/lib/auth/first-visit";
 import { captureOperationalException } from "@/lib/observability/telemetry";
 import { type ProfileRow } from "@/lib/supabase/types";
-import { beginProviderJourney, clearProviderJourney, type AuthProvider } from "@/lib/auth/sign-in-method";
-import { type User, type Session } from "@supabase/supabase-js";
+import {
+  beginProviderJourney,
+  clearProviderJourney,
+  PROVIDER_NAMES,
+  type AuthProvider,
+} from "@/lib/auth/sign-in-method";
+import { type User, type Session, type UserIdentity } from "@supabase/supabase-js";
 
 let enabledProviders: Promise<AuthProvider[] | null> | null = null;
 
@@ -138,13 +143,71 @@ export const authService = {
     }
 
     const { data: sessionData } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
-    beginProviderJourney(provider, { hadSession: Boolean(sessionData?.session) });
+    beginProviderJourney(provider, { hadSession: Boolean(sessionData?.session), mode: "sign-in" });
     const { error } = await supabase.auth.signInWithOAuth({
       provider,
       options: { redirectTo: `${window.location.origin}/` },
     });
     if (error) {
       clearProviderJourney();
+      throw error;
+    }
+  },
+
+  async getLinkedIdentities(): Promise<UserIdentity[]> {
+    const supabase = getBrowserSupabase();
+    if (!supabase) return [];
+    const { data, error } = await supabase.auth.getUserIdentities();
+    if (error) throw error;
+    return data?.identities ?? [];
+  },
+
+  /**
+   * Explicit authenticated identity linking for adding GitHub/Google to an
+   * already-signed-in DevVault account without ambiguous email-domain matching.
+   */
+  async linkIdentityWithProvider(provider: AuthProvider): Promise<void> {
+    const supabase = getBrowserSupabase();
+    if (!supabase) {
+      throw new Error("Supabase is not configured. Please add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to .env.local");
+    }
+
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+    if (userError) throw userError;
+    if (!user) {
+      throw new Error("Sign in to your DevVault account before linking another login method.");
+    }
+
+    const { data: identitiesData, error: identitiesError } = await supabase.auth.getUserIdentities();
+    if (identitiesError) throw identitiesError;
+    const existingIdentities = identitiesData?.identities ?? [];
+    if (existingIdentities.some((identity) => identity.provider === provider)) {
+      throw new Error(`${PROVIDER_NAMES[provider]} is already linked to this account.`);
+    }
+
+    beginProviderJourney(provider, {
+      hadSession: true,
+      mode: "link",
+      expectedUserId: user.id,
+    });
+
+    const { error } = await supabase.auth.linkIdentity({
+      provider,
+      options: { redirectTo: `${window.location.origin}/` },
+    });
+    if (error) {
+      clearProviderJourney();
+      const lower = (error.message || "").toLowerCase();
+      if (lower.includes("manual linking")) {
+        throw new Error(
+          `Identity linking is not enabled in Supabase Auth yet. Enable Manual Linking in Auth Settings to link ${PROVIDER_NAMES[provider]}.`
+        );
+      }
+      if (lower.includes("already") && lower.includes("linked")) {
+        throw new Error(
+          `This ${PROVIDER_NAMES[provider]} account is already linked to another DevVault user.`
+        );
+      }
       throw error;
     }
   },

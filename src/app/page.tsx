@@ -23,6 +23,7 @@ import { AuthModal, type AuthModalMode } from "@/components/auth/auth-modal";
 import { Icon } from "@/components/shared/icon";
 import { authService } from "@/services/auth-service";
 import {
+  type AuthProvider,
   classifyOAuthOrRecoveryError,
   isVerifiedOAuthExchange,
   PROVIDER_NAMES,
@@ -177,6 +178,9 @@ function DashboardContent() {
   const [isLocalBannerDismissed, setIsLocalBannerDismissed] = React.useState<boolean>(false);
   const [pendingSyncCount, setPendingSyncCount] = React.useState<number>(0);
   const [isSyncEngineActive, setIsSyncEngineActive] = React.useState<boolean>(false);
+  const [enabledProviders, setEnabledProviders] = React.useState<AuthProvider[]>([]);
+  const [linkingProvider, setLinkingProvider] = React.useState<AuthProvider | null>(null);
+  const [verifiedLinkedProviders, setVerifiedLinkedProviders] = React.useState<AuthProvider[] | null>(null);
 
   // Authentication Lifecycle & Epoch Guards (AUTH-01, DATA-01)
   const authEpochRef = React.useRef(0);
@@ -485,17 +489,30 @@ function DashboardContent() {
       errorCode: recoveryParams.errorCode,
       errorDescription: recoveryParams.errorDescription,
       snapshotCode: recoveryErrorSnapshot?.code ?? null,
+      snapshotLinkingConflict: recoveryErrorSnapshot?.linkingConflict ?? false,
     });
 
     if (errorClassification.kind === "oauth_error") {
-      setAuthNotice(
-        errorClassification.cancelled
-          ? `${PROVIDER_NAMES[errorClassification.provider]} sign-in was cancelled. You can try again or use your email.`
-          : `${PROVIDER_NAMES[errorClassification.provider]} couldn’t sign you in. Try again or use your email.`
-      );
       authService.clearRecoveryUrlParams();
-      setAuthModalMode("sign-in");
-      setIsAuthModalOpen(true);
+      if (errorClassification.mode === "link") {
+        const msg = errorClassification.cancelled
+          ? `${PROVIDER_NAMES[errorClassification.provider]} linking was cancelled.`
+          : errorClassification.linkingConflict
+            ? `This ${PROVIDER_NAMES[errorClassification.provider]} account is already linked to another DevVault user.`
+            : `${PROVIDER_NAMES[errorClassification.provider]} could not be linked. Try again from Settings.`;
+        setToastMessage(msg);
+        window.setTimeout(() => setToastMessage(null), 4000);
+      } else {
+        setAuthNotice(
+          errorClassification.cancelled
+            ? `${PROVIDER_NAMES[errorClassification.provider]} sign-in was cancelled. You can try again or use your email.`
+            : errorClassification.linkingConflict
+              ? `This ${PROVIDER_NAMES[errorClassification.provider]} account shares an email with an existing DevVault account. Sign in with your existing method (such as Google or email), then link ${PROVIDER_NAMES[errorClassification.provider]} from Settings.`
+              : `${PROVIDER_NAMES[errorClassification.provider]} couldn’t sign you in. Try again or use your email.`
+        );
+        setAuthModalMode("sign-in");
+        setIsAuthModalOpen(true);
+      }
     } else if (errorClassification.kind === "recovery_error") {
       setAuthNotice(recoveryErrorSnapshot?.message ?? SANITIZED_RECOVERY_ERROR_MESSAGE);
       authService.clearRecoveryUrlParams();
@@ -514,7 +531,32 @@ function DashboardContent() {
           await handleAuthEvent("INITIAL_SESSION", session, session?.user ?? null);
         }
         if (providerReturn && !hasRecoveryError && !providerReturn.hasError && isMountedRef.current) {
-          if (isVerifiedOAuthExchange(providerReturn, session, hasRecoveryError)) {
+          if (providerReturn.mode === "link") {
+            if (providerReturn.expectedUserId && session?.user?.id !== providerReturn.expectedUserId) {
+              setToastMessage(`Account changed before ${providerName} linking could be verified.`);
+              window.setTimeout(() => setToastMessage(null), 4000);
+            } else if (isVerifiedOAuthExchange(providerReturn, session, hasRecoveryError)) {
+              const identities = await authService.getLinkedIdentities().catch(() => []);
+              const confirmedLinked =
+                identities.some((id) => id.provider === providerReturn.provider) ||
+                Boolean(session?.user?.identities?.some((id) => id.provider === providerReturn.provider));
+              if (!isMountedRef.current) return;
+              if (confirmedLinked) {
+                const linkedList = identities
+                  .map((id) => id.provider)
+                  .filter((p): p is AuthProvider => p === "github" || p === "google");
+                if (linkedList.length > 0) setVerifiedLinkedProviders(linkedList);
+                setToastMessage(`${providerName} linked to your DevVault account`);
+                window.setTimeout(() => setToastMessage(null), 3500);
+              } else {
+                setToastMessage(`${providerName} could not be linked. Try again from Settings.`);
+                window.setTimeout(() => setToastMessage(null), 3500);
+              }
+            } else if (providerReturn.answered && !providerReturn.expired) {
+              setToastMessage(`${providerName} could not be linked. Try again from Settings.`);
+              window.setTimeout(() => setToastMessage(null), 3500);
+            }
+          } else if (isVerifiedOAuthExchange(providerReturn, session, hasRecoveryError)) {
             rememberSignInMethod(providerReturn.provider);
             setToastMessage(`Signed in with ${providerName}`);
             window.setTimeout(() => setToastMessage(null), 3000);
@@ -681,6 +723,55 @@ function DashboardContent() {
     setAuthModalMode(mode);
     setIsAuthModalOpen(true);
   }, []);
+
+  React.useEffect(() => {
+    if (!authUser) {
+      setVerifiedLinkedProviders(null);
+      return;
+    }
+    let active = true;
+    void authService.getEnabledProviders().then((enabled) => {
+      if (active && enabled) setEnabledProviders(enabled);
+    });
+    void authService.getLinkedIdentities().then((identities) => {
+      if (!active) return;
+      const linked = identities
+        .map((id) => id.provider)
+        .filter((p): p is AuthProvider => p === "github" || p === "google");
+      setVerifiedLinkedProviders(linked);
+    }).catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [authUser]);
+
+  const linkedProviders = React.useMemo<AuthProvider[]>(() => {
+    if (!authUser) return [];
+    if (verifiedLinkedProviders) return verifiedLinkedProviders;
+    const fromIdentities = (authUser.identities ?? [])
+      .map((id) => id.provider)
+      .filter((p): p is AuthProvider => p === "github" || p === "google");
+    if (fromIdentities.length > 0) return fromIdentities;
+    const fromMeta = Array.isArray(authUser.app_metadata?.providers)
+      ? authUser.app_metadata.providers.filter((p): p is AuthProvider => p === "github" || p === "google")
+      : [];
+    return fromMeta;
+  }, [authUser, verifiedLinkedProviders]);
+
+  const handleLinkProvider = React.useCallback(async (provider: AuthProvider) => {
+    if (!authUser) {
+      showToast("Sign in to your DevVault account before linking another provider.");
+      return;
+    }
+    setLinkingProvider(provider);
+    try {
+      await authService.linkIdentityWithProvider(provider);
+    } catch (err) {
+      setLinkingProvider(null);
+      const message = err instanceof Error ? err.message : `Could not link ${PROVIDER_NAMES[provider]}.`;
+      showToast(message);
+    }
+  }, [authUser, showToast]);
 
   const handleSignOut = React.useCallback(async () => {
     try {
@@ -1838,6 +1929,10 @@ function DashboardContent() {
           authEmail={authUser?.email || null}
           onOpenAuth={handleOpenAuth}
           onSignOut={handleSignOut}
+          enabledProviders={enabledProviders}
+          linkedProviders={linkedProviders}
+          linkingProvider={linkingProvider}
+          onLinkProvider={handleLinkProvider}
           onMigrateLocal={handleRunMigration}
           migrationAvailable={migrationAvailable}
           isMigrating={isMigrating}

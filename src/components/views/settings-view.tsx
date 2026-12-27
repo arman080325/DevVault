@@ -5,6 +5,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { Icon, IconName } from "@/components/shared/icon";
 import { IconCamera } from "@tabler/icons-react";
 import { type UserProfile } from "@/components/layout/sidebar";
+import { PROVIDER_NAMES, type AuthProvider } from "@/lib/auth/sign-in-method";
 import { avatarService } from "@/services/avatar-service";
 import { AvatarCropModal } from "@/components/modals/avatar-crop-modal";
 import { usePwaInstall } from "@/hooks/use-pwa-install";
@@ -35,6 +36,10 @@ interface SettingsViewProps {
   authEmail?: string | null;
   onOpenAuth?: (mode?: "sign-in" | "sign-up") => void;
   onSignOut?: () => void;
+  enabledProviders?: AuthProvider[];
+  linkedProviders?: AuthProvider[];
+  linkingProvider?: AuthProvider | null;
+  onLinkProvider?: (provider: AuthProvider) => Promise<void>;
   onMigrateLocal?: () => void;
   migrationAvailable?: boolean;
   isMigrating?: boolean;
@@ -72,6 +77,10 @@ export function SettingsView({
   authEmail,
   onOpenAuth,
   onSignOut,
+  enabledProviders = [],
+  linkedProviders = [],
+  linkingProvider = null,
+  onLinkProvider,
   onMigrateLocal,
   migrationAvailable = false,
   isMigrating = false,
@@ -667,6 +676,35 @@ export function SettingsView({
                       ? `Connected as ${authEmail || email}. Your resources, collections, and progress are securely isolated by Row Level Security in PostgreSQL.`
                       : "Operating in local storage mode. Sign in to connect your Supabase backend, enable multi-device sync, and safely back up your knowledge vault."}
                   </p>
+                  {isAuthenticated && enabledProviders.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 mt-3" data-testid="linked-providers-row">
+                      {enabledProviders.map((provider) => {
+                        const isLinked = linkedProviders.includes(provider);
+                        const isBusy = linkingProvider === provider;
+                        const label = PROVIDER_NAMES[provider];
+                        return isLinked ? (
+                          <span
+                            key={provider}
+                            className="cloud-status-badge synced"
+                            data-testid={`provider-linked-${provider}`}
+                          >
+                            {label} linked
+                          </span>
+                        ) : (
+                          <button
+                            key={provider}
+                            type="button"
+                            className="outline-button"
+                            disabled={linkingProvider !== null || !onLinkProvider}
+                            onClick={() => void onLinkProvider?.(provider)}
+                            data-testid={`link-provider-${provider}`}
+                          >
+                            {isBusy ? `Linking ${label}…` : `Link ${label}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
                 <div>
                   {isAuthenticated ? (
