@@ -473,7 +473,7 @@ async function main() {
 
     assert.strictEqual(auth.length, 6);
     for (const { name, html } of auth) {
-      const saved = fs.readFileSync(path.join(ROOT_DIR, "supabase/templates", `${name}.html`), "utf8");
+      const saved = fs.readFileSync(path.join(ROOT_DIR, "supabase/templates", `${name}.html`), "utf8").replace(/\r\n/g, "\n");
       assert.strictEqual(saved, `${html}\n`, `Run node scripts/build-auth-emails.js: ${name}.html is out of date`);
       assert.ok(html.includes(name === "reauthentication" ? "{{ .Token }}" : 'href="{{ .ConfirmationURL }}"'));
     }
