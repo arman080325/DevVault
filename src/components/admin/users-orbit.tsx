@@ -220,51 +220,60 @@ export function UsersOrbit({ users, selectedUserId, onSelectUser }: UsersOrbitPr
                 <path d="M7 2h14l5 5v14l-5 5H7l-5-5V7l5-5z" />
                 <path d="M8.5 7.5v13h4.5a6.5 6.5 0 000-13H8.5z" />
               </g>
-              {users.map((u, idx) => {
-                const days = daysSinceActivity(u.last_active_at, nowMs);
-                const angle = idx * 2.399963;
-                const q = orbitRadiusRatio(days);
-                const x = cx + Math.cos(angle) * rx * q;
-                const y = cy + Math.sin(angle) * ry * q;
-                const isBeta = u.beta_status === "active" || u.beta_status === "invited";
-                const isLost =
-                  u.resource_count >= WIN_BACK_MIN_RESOURCES &&
-                  days !== null &&
-                  days > WIN_BACK_INACTIVE_DAYS;
-                const r = 4 + Math.sqrt(u.resource_count) * 0.62;
-                const label = u.full_name || u.email || "User";
-                return (
-                  <circle
-                    key={u.id}
-                    cx={x.toFixed(1)}
-                    cy={y.toFixed(1)}
-                    r={r.toFixed(1)}
-                    fill={isBeta ? "var(--s1)" : "var(--s2)"}
-                    className={`v2-orb ${isLost ? "lost" : ""} ${
-                      selectedUserId === u.id ? "selected" : ""
-                    } ${animateEnter && !shouldPause ? "enter" : ""}`}
-                    style={
-                      {
-                        "--dx": `${(cx - x).toFixed(0)}px`,
-                        "--dy": `${(cy - y).toFixed(0)}px`,
-                        "--i": idx % 30,
-                      } as React.CSSProperties
-                    }
-                    tabIndex={0}
-                    role="button"
-                    aria-label={`${label}: ${u.resource_count} links, ${formatActivityLabel(u.last_active_at)}`}
-                    onClick={() => onSelectUser(u.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        onSelectUser(u.id);
-                      }
-                    }}
-                  >
-                    <title>{`${label}: ${u.resource_count} links · ${formatActivityLabel(u.last_active_at)}`}</title>
-                  </circle>
-                );
-              })}
+              <foreignObject x={0} y={0} width={width} height={height}>
+                <div className="v2-orb-layer">
+                  {users.map((u, idx) => {
+                    const days = daysSinceActivity(u.last_active_at, nowMs);
+                    const angle = idx * 2.399963;
+                    const q = orbitRadiusRatio(days);
+                    const x = cx + Math.cos(angle) * rx * q;
+                    const y = cy + Math.sin(angle) * ry * q;
+                    const isBeta = u.beta_status === "active" || u.beta_status === "invited";
+                    const isLost =
+                      u.resource_count >= WIN_BACK_MIN_RESOURCES &&
+                      days !== null &&
+                      days > WIN_BACK_INACTIVE_DAYS;
+                    const r = 4 + Math.sqrt(u.resource_count) * 0.62;
+                    const diameter = r * 2;
+                    const hitSize = Math.max(20, Math.ceil(diameter + 8));
+                    const label = u.full_name || u.email || "User";
+                    const summary = `${label}: ${u.resource_count} links, ${formatActivityLabel(u.last_active_at)}`;
+                    const isSelected = selectedUserId === u.id;
+                    return (
+                      <button
+                        key={u.id}
+                        type="button"
+                        aria-label={summary}
+                        aria-pressed={isSelected}
+                        title={`${label}: ${u.resource_count} links · ${formatActivityLabel(u.last_active_at)}`}
+                        onClick={() => onSelectUser(u.id)}
+                        className={`v2-orb-btn ${isLost ? "lost" : ""} ${isSelected ? "selected" : ""}`}
+                        style={{
+                          left: `${x.toFixed(1)}px`,
+                          top: `${y.toFixed(1)}px`,
+                          width: `${hitSize}px`,
+                          height: `${hitSize}px`,
+                        }}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`v2-orb-dot ${animateEnter && !shouldPause ? "enter" : ""}`}
+                          style={
+                            {
+                              width: `${diameter.toFixed(1)}px`,
+                              height: `${diameter.toFixed(1)}px`,
+                              backgroundColor: isBeta ? "var(--s1)" : "var(--s2)",
+                              "--dx": `${(cx - x).toFixed(0)}px`,
+                              "--dy": `${(cy - y).toFixed(0)}px`,
+                              "--i": idx % 30,
+                            } as React.CSSProperties
+                          }
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              </foreignObject>
               {rings.map(([d, label]) => (
                 <text
                   key={d}
