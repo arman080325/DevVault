@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowRight } from "lucide-react";
 import type { AdminOverviewData } from "@/lib/admin/queries";
 import {
@@ -13,6 +14,7 @@ import {
 } from "@/components/admin/admin-charts";
 
 export default function AdminOverviewPage() {
+  const router = useRouter();
   const [range, setRange] = useState<7 | 30 | 90>(30);
   const [data, setData] = useState<AdminOverviewData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -49,30 +51,20 @@ export default function AdminOverviewPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="v2-head">
         <div>
-          <h1
-            className="text-3xl font-medium tracking-tight text-[var(--ink)]"
-            style={{ fontFamily: "var(--font-serif)" }}
-          >
-            Overview
-          </h1>
-          <p className="mt-1 text-sm text-[var(--muted)]">
+          <h1>Overview</h1>
+          <p>
             Live aggregates from DevVault. Counts only — vault titles, URLs, and notes are never fetched.
           </p>
         </div>
-        <div className="inline-flex rounded-lg border border-[var(--rule)] bg-[var(--surface)] p-1 text-xs">
+        <div className="v2-seg" role="group" aria-label="Time range">
           {([7, 30, 90] as const).map((d) => (
             <button
               key={d}
               type="button"
               onClick={() => setRange(d)}
               aria-pressed={range === d}
-              className={`rounded-md px-3 py-1.5 font-medium transition-colors ${
-                range === d
-                  ? "bg-[var(--accent)] text-[var(--on-accent)]"
-                  : "text-[var(--muted)] hover:text-[var(--ink)]"
-              }`}
             >
               {d}d
             </button>
@@ -83,7 +75,7 @@ export default function AdminOverviewPage() {
       {error && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-4 py-3 text-sm text-[var(--bad)]"
+          className="flex items-start gap-2 rounded-xl border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-4 py-3 text-sm text-[var(--bad)]"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{error}</span>
@@ -95,7 +87,7 @@ export default function AdminOverviewPage() {
           {[0, 1, 2, 3].map((i) => (
             <div
               key={i}
-              className="h-28 animate-pulse rounded-xl border border-[var(--rule)] bg-[var(--surface)]"
+              className="v2-glass-card h-28 animate-pulse"
             />
           ))}
         </div>
@@ -104,7 +96,7 @@ export default function AdminOverviewPage() {
       {data && (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-4">
+            <div className="v2-glass-card">
               <p className="text-xs font-medium text-[var(--muted)]">Registered users</p>
               <p className="mt-1 font-mono text-2xl font-medium text-[var(--ink)]">
                 {data.kpis.registeredUsers}
@@ -113,7 +105,7 @@ export default function AdminOverviewPage() {
                 {data.kpis.totalCollections} collections total
               </p>
             </div>
-            <div className="rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-4">
+            <div className="v2-glass-card">
               <p className="text-xs font-medium text-[var(--muted)]">Active beta testers</p>
               <p className="mt-1 font-mono text-2xl font-medium text-[var(--ink)]">
                 {data.kpis.activeTesters}
@@ -122,7 +114,7 @@ export default function AdminOverviewPage() {
                 {data.kpis.invitedTesters} awaiting activation
               </p>
             </div>
-            <div className="rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-4">
+            <div className="v2-glass-card">
               <p className="text-xs font-medium text-[var(--muted)]">
                 Resources saved ({range}d)
               </p>
@@ -131,7 +123,7 @@ export default function AdminOverviewPage() {
               </p>
               <Sparkline points={data.dailyCaptures} />
             </div>
-            <div className="rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-4">
+            <div className="v2-glass-card">
               <p className="text-xs font-medium text-[var(--muted)]">Open feedback</p>
               <p className="mt-1 font-mono text-2xl font-medium text-[var(--ink)]">
                 {data.kpis.openFeedback}
@@ -143,14 +135,105 @@ export default function AdminOverviewPage() {
             </div>
           </div>
 
-          <section className="rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-5">
-            <div className="mb-4 flex items-center justify-between gap-2">
-              <h2
-                className="text-xl font-medium text-[var(--ink)]"
-                style={{ fontFamily: "var(--font-serif)" }}
-              >
-                Beta release readiness
-              </h2>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <section className="v2-glass-card">
+              <div className="v2-sec-h">
+                <div>
+                  <h2>Needs you</h2>
+                  <p>Live items requiring triage or follow-up</p>
+                </div>
+                <Link
+                  href="/admin/feedback"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-ink)] hover:underline"
+                >
+                  Open queue <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+              {data.needsAttention.length === 0 ? (
+                <p className="text-xs text-[var(--muted)]">
+                  No urgent items right now.
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {data.needsAttention.map((item) => (
+                    <li key={item.id}>
+                      <Link
+                        href={item.href}
+                        className="flex items-start justify-between gap-3 rounded-xl border border-[var(--rule)] bg-[var(--sunken)]/55 px-3 py-2.5 transition-colors hover:border-[var(--accent)]/40"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-[var(--ink)]">
+                            {item.label}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-[var(--muted)]">
+                            {item.detail}
+                          </p>
+                        </div>
+                        <span
+                          className={`admin-badge shrink-0 ${
+                            item.tone === "bad"
+                              ? "admin-badge-bad"
+                              : item.tone === "warn"
+                                ? "admin-badge-warn"
+                                : "admin-badge-info"
+                          }`}
+                        >
+                          {item.tone === "bad" ? "urgent" : item.tone === "warn" ? "review" : "info"}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="v2-glass-card">
+              <div className="v2-sec-h">
+                <div>
+                  <h2>What stands out</h2>
+                  <p>Real signals computed from live DevVault counts</p>
+                </div>
+              </div>
+              {data.whatStandsOut.length === 0 ? (
+                <p className="text-xs text-[var(--muted)]">
+                  No notable anomalies in the current {range}d window.
+                </p>
+              ) : (
+                <ul className="v2-finds">
+                  {data.whatStandsOut.map((finding) => (
+                    <li key={finding.id}>
+                      <button
+                        type="button"
+                        onClick={() => router.push(finding.href)}
+                      >
+                        <div>
+                          <b>{finding.title}</b>
+                          <small>{finding.detail}</small>
+                        </div>
+                        <span
+                          className="v2-dots"
+                          aria-label={`${finding.hotDots} of ${finding.totalDots}`}
+                        >
+                          {Array.from({ length: finding.totalDots }).map((_, idx) => (
+                            <i
+                              key={idx}
+                              className={idx < finding.hotDots ? "hot" : undefined}
+                            />
+                          ))}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+
+          <section className="v2-glass-card">
+            <div className="v2-sec-h">
+              <div>
+                <h2>Beta release readiness</h2>
+              </div>
               <Link
                 href="/admin/feedback"
                 className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-ink)] hover:underline"
@@ -162,7 +245,7 @@ export default function AdminOverviewPage() {
           </section>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <section className="rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-5">
+            <section className="v2-glass-card">
               <h2 className="mb-3 text-sm font-semibold text-[var(--ink)]">
                 Resources captured per day ({range}d)
               </h2>
@@ -171,7 +254,7 @@ export default function AdminOverviewPage() {
                 label={`Resources captured per day over ${range} days`}
               />
             </section>
-            <section className="rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-5">
+            <section className="v2-glass-card">
               <h2 className="mb-3 text-sm font-semibold text-[var(--ink)]">
                 Feedback opened vs. resolved ({range}d)
               </h2>
@@ -179,7 +262,7 @@ export default function AdminOverviewPage() {
             </section>
           </div>
 
-          <section className="rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-5">
+          <section className="v2-glass-card">
             <h2 className="mb-3 text-sm font-semibold text-[var(--ink)]">
               Beta tester funnel
             </h2>
@@ -187,7 +270,7 @@ export default function AdminOverviewPage() {
           </section>
 
           {data.unavailableMetrics.length > 0 && (
-            <section className="rounded-xl border border-[var(--rule)] bg-[var(--sunken)]/50 p-4">
+            <section className="v2-glass-card">
               <p className="text-xs font-semibold text-[var(--ink)]">
                 Metrics not yet instrumented
               </p>

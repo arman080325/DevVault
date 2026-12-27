@@ -98,32 +98,51 @@ export default function AdminTestersPage() {
     load();
   };
 
+  const invitedCount = items.filter((t) => t.status === "invited").length;
+  const activeCount = items.filter((t) => t.status === "active").length;
+  const engagedCount = items.filter((t) => t.resource_count > 0).length;
+  const revokedCount = items.filter((t) => t.status === "revoked").length;
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="v2-head">
         <div>
-          <h1
-            className="text-3xl font-medium tracking-tight text-[var(--ink)]"
-            style={{ fontFamily: "var(--font-serif)" }}
-          >
-            Beta testers
-          </h1>
-          <p className="mt-1 text-sm text-[var(--muted)]">
-            Manage database invitations and activation status. No email provider is configured — invitations are DB records only.
+          <h1>Beta testers</h1>
+          <p>
+            Manage beta invitations, Resend invitation emails, and activation status.
           </p>
         </div>
         <a
           href="/api/admin/export?entity=testers"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--rule)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--sunken)]"
+          className="v2-btn ghost"
         >
           <Download className="h-3.5 w-3.5" />
           Export CSV
         </a>
       </div>
 
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="v2-glass-card">
+          <p className="text-[11px] font-medium text-[var(--muted)]">Invited</p>
+          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">{invitedCount}</p>
+        </div>
+        <div className="v2-glass-card">
+          <p className="text-[11px] font-medium text-[var(--muted)]">Active</p>
+          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">{activeCount}</p>
+        </div>
+        <div className="v2-glass-card">
+          <p className="text-[11px] font-medium text-[var(--muted)]">Saved 1+ links</p>
+          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">{engagedCount}</p>
+        </div>
+        <div className="v2-glass-card">
+          <p className="text-[11px] font-medium text-[var(--muted)]">Revoked</p>
+          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">{revokedCount}</p>
+        </div>
+      </div>
+
       <form
         onSubmit={inviteTester}
-        className="flex flex-wrap items-end gap-2 rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-4"
+        className="v2-glass-card flex flex-wrap items-end gap-2"
       >
         <label className="min-w-[220px] flex-1 space-y-1 text-xs">
           <span className="font-medium text-[var(--muted)]">Email to invite</span>
@@ -149,7 +168,7 @@ export default function AdminTestersPage() {
         <button
           type="submit"
           disabled={saving}
-          className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-xs font-medium text-[var(--on-accent)] hover:opacity-90 disabled:opacity-50"
+          className="v2-btn main h-9"
         >
           <UserPlus className="h-3.5 w-3.5" />
           Record invite
@@ -189,7 +208,7 @@ export default function AdminTestersPage() {
         </select>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-[var(--rule)] bg-[var(--surface)]">
+      <div className="v2-glass-card overflow-x-auto p-0">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-[var(--rule)] bg-[var(--sunken)]/50 text-[var(--muted)]">
             <tr>

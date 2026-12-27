@@ -56,16 +56,13 @@ export default function AdminAccessPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1
-          className="text-3xl font-medium tracking-tight text-[var(--ink)]"
-          style={{ fontFamily: "var(--font-serif)" }}
-        >
-          Admin access
-        </h1>
-        <p className="mt-1 text-sm text-[var(--muted)]">
-          Server-managed via <code className="font-mono">public.user_roles</code>. Self-removal and removing the last administrator are blocked server-side.
-        </p>
+      <div className="v2-head">
+        <div>
+          <h1>Admin access</h1>
+          <p>
+            Server-managed via <code className="font-mono">public.user_roles</code>. Self-removal and removing the last administrator are blocked server-side.
+          </p>
+        </div>
       </div>
 
       {error && (
@@ -80,7 +77,7 @@ export default function AdminAccessPage() {
         </div>
       )}
 
-      <section className="overflow-hidden rounded-xl border border-[var(--rule)] bg-[var(--surface)]">
+      <section className="v2-glass-card overflow-hidden p-0">
         <div className="flex items-center gap-2 border-b border-[var(--rule)] px-4 py-3">
           <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
           <h2 className="text-sm font-semibold">Administrators ({admins.length})</h2>
@@ -104,7 +101,7 @@ export default function AdminAccessPage() {
         </ul>
       </section>
 
-      <section className="overflow-hidden rounded-xl border border-[var(--rule)] bg-[var(--surface)]">
+      <section className="v2-glass-card overflow-hidden p-0">
         <div className="border-b border-[var(--rule)] px-4 py-3">
           <h2 className="text-sm font-semibold">Other accounts ({members.length})</h2>
         </div>

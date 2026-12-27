@@ -72,6 +72,14 @@ export interface AdminOverviewData {
     savedTen: number;
     sentFeedback: number;
   };
+  whatStandsOut: Array<{
+    id: string;
+    title: string;
+    detail: string;
+    href: string;
+    totalDots: number;
+    hotDots: number;
+  }>;
   unavailableMetrics: string[];
 }
 
@@ -123,7 +131,7 @@ export async function getAdminOverview(
       adminSupabase.from("beta_testers").select("id, user_id, status, invited_at, activated_at"),
       adminSupabase
         .from("beta_feedback")
-        .select("id, user_id, status, severity, category, created_at, resolved_at"),
+        .select("id, user_id, status, severity, category, route_context, created_at, resolved_at"),
     ]);
 
   if (
@@ -273,9 +281,71 @@ export async function getAdminOverview(
     needsAttention.push({
       id: "pending-inv",
       label: `${invitedTesterRows.length} invited tester${invitedTesterRows.length === 1 ? "" : "s"} awaiting activation`,
-      detail: "DB invite recorded; no email sender configured",
+      detail: "Resend invitation sent or ready to resend from Beta testers",
       tone: "info",
       href: "/admin/testers?status=invited",
+    });
+  }
+
+  const whatStandsOut: AdminOverviewData["whatStandsOut"] = [];
+  if (openRows.length > 0) {
+    const routeCounts = new Map<string, number>();
+    for (const r of openRows) {
+      const route = (r.route_context || "").trim() || "Other";
+      routeCounts.set(route, (routeCounts.get(route) || 0) + 1);
+    }
+    const topRoute = Array.from(routeCounts.entries()).sort((a, b) => b[1] - a[1])[0];
+    if (topRoute) {
+      whatStandsOut.push({
+        id: "top-hurt-route",
+        title: `${topRoute[0]} has ${topRoute[1]} of ${openRows.length} open reports`,
+        detail: "Open Feedback → Where it hurts to inspect by screen.",
+        href: "/admin/feedback",
+        totalDots: Math.min(24, Math.max(1, openRows.length)),
+        hotDots: Math.min(24, Math.max(1, topRoute[1])),
+      });
+    }
+  }
+  const staleInvites = testers.filter(
+    (t) => t.status === "invited" && Date.now() - new Date(t.invited_at).getTime() > 7 * 86400 * 1000
+  );
+  if (staleInvites.length > 0) {
+    whatStandsOut.push({
+      id: "stale-invites",
+      title: `${staleInvites.length} invite${staleInvites.length === 1 ? "" : "s"} unanswered over 7 days`,
+      detail: "Send a reminder or revoke unused beta spots.",
+      href: "/admin/testers?status=invited",
+      totalDots: Math.min(24, Math.max(1, testers.length)),
+      hotDots: Math.min(24, staleInvites.length),
+    });
+  }
+  if (activeTesterRows.length > 0) {
+    const underTen = activeTesterRows.length - savedTen;
+    if (underTen > 0) {
+      whatStandsOut.push({
+        id: "testers-under-ten",
+        title: `${underTen} of ${activeTesterRows.length} active testers have under 10 links`,
+        detail: "70% reaching 10 links is a version 1 release requirement.",
+        href: "/admin/testers",
+        totalDots: Math.min(24, activeTesterRows.length),
+        hotDots: Math.min(24, underTen),
+      });
+    }
+  }
+  if (resourcesInRange > 0) {
+    const eveningCount = resources.filter((r) => {
+      const createdMs = new Date(r.created_at).getTime();
+      if (createdMs < Date.now() - rangeDays * 86400 * 1000) return false;
+      return new Date(createdMs).getUTCHours() >= 18;
+    }).length;
+    const evePct = Math.round((eveningCount / resourcesInRange) * 100);
+    whatStandsOut.push({
+      id: "evening-utc",
+      title: `${evePct}% of links in the last ${rangeDays} days were saved after 18:00 UTC`,
+      detail: "Based on resources.created_at in UTC.",
+      href: "/admin/insights",
+      totalDots: 20,
+      hotDots: Math.max(1, Math.round((evePct / 100) * 20)),
     });
   }
 
@@ -311,10 +381,11 @@ export async function getAdminOverview(
       savedTen,
       sentFeedback,
     },
+    whatStandsOut,
     unavailableMetrics: [
-      "Persistent link-metadata lookup success rate (requires telemetry_events table)",
+      "Persistent link-metadata lookup success rate (awaiting Stage 3 metadata events)",
       "Browser-side offline dead-letter / sync-conflict counts",
-      "Email invitation delivery / bounce status (no email provider configured)",
+      "Persistent email delivery & bounce totals (awaiting Stage 3 email_events)",
     ],
   };
 }
