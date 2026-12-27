@@ -1,7 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { AlertCircle, CheckCircle2, Clock, Database, HardDrive, ShieldAlert } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock, Database, HardDrive, Info, ShieldAlert } from "lucide-react";
+
+export type Stage4SectionStatus = "configured" | "not_configured" | "error";
+export type Stage4StorageStatus = "ready" | "truncated" | "error";
 
 export interface Stage4PlanLimitItem {
   id: string;
@@ -22,14 +25,19 @@ export interface Stage4BackupRecord {
 }
 
 export interface Stage4Payload {
+  limitsStatus: Stage4SectionStatus;
   limitsConfigured: boolean;
   limitsUpdatedAt: string | null;
+  limitsError: string | null;
+  storageStatus: Stage4StorageStatus;
   limits: Stage4PlanLimitItem[];
   backups: {
+    status: Stage4SectionStatus;
     configured: boolean;
     records: Stage4BackupRecord[];
     lastVerifiedAt: string | null;
     restoreSupported: boolean;
+    error: string | null;
     note: string;
   };
 }
@@ -46,6 +54,18 @@ function defaultRecoveryPointLocal(): string {
   const d = new Date(Date.now() - 24 * 60 * 60 * 1000);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function sectionBadgeClass(status: Stage4SectionStatus): string {
+  if (status === "configured") return "admin-badge-good";
+  if (status === "error") return "admin-badge-bad";
+  return "admin-badge-warn";
+}
+
+function sectionBadgeLabel(status: Stage4SectionStatus): string {
+  if (status === "configured") return "configured";
+  if (status === "error") return "error";
+  return "not configured";
 }
 
 export function Stage4Panels({
@@ -82,14 +102,17 @@ export function Stage4Panels({
       const raw = (quotaDraft[item.id] ?? "").trim();
       if (raw === "") continue;
       const parsed = Number(raw);
-      if (!Number.isFinite(parsed) || parsed <= 0) {
-        setQuotaMessage({ kind: "err", text: `Quota for ${item.name} must be a positive number.` });
+      if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 1_000_000_000) {
+        setQuotaMessage({
+          kind: "err",
+          text: `Quota for ${item.name} must be a positive whole integer.`,
+        });
         return;
       }
-      quotas.push({ id: item.id, max: Math.round(parsed) });
+      quotas.push({ id: item.id, max: parsed });
     }
     if (quotas.length === 0) {
-      setQuotaMessage({ kind: "err", text: "Enter at least one positive quota limit." });
+      setQuotaMessage({ kind: "err", text: "Enter at least one positive integer quota limit." });
       return;
     }
 
@@ -174,12 +197,8 @@ export function Stage4Panels({
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <span
-              className={`admin-badge ${
-                stage4.limitsConfigured ? "admin-badge-good" : "admin-badge-warn"
-              }`}
-            >
-              {stage4.limitsConfigured ? "configured" : "not configured"}
+            <span className={`admin-badge ${sectionBadgeClass(stage4.limitsStatus)}`}>
+              {sectionBadgeLabel(stage4.limitsStatus)}
             </span>
             <button
               type="button"
@@ -193,6 +212,21 @@ export function Stage4Panels({
             </button>
           </div>
         </div>
+
+        <p className="mb-3 flex items-center gap-1.5 text-[11px] text-[var(--muted)]">
+          <Info className="h-3.5 w-3.5 shrink-0" />
+          <span>Configuration only — these limits are not yet enforced by application services.</span>
+        </p>
+
+        {stage4.limitsError && (
+          <div
+            role="alert"
+            className="mb-3 flex items-center gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]"
+          >
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            <span>{stage4.limitsError}</span>
+          </div>
+        )}
 
         {quotaMessage && (
           <div
@@ -262,7 +296,14 @@ export function Stage4Panels({
                 <li key={item.id}>
                   <div>
                     <div className="text-xs font-semibold text-[var(--ink)]">{item.name}</div>
-                    <div className="text-[11px] text-[var(--muted)]">{item.by}</div>
+                    <div className="text-[11px] text-[var(--muted)]">
+                      {item.by}
+                      {item.id === "storage_mb" && stage4.storageStatus === "truncated"
+                        ? " · scan limit reached (partial)"
+                        : item.id === "storage_mb" && stage4.storageStatus === "error"
+                          ? " · measurement error"
+                          : ""}
+                    </div>
                   </div>
                   <div
                     className={`v2-tank${near ? " near" : ""}`}
@@ -278,7 +319,7 @@ export function Stage4Panels({
                     {item.max !== null ? `${item.max.toLocaleString()} ${item.unit}` : "unconfigured"}
                     {item.projected !== null && (
                       <span className="block text-[11px] text-[var(--muted)]">
-                        30d proj: {item.projected.toLocaleString()} {item.unit}
+                        est. (+15%): {item.projected.toLocaleString()} {item.unit}
                       </span>
                     )}
                   </div>
@@ -298,16 +339,20 @@ export function Stage4Panels({
               </h2>
               <p>{stage4.backups.note}</p>
             </div>
-            <span
-              className={`admin-badge ${
-                stage4.backups.configured ? "admin-badge-good" : "admin-badge-warn"
-              }`}
-            >
-              {stage4.backups.configured ? "configured" : "not configured"}
+            <span className={`admin-badge ${sectionBadgeClass(stage4.backups.status)}`}>
+              {sectionBadgeLabel(stage4.backups.status)}
             </span>
           </div>
 
-          {stage4.backups.records.length === 0 ? (
+          {stage4.backups.status === "error" ? (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]"
+            >
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>{stage4.backups.error || "Unable to load backup metadata."}</span>
+            </div>
+          ) : stage4.backups.records.length === 0 ? (
             <p className="text-xs text-[var(--muted)]">
               No backup verification records recorded in <code className="font-mono">app_settings</code>. Live restore execution is disabled in-app.
             </p>
@@ -352,7 +397,7 @@ export function Stage4Panels({
                   <Clock className="h-4 w-4 text-[var(--muted)]" /> Turn Back Time (dry-run preview)
                 </h2>
                 <p>
-                  Read-only impact count after a recovery point. Never modifies or deletes data.
+                  Counts rows created after this timestamp only. Edits, deletions, and cascading child records are not included.
                 </p>
               </div>
               <span className="admin-badge admin-badge-warn">dry-run only</span>
@@ -420,7 +465,7 @@ export function Stage4Panels({
                 <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--bad)]">
                   <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
                   <span>
-                    Dry-run impact since {new Date(previewResult.recoveryPoint).toLocaleString()} (zero records changed)
+                    Dry-run created-row count since {new Date(previewResult.recoveryPoint).toLocaleString()} (zero records changed)
                   </span>
                 </div>
                 <ul>

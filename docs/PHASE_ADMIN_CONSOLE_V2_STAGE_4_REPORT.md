@@ -11,9 +11,10 @@
 
 Stage 4 reuses the existing `public.app_settings` table (`key text PRIMARY KEY`, `value jsonb`, `updated_at timestamptz`, RLS enabled with no client policies) without adding any new database migrations:
 
-- **`admin_plan_limits`**: Stores operator-configured positive integer quotas (`users`, `resources`, `emails_30d`, `storage_mb`, `audit_rows`) with `updated_at` optimistic concurrency (`409 STALE_RECORD` on mismatch).
-- **`admin_backup_records`**: Optional backup verification metadata. When absent, the UI reports `not configured` honestly without fabricating backup records or enabling automated restore execution (`restoreSupported: false`).
-- **Turn Back Time (`turn_back_time_preview`)**: Strictly read-only dry-run impact preview. Computes exact row counts created after a validated recovery timestamp (must be in the past and within the last 90 days) across `resources` (`links`), `beta_feedback` (`reports`), and `profiles` (`accounts`), returning `{ recoveryPoint, links, reports, accounts, dryRunOnly: true }` with zero mutations.
+- **`admin_plan_limits`**: Stores operator-configured positive integer quotas (`users`, `resources`, `emails_30d`, `storage_mb`, `audit_rows`) with atomic conditional `UPDATE ... WHERE key = 'admin_plan_limits' AND updated_at = $1` (and `INSERT` with `23505` conflict handling for initial creation), returning `409 STALE_RECORD` on concurrent mismatch. Quotas are **configuration only** (not enforced by application services; any future enforcement would be a separate implementation).
+  - *Transaction boundary note:* Without a dedicated multi-table database RPC, `app_settings` writes and `admin_audit_log` inserts execute in separate PostgREST calls; if audit persistence fails and returns HTTP `503`, the preceding `app_settings` write is not rolled back.
+- **`admin_backup_records`**: Optional backup verification metadata with `Date.parse()` timestamp validation and independent `configured` / `not_configured` / `error` status reporting. When absent, the UI reports `not configured` honestly without fabricating backup records or enabling automated restore execution (`restoreSupported: false`).
+- **Turn Back Time (`turn_back_time_preview`)**: Strictly read-only dry-run impact preview. Computes exact row counts created after a validated recovery timestamp (must be in the past and within the last 90 days) across `resources` (`links`), `beta_feedback` (`reports`), and `profiles` (`accounts`), returning `{ recoveryPoint, links, reports, accounts, dryRunOnly: true }` with zero mutations. The UI explicitly discloses: `"Counts rows created after this timestamp only. Edits, deletions, and cascading child records are not included."`
 
 ---
 
@@ -40,7 +41,7 @@ Stage 4 reuses the existing `public.app_settings` table (`key text PRIMARY KEY`,
 ## 4. Verification & Browser QA Results
 
 ### Automated Checks & Regression Suites
-- `node scripts/verify-admin-stage4.js`: **5/5 passed** (unconfigured/configured overview, `409 STALE_RECORD` + audit, recovery window validation + counts-only privacy, `401`/`403`/`503` guards).
+- `node scripts/verify-admin-stage4.js`: **7/7 passed** (unconfigured/error/malformed states, numeric backup timestamp validation, >1,000-row attachment pagination + 50k scan-limit truncation, atomic concurrent `savePlanLimits` `23505` & `409 STALE_RECORD`, duplicate/unknown/float quota rejection, recovery window + counts-only privacy + `401`/`403`/`503` guards + UI disclosure contracts).
 - `node scripts/verify-admin-phase4.js`: **21 passed, 0 failed**
 - `node scripts/verify-admin-stage2.js`: **6 passed, 0 failed**
 - `node scripts/verify-admin-stage3.js`: **4 passed, 0 failed**

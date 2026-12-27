@@ -5,6 +5,9 @@ import { type Database } from "@/lib/supabase/types";
 import { type AuditWriteResult, recordAuditLog } from "@/lib/admin/audit";
 import { isMissingRelationError } from "@/lib/admin/queries";
 
+export type Stage4SectionStatus = "configured" | "not_configured" | "error";
+export type Stage4StorageStatus = "ready" | "truncated" | "error";
+
 export interface PlanLimitItem {
   id: string;
   name: string;
@@ -24,17 +27,24 @@ export interface BackupRecord {
 }
 
 export interface Stage4OverviewData {
+  limitsStatus: Stage4SectionStatus;
   limitsConfigured: boolean;
   limitsUpdatedAt: string | null;
+  limitsError: string | null;
+  storageStatus: Stage4StorageStatus;
   limits: PlanLimitItem[];
   backups: {
+    status: Stage4SectionStatus;
     configured: boolean;
     records: BackupRecord[];
     lastVerifiedAt: string | null;
     restoreSupported: boolean;
+    error: string | null;
     note: string;
   };
 }
+
+const QUOTA_IDS = ["users", "resources", "emails_30d", "storage_mb", "audit_rows"] as const;
 
 export const PlanLimitInputSchema = z.object({
   kind: z.literal("plan_limits"),
@@ -42,12 +52,15 @@ export const PlanLimitInputSchema = z.object({
   quotas: z
     .array(
       z.object({
-        id: z.enum(["users", "resources", "emails_30d", "storage_mb", "audit_rows"]),
-        max: z.number().finite().positive().max(1_000_000_000),
+        id: z.enum(QUOTA_IDS),
+        max: z.number().int().positive().max(1_000_000_000),
       })
     )
     .min(1)
-    .max(10),
+    .max(QUOTA_IDS.length)
+    .refine((items) => new Set(items.map((item) => item.id)).size === items.length, {
+      message: "Duplicate quota identifiers are not allowed.",
+    }),
 });
 
 export const TurnBackTimePreviewSchema = z.object({
@@ -55,13 +68,21 @@ export const TurnBackTimePreviewSchema = z.object({
   recoveryPoint: z.string().datetime(),
 });
 
-const DEFAULT_LIMIT_DEFS: Array<{ id: "users" | "resources" | "emails_30d" | "storage_mb" | "audit_rows"; name: string; by: string; unit: string }> = [
+const DEFAULT_LIMIT_DEFS: Array<{
+  id: (typeof QUOTA_IDS)[number];
+  name: string;
+  by: string;
+  unit: string;
+}> = [
   { id: "users", name: "Registered accounts", by: "Total profiles", unit: "accounts" },
   { id: "resources", name: "Saved vault links", by: "Total resources", unit: "links" },
   { id: "emails_30d", name: "Transactional emails (30d)", by: "Resend webhook events", unit: "emails" },
   { id: "storage_mb", name: "Feedback attachments", by: "Private bucket usage", unit: "MB" },
   { id: "audit_rows", name: "Admin audit log rows", by: "Append-only ledger", unit: "rows" },
 ];
+
+const ATTACHMENT_PAGE_SIZE = 1000;
+const ATTACHMENT_MAX_PAGES = 50;
 
 interface AppSettingsRow {
   value: unknown;
@@ -75,7 +96,20 @@ interface AppSettingsHandle {
         maybeSingle(): Promise<{ data: AppSettingsRow | null; error: unknown }>;
       };
     };
-    upsert(payload: { key: string; value: unknown; updated_at: string }): Promise<{ error: unknown }>;
+    insert(payload: { key: string; value: unknown; updated_at: string }): {
+      select(cols: string): {
+        single(): Promise<{ data: { updated_at: string } | null; error: { code?: string; message?: string } | null }>;
+      };
+    };
+    update(payload: { value: unknown; updated_at: string }): {
+      eq(col: string, val: string): {
+        eq(col2: string, val2: string): {
+          select(cols: string): {
+            maybeSingle(): Promise<{ data: { updated_at: string } | null; error: { code?: string; message?: string } | null }>;
+          };
+        };
+      };
+    };
   };
 }
 
@@ -87,19 +121,59 @@ async function safeQuery<T, F>(fn: () => PromiseLike<T>, fallback: F): Promise<T
   }
 }
 
+async function aggregateAttachmentBytes(
+  adminSupabase: SupabaseClient<Database>
+): Promise<{ bytes: number; status: Stage4StorageStatus }> {
+  let bytes = 0;
+  for (let page = 0; page < ATTACHMENT_MAX_PAGES; page++) {
+    const from = page * ATTACHMENT_PAGE_SIZE;
+    const to = from + ATTACHMENT_PAGE_SIZE - 1;
+    let res: { data: Array<{ size_bytes: number }> | null; error: unknown };
+    try {
+      res = await adminSupabase
+        .from("beta_feedback_attachments")
+        .select("size_bytes")
+        .order("id", { ascending: true })
+        .range(from, to);
+    } catch {
+      return { bytes, status: "error" };
+    }
+
+    if (res.error) {
+      return { bytes, status: "error" };
+    }
+
+    const rows = res.data || [];
+    for (const r of rows) {
+      if (typeof r.size_bytes === "number" && Number.isFinite(r.size_bytes) && r.size_bytes >= 0) {
+        bytes += r.size_bytes;
+      }
+    }
+
+    if (rows.length < ATTACHMENT_PAGE_SIZE) {
+      return { bytes, status: "ready" };
+    }
+  }
+
+  return { bytes, status: "truncated" };
+}
+
 export async function getStage4Overview(
   adminSupabase: SupabaseClient<Database>
 ): Promise<Stage4OverviewData> {
   const since30d = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
   const emptyCount = { count: 0, data: null, error: null };
-  const emptySingle: { data: AppSettingsRow | null; error: unknown } = { data: null, error: null };
+  const queryErrorSingle: { data: AppSettingsRow | null; error: unknown } = {
+    data: null,
+    error: { message: "SETTINGS_QUERY_FAILED" },
+  };
   const settingsDb = adminSupabase as unknown as AppSettingsHandle;
 
   const [
     profilesCountRes,
     resourcesCountRes,
     auditCountRes,
-    attachRes,
+    attachAgg,
     limitsSettingRes,
     backupsSettingRes,
     emailEventsRes,
@@ -107,16 +181,21 @@ export async function getStage4Overview(
     safeQuery(() => adminSupabase.from("profiles").select("id", { count: "exact", head: true }), emptyCount),
     safeQuery(() => adminSupabase.from("resources").select("id", { count: "exact", head: true }), emptyCount),
     safeQuery(() => adminSupabase.from("admin_audit_log").select("id", { count: "exact", head: true }), emptyCount),
-    safeQuery(() => adminSupabase.from("beta_feedback_attachments").select("size_bytes").limit(1000), { data: [] as Array<{ size_bytes: number }>, error: null }),
-    safeQuery(() => settingsDb.from("app_settings").select("value, updated_at").eq("key", "admin_plan_limits").maybeSingle(), emptySingle),
-    safeQuery(() => settingsDb.from("app_settings").select("value, updated_at").eq("key", "admin_backup_records").maybeSingle(), emptySingle),
-    safeQuery(() => adminSupabase.from("email_events").select("id", { count: "exact", head: true }).gte("created_at", since30d), emptyCount),
+    aggregateAttachmentBytes(adminSupabase),
+    safeQuery(
+      () => settingsDb.from("app_settings").select("value, updated_at").eq("key", "admin_plan_limits").maybeSingle(),
+      queryErrorSingle
+    ),
+    safeQuery(
+      () => settingsDb.from("app_settings").select("value, updated_at").eq("key", "admin_backup_records").maybeSingle(),
+      queryErrorSingle
+    ),
+    safeQuery(
+      () => adminSupabase.from("email_events").select("id", { count: "exact", head: true }).gte("created_at", since30d),
+      emptyCount
+    ),
   ]);
 
-  const totalAttachBytes = (attachRes.data || []).reduce(
-    (sum, r) => sum + (typeof r.size_bytes === "number" ? r.size_bytes : 0),
-    0
-  );
   const emailCount30d =
     !emailEventsRes.error || isMissingRelationError(emailEventsRes.error)
       ? emailEventsRes.count ?? 0
@@ -126,31 +205,37 @@ export async function getStage4Overview(
     users: profilesCountRes.count ?? 0,
     resources: resourcesCountRes.count ?? 0,
     emails_30d: emailCount30d,
-    storage_mb: Number((totalAttachBytes / (1024 * 1024)).toFixed(2)),
+    storage_mb: Number((attachAgg.bytes / (1024 * 1024)).toFixed(2)),
     audit_rows: auditCountRes.count ?? 0,
   };
 
   const quotaMap = new Map<string, number>();
-  let limitsConfigured = false;
+  let limitsStatus: Stage4SectionStatus = "not_configured";
   let limitsUpdatedAt: string | null = null;
-  if (!limitsSettingRes.error && limitsSettingRes.data) {
+  let limitsError: string | null = null;
+
+  if (limitsSettingRes.error) {
+    limitsStatus = "error";
+    limitsError = "Unable to load plan limits from app_settings.";
+  } else if (limitsSettingRes.data) {
     limitsUpdatedAt = limitsSettingRes.data.updated_at;
-    const val = limitsSettingRes.data.value as Record<string, unknown> | null;
-    if (val && typeof val === "object" && Array.isArray(val.quotas)) {
-      for (const q of val.quotas) {
-        if (
-          q &&
-          typeof q === "object" &&
-          typeof (q as Record<string, unknown>).id === "string" &&
-          typeof (q as Record<string, unknown>).max === "number"
-        ) {
-          quotaMap.set(
-            (q as Record<string, unknown>).id as string,
-            (q as Record<string, unknown>).max as number
-          );
-        }
+    const storedSchema = z.object({
+      quotas: z.array(
+        z.object({
+          id: z.enum(QUOTA_IDS),
+          max: z.number().int().positive().max(1_000_000_000),
+        })
+      ),
+    });
+    const parsedLimits = storedSchema.safeParse(limitsSettingRes.data.value);
+    if (!parsedLimits.success) {
+      limitsStatus = "error";
+      limitsError = "Stored plan limits configuration in app_settings is invalid.";
+    } else if (parsedLimits.data.quotas.length > 0) {
+      for (const q of parsedLimits.data.quotas) {
+        quotaMap.set(q.id, q.max);
       }
-      limitsConfigured = quotaMap.size > 0;
+      limitsStatus = "configured";
     }
   }
 
@@ -169,46 +254,85 @@ export async function getStage4Overview(
   });
 
   const backupRecords: BackupRecord[] = [];
-  let backupsConfigured = false;
+  let backupsStatus: Stage4SectionStatus = "not_configured";
   let lastVerifiedAt: string | null = null;
-  if (!backupsSettingRes.error && backupsSettingRes.data) {
+  let lastVerifiedMs = -Infinity;
+  let backupsError: string | null = null;
+
+  if (backupsSettingRes.error) {
+    backupsStatus = "error";
+    backupsError = "Unable to load backup metadata from app_settings.";
+  } else if (backupsSettingRes.data) {
     const val = backupsSettingRes.data.value as Record<string, unknown> | null;
-    if (val && typeof val === "object" && Array.isArray(val.records)) {
-      backupsConfigured = true;
+    if (!val || typeof val !== "object" || !Array.isArray(val.records)) {
+      backupsStatus = "error";
+      backupsError = "Stored backup metadata in app_settings is malformed.";
+    } else {
+      let invalidCount = 0;
       for (const rec of val.records) {
-        if (!rec || typeof rec !== "object") continue;
+        if (!rec || typeof rec !== "object") {
+          invalidCount += 1;
+          continue;
+        }
         const r = rec as Record<string, unknown>;
-        if (typeof r.id === "string" && typeof r.timestamp === "string") {
-          const status =
-            r.status === "verified" || r.status === "failed" ? r.status : "pending";
-          const restoreReady = Boolean(r.restoreReady) && status === "verified";
-          backupRecords.push({
-            id: r.id,
-            timestamp: r.timestamp,
-            status,
-            restoreReady,
-            label: typeof r.label === "string" ? r.label : "Snapshot",
-          });
-          if (status === "verified" && (!lastVerifiedAt || r.timestamp > lastVerifiedAt)) {
-            lastVerifiedAt = r.timestamp;
-          }
+        const tsMs = typeof r.timestamp === "string" ? Date.parse(r.timestamp) : NaN;
+        if (
+          typeof r.id !== "string" ||
+          r.id.trim().length === 0 ||
+          typeof r.timestamp !== "string" ||
+          !Number.isFinite(tsMs)
+        ) {
+          invalidCount += 1;
+          continue;
+        }
+        const status =
+          r.status === "verified" || r.status === "failed" ? r.status : "pending";
+        const restoreReady = Boolean(r.restoreReady) && status === "verified";
+        backupRecords.push({
+          id: r.id,
+          timestamp: r.timestamp,
+          status,
+          restoreReady,
+          label: typeof r.label === "string" && r.label.trim() ? r.label : "Snapshot",
+        });
+        if (status === "verified" && tsMs > lastVerifiedMs) {
+          lastVerifiedMs = tsMs;
+          lastVerifiedAt = r.timestamp;
+        }
+      }
+
+      if (invalidCount > 0 && backupRecords.length === 0) {
+        backupsStatus = "error";
+        backupsError = "Stored backup records contain invalid timestamps or malformed entries.";
+      } else {
+        backupsStatus = "configured";
+        if (invalidCount > 0) {
+          backupsError = `${invalidCount} malformed backup record(s) skipped.`;
         }
       }
     }
   }
 
   return {
-    limitsConfigured,
+    limitsStatus,
+    limitsConfigured: limitsStatus === "configured",
     limitsUpdatedAt,
+    limitsError,
+    storageStatus: attachAgg.status,
     limits,
     backups: {
-      configured: backupsConfigured,
+      status: backupsStatus,
+      configured: backupsStatus === "configured",
       records: backupRecords,
       lastVerifiedAt,
       restoreSupported: false,
-      note: backupsConfigured
-        ? "Backup metadata loaded from app_settings. Automated restore execution is disabled in Stage 4."
-        : "No external backup provider connected. Turn Back Time runs read-only impact previews only.",
+      error: backupsError,
+      note:
+        backupsStatus === "error"
+          ? backupsError || "Unable to read backup metadata."
+          : backupsStatus === "configured"
+            ? "Backup metadata loaded from app_settings. Automated restore execution is disabled in Stage 4."
+            : "No external backup provider connected. Turn Back Time runs read-only impact previews only.",
     },
   };
 }
@@ -222,36 +346,58 @@ export async function savePlanLimits(
   | { ok: false; status: number; code: string; message: string }
 > {
   const settingsDb = adminSupabase as unknown as AppSettingsHandle;
-  const existing = await settingsDb
-    .from("app_settings")
-    .select("updated_at")
-    .eq("key", "admin_plan_limits")
-    .maybeSingle();
-
-  if (existing.error) {
-    return {
-      ok: false,
-      status: 500,
-      code: "SETTINGS_READ_FAILED",
-      message: "Unable to read existing plan limits.",
-    };
-  }
-
-  if (existing.data && input.updatedAt && existing.data.updated_at !== input.updatedAt) {
-    return {
-      ok: false,
-      status: 409,
-      code: "STALE_RECORD",
-      message: "Plan limits were updated by another administrator. Reload and retry.",
-    };
-  }
-
   const nowIso = new Date().toISOString();
-  const { error } = await settingsDb.from("app_settings").upsert({
-    key: "admin_plan_limits",
-    value: { quotas: input.quotas },
-    updated_at: nowIso,
-  });
+
+  if (!input.updatedAt) {
+    const { data, error } = await settingsDb
+      .from("app_settings")
+      .insert({
+        key: "admin_plan_limits",
+        value: { quotas: input.quotas },
+        updated_at: nowIso,
+      })
+      .select("updated_at")
+      .single();
+
+    if (error) {
+      if (error.code === "23505") {
+        return {
+          ok: false,
+          status: 409,
+          code: "STALE_RECORD",
+          message: "Plan limits were already initialized by another administrator. Reload and retry.",
+        };
+      }
+      return {
+        ok: false,
+        status: 500,
+        code: "SETTINGS_SAVE_FAILED",
+        message: "Unable to save plan limits.",
+      };
+    }
+
+    const savedAt = data?.updated_at || nowIso;
+    const audit = await recordAuditLog(adminSupabase, {
+      actor,
+      area: "system",
+      action: "Updated Stage 4 plan limits",
+      targetId: "admin_plan_limits",
+      metadata: { quotaCount: input.quotas.length },
+    });
+
+    return { ok: true, updatedAt: savedAt, audit };
+  }
+
+  const { data, error } = await settingsDb
+    .from("app_settings")
+    .update({
+      value: { quotas: input.quotas },
+      updated_at: nowIso,
+    })
+    .eq("key", "admin_plan_limits")
+    .eq("updated_at", input.updatedAt)
+    .select("updated_at")
+    .maybeSingle();
 
   if (error) {
     return {
@@ -259,6 +405,15 @@ export async function savePlanLimits(
       status: 500,
       code: "SETTINGS_SAVE_FAILED",
       message: "Unable to save plan limits.",
+    };
+  }
+
+  if (!data) {
+    return {
+      ok: false,
+      status: 409,
+      code: "STALE_RECORD",
+      message: "Plan limits were updated by another administrator. Reload and retry.",
     };
   }
 
@@ -270,7 +425,7 @@ export async function savePlanLimits(
     metadata: { quotaCount: input.quotas.length },
   });
 
-  return { ok: true, updatedAt: nowIso, audit };
+  return { ok: true, updatedAt: data.updated_at || nowIso, audit };
 }
 
 export async function previewTurnBackTime(
