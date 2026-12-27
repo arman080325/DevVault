@@ -1440,6 +1440,85 @@
   outline: 2px solid var(--ink);
 }
 
+/* Stage 4 — Plan Limits & Turn Back Time */
+.v2-limits li {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr) 220px;
+  gap: 18px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.v2-limits li:last-child {
+  border: 0;
+}
+
+.v2-tank {
+  position: relative;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--sunken);
+  overflow: hidden;
+}
+
+.v2-tank i,
+.v2-tank u {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+}
+
+.v2-tank i {
+  background: var(--s2);
+  transition: width 320ms var(--ease-out);
+}
+
+.v2-tank u {
+  background: repeating-linear-gradient(115deg, var(--s2) 0 3px, transparent 3px 7px);
+  opacity: 0.45;
+}
+
+.v2-tank.near i {
+  background: var(--s3);
+}
+
+.v2-tank.near u {
+  background: repeating-linear-gradient(115deg, var(--s3) 0 3px, transparent 3px 7px);
+}
+
+.v2-loss {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 28px;
+  align-items: center;
+  padding: 16px 20px;
+  border-radius: 12px;
+  border: 1px solid var(--rule);
+  background: var(--sunken);
+  transition: background 360ms var(--ease-out), border-color 360ms var(--ease-out);
+}
+
+.v2-loss.on {
+  background: var(--bad-bg);
+  border-color: color-mix(in srgb, var(--bad) 35%, transparent);
+}
+
+.v2-loss ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+}
+
+.v2-loss strong {
+  display: block;
+  font-family: var(--mono);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
 @media (max-width: 1040px) {
   .v2-rp-stage {
     grid-template-columns: minmax(0, 1fr);
@@ -1505,6 +1584,10 @@
   }
   .v2-hours small {
     font-size: 10px;
+  }
+  .v2-limits li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
   }
 }
 

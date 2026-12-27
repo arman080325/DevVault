@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, XCircle } from "lucide-react";
+import { Stage4Panels, type Stage4Payload } from "@/components/admin/stage4-panels";
 
 interface HealthPayload {
   checkedAt: string;
@@ -48,29 +49,28 @@ interface HealthPayload {
       }>;
     };
   };
+  stage4?: Stage4Payload;
 }
 
 export default function AdminHealthPage() {
   const [data, setData] = useState<HealthPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    fetch("/api/admin/health", { credentials: "same-origin", cache: "no-store" })
-      .then(async (res) => {
-        if (!res.ok) throw new Error("Unable to probe system health.");
-        return res.json() as Promise<HealthPayload>;
-      })
-      .then((json) => {
-        if (active) setData(json);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : "Health check failed.");
-      });
-    return () => {
-      active = false;
-    };
+  const loadHealth = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/health", { credentials: "same-origin", cache: "no-store" });
+      if (!res.ok) throw new Error("Unable to probe system health.");
+      const json = (await res.json()) as HealthPayload;
+      setData(json);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Health check failed.");
+    }
   }, []);
+
+  useEffect(() => {
+    void loadHealth();
+  }, [loadHealth]);
 
   return (
     <div className="space-y-6">
@@ -292,6 +292,8 @@ export default function AdminHealthPage() {
               </section>
             </div>
           )}
+
+          {data.stage4 && <Stage4Panels stage4={data.stage4} onRefresh={() => void loadHealth()} />}
 
           <section className="v2-glass-card overflow-hidden p-0">
             <div className="border-b border-[var(--rule)] px-4 py-3">

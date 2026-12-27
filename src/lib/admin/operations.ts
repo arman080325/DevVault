@@ -19,6 +19,13 @@ import { type AuditWriteResult, recordAuditLog } from "@/lib/admin/audit";
 import { fetchAllPages, isMissingRelationError } from "@/lib/admin/queries";
 import { getEmailConfig } from "@/lib/email/config";
 import { getEmailOperationalMetrics } from "@/lib/email/resend-service";
+import {
+  getStage4Overview,
+  PlanLimitInputSchema,
+  previewTurnBackTime,
+  savePlanLimits,
+  TurnBackTimePreviewSchema,
+} from "@/lib/admin/stage4";
 import { type Database } from "@/lib/supabase/types";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
@@ -194,6 +201,7 @@ export async function handleAdminHealth(
   }));
 
   const emailConfig = getEmailConfig();
+  const stage4 = await getStage4Overview(auth.adminSupabase);
 
   return NextResponse.json(
     {
@@ -224,6 +232,7 @@ export async function handleAdminHealth(
         heartbeats: { status: heartbeatsStatus, recent: heartbeats },
         pageVitals: { status: vitalsStatus, summary: vitalsSummary },
       },
+      stage4,
     },
     { status: 200, headers: NO_STORE_HEADERS }
   );
@@ -329,6 +338,8 @@ const OperationMutationSchema = z.discriminatedUnion("kind", [
   IncidentPhaseSchema,
   IncidentUpdateSchema,
   ReleaseCheckSchema,
+  PlanLimitInputSchema,
+  TurnBackTimePreviewSchema,
 ]);
 
 export const REQUIRED_RELEASE_CHECKS = [
@@ -1023,6 +1034,32 @@ export async function handleAdminOperationsPost(
     const auditErr = opsAuditErrorResponse(auditRes);
     if (auditErr) return auditErr;
     return NextResponse.json({ ok: true }, { status: 201, headers: NO_STORE_HEADERS });
+  }
+
+  if (payload.kind === "plan_limits") {
+    const res = await savePlanLimits(auth.adminSupabase, auth.user, payload);
+    if (!res.ok) {
+      return NextResponse.json(
+        { error: res.status === 409 ? "Conflict" : "Bad Request", code: res.code, message: res.message },
+        { status: res.status, headers: NO_STORE_HEADERS }
+      );
+    }
+    const auditErr = opsAuditErrorResponse(res.audit);
+    if (auditErr) return auditErr;
+    return NextResponse.json({ ok: true, updatedAt: res.updatedAt }, { status: 200, headers: NO_STORE_HEADERS });
+  }
+
+  if (payload.kind === "turn_back_time_preview") {
+    const res = await previewTurnBackTime(auth.adminSupabase, auth.user, payload.recoveryPoint);
+    if (!res.ok) {
+      return NextResponse.json(
+        { error: "Bad Request", code: res.code, message: res.message },
+        { status: res.status, headers: NO_STORE_HEADERS }
+      );
+    }
+    const auditErr = opsAuditErrorResponse(res.audit);
+    if (auditErr) return auditErr;
+    return NextResponse.json({ ok: true, preview: res.preview }, { status: 200, headers: NO_STORE_HEADERS });
   }
 
   const now = new Date().toISOString();
