@@ -1,0 +1,169 @@
+# DevVault Admin Console V2 — Production Release Readiness Plan
+
+- **Repository:** `arman080325/DevVault`
+- **Worktree:** `D:\Projects\DevVault-admin-console-v2`
+- **Source Branch:** `feat/admin-console-v2` (HEAD `d9580f963f50cb9ca6c0b09670646188a2394ff0`)
+- **Target Branch / Production URL:** `main` -> `https://devvault.site`
+- **Target Supabase Project:** `jjzwpydspnhpoxhckeko` (verify before any action)
+- **Status:** Prepared locally; **not** pushed, merged, migrated, or deployed.
+
+---
+
+## 1. Production Database Preflight
+
+### 1.1 Target Verification
+Before running any read-only check or migration:
+1. Confirm the active Supabase project ref is `jjzwpydspnhpoxhckeko` and environment is production (not local `127.0.0.1:54322` and not a staging branch).
+2. Inspect `supabase migration list --linked` (or `supabase_migrations.schema_migrations`) to verify that all 24 prior production migrations (`001` through `20261225000000`) are already recorded as applied.
+3. Confirm **only** the following two migrations are pending:
+   1. `20261227000000_create_admin_history_rpc.sql` (Stage 2)
+   2. `20261227010000_create_admin_stage3_telemetry.sql` (Stage 3)
+   *(Stage 4 introduces no database migration; it reuses `public.app_settings` from `20261223010000`.)*
+
+### 1.2 Required Migration Order
+Apply strictly in chronological order:
+1. **`20261227000000_create_admin_history_rpc.sql`**
+2. **`20261227010000_create_admin_stage3_telemetry.sql`**
+
+### 1.3 Post-Migration Verification Checks (Read-Only SQL)
+After applying both migrations, verify in production SQL:
+- **Stage 2 (`20261227000000`):**
+  - Function `public.admin_history(integer)` exists with `SECURITY INVOKER` (`prosecdef = false`) and empty `search_path`.
+  - Execute privileges revoked from `PUBLIC`, `anon`, and `authenticated`; `EXECUTE` granted to `service_role`.
+  - Index `idx_resources_created_at_global` exists on `public.resources`.
+  - Calling `SELECT public.admin_history(30)` as `service_role` succeeds and returns valid JSONB.
+- **Stage 3 (`20261227010000`):**
+  - Tables `public.email_events`, `public.page_vitals`, and `public.service_checks` exist with `rowsecurity = true` (`ENABLE ROW LEVEL SECURITY`).
+  - All privileges revoked from `PUBLIC`, `anon`, and `authenticated`; `ALL` granted to `service_role`.
+  - Indexes exist: `idx_email_events_created_at`, `idx_page_vitals_created_at`, `idx_page_vitals_route_device_metric_created`, `idx_service_checks_service_created`.
+  - Function `public.prune_admin_telemetry(integer)` exists, revoked from `PUBLIC`, `anon`, and `authenticated`, with `EXECUTE` granted to `service_role`.
+
+### 1.4 Database Stop Conditions
+**STOP immediately without applying or proceeding** if:
+- Target project ref does not match `jjzwpydspnhpoxhckeko`.
+- Migration history is inconsistent or any unexpected migration is pending or missing.
+- Backup verification (Section 2) has not been completed and confirmed restorable.
+- Either migration fails partway through or post-migration RLS/grant checks fail.
+
+---
+
+## 2. Backup Verification
+
+### 2.1 Current Evidence Status (Release Blocker)
+- **Database backups:** No production Supabase backup plan, PITR status, or latest snapshot timestamp has been independently verified in this session.
+- **Storage backups:** No automated backup or snapshot mechanism for private Supabase Storage bucket (`beta-feedback-attachments` or user storage) is verified or configured in-app (`admin_backup_records` is unconfigured; `restoreSupported: false`).
+- **Explicit Blocker:** **Missing verified production backup & restoration readiness is a hard release blocker for applying database migrations.** Do not claim backups are available or restorable until verified in the Supabase Dashboard.
+
+### 2.2 Pre-Release Backup Verification Procedure
+Before approving any production migration:
+1. Inspect the production Supabase Dashboard (`jjzwpydspnhpoxhckeko`) -> **Database -> Backups**.
+2. Record:
+   - Backup mechanism (Daily Scheduled Backups vs Point-in-Time Recovery / PITR).
+   - Latest successful backup timestamp and status (`Completed` / `Verified`).
+   - Retention window (days) and earliest/latest recovery point.
+3. Verify storage backup/export policy if storage objects are critical to recovery.
+
+### 2.3 Isolated Restore-Test Procedure
+Do **not** test restoration against production:
+1. Restore the latest verified production backup into an **isolated temporary Supabase project or branch**.
+2. Confirm schema integrity, row counts (`profiles`, `resources`, `admin_audit_log`, `beta_feedback`), and RLS policies in the restored environment.
+3. Run `20261227000000` and `20261227010000` against that restored copy to confirm clean migration execution before touching production.
+
+---
+
+## 3. Deployment Procedure
+
+### 3.1 GitHub Push, PR & CI Verification
+1. Push `feat/admin-console-v2` to `origin` (normal push only; never force-push).
+2. Open a Pull Request from `feat/admin-console-v2` into `main`.
+3. Verify GitHub Actions CI passes (`type-check`, `lint`, `build`, and verification scripts) and inspect the Vercel Preview deployment.
+
+### 3.2 Required Production Environment Variables
+Verify presence (never log values) in Vercel Production:
+- **Core & Auth:** `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SITE_URL` (`https://devvault.site`), `NEXT_PUBLIC_APP_ENV`.
+- **Resend & Telemetry:** `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_WEBHOOK_SECRET`, `ADMIN_NOTIFICATION_EMAILS`, and optional `EMAIL_HASH_SECRET` (if unset, `recipient_hash` falls back to `RESEND_WEBHOOK_SECRET`).
+- **Observability (optional):** `SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN`.
+
+### 3.3 Resend Webhook Configuration
+- Confirm the Resend webhook endpoint is configured to:
+  `https://devvault.site/api/webhooks/resend`
+- Confirm Svix signing secret matches `RESEND_WEBHOOK_SECRET` and subscribed events include `email.sent`, `email.delivered`, `email.bounced`, `email.complained`, and `email.failed` (Stage 3 persists these into `public.email_events` after signature verification and `svix-id` deduplication).
+
+### 3.4 Migration Timing & Application Rollout Order
+1. **Confirm backup readiness** (Section 2).
+2. **Apply database migrations first** (`20261227000000` then `20261227010000`) and run Section 1.3 post-migration SQL checks. *(Both Stage 2 and Stage 3 migrations are purely additive — new RPC, new telemetry tables, new index — so existing `main` continues working during the brief window before merge.)*
+3. **Merge PR to `main`** to trigger Vercel Production deployment.
+4. **Verify Vercel Production deployment** reaches `READY` on the merged commit.
+
+### 3.5 Post-Deployment Health & Route Checks
+1. Confirm unauthenticated `GET https://devvault.site/api/admin/overview` and `GET https://devvault.site/api/admin/health` return `401` (`Cache-Control: no-store`).
+2. Confirm an authenticated non-admin receives `403` on `/api/admin/*`.
+3. Signed in as an authorized administrator, verify `/api/admin/health` returns `200` with `database: "ok"`, `storage: "ok"`, `emailProvider: "configured"`, Stage 3 panels (`emailEvents`, `heartbeats`, `pageVitals`) showing `ready`, and Stage 4 panels showing honest `not_configured` / `configured` states.
+4. Visit all 10 Admin Console V2 routes in production:
+   - `/admin` (Overview + Replay)
+   - `/admin/project` (Project map)
+   - `/admin/feedback` (Feedback triage)
+   - `/admin/testers` (Beta testers)
+   - `/admin/users` (Users + Orbit + Worth winning back)
+   - `/admin/insights` (Library insights — UTC hours & calendar)
+   - `/admin/operations` (Flags, announcements, incidents, release checks)
+   - `/admin/health` (System health, Stage 3 telemetry, Stage 4 Plan Limits, Backups, Turn Back Time dry-run)
+   - `/admin/access` (Admin access)
+   - `/admin/audit` (Audit log)
+
+---
+
+## 4. Rollback Strategy
+
+### 4.1 Application Rollback (Vercel)
+- If a UI, API, or runtime regression occurs after merge, immediately promote the **previous known-good Vercel Production deployment** (`main` prior to this merge) via Vercel Dashboard / CLI Instant Rollback.
+- Because Stage 2 (`admin_history` RPC) and Stage 3 (`email_events`, `page_vitals`, `service_checks`, `prune_admin_telemetry`) are additive, the previous application version remains schema-compatible.
+
+### 4.2 Database Migration Compatibility & Recovery
+- **Do NOT blindly reverse already-applied migrations** (`DROP TABLE` / `DROP FUNCTION`) in production once live traffic or webhooks (`email_events`, `page_vitals`, `service_checks`) have written data, as dropping tables permanently destroys newly collected telemetry and can break concurrent requests.
+- **Forward-fix strategy:** If a SQL defect is discovered post-deploy, ship an additive forward migration (e.g., `CREATE OR REPLACE FUNCTION`, `ALTER TABLE`, or index fix) rather than destructive `DOWN` scripts.
+- **Backup restoration:** Only invoke full PITR / snapshot restore if catastrophic data corruption occurs, under explicit **Owner** approval, using the verified backup from Section 2. Note the RPO window between the backup recovery point and the incident time.
+
+### 4.3 Decision Points & Stop Conditions
+- **Rollback app immediately** if any `/admin/*` route returns 500s, auth guards fail, or core vault/auth/feedback flows regress.
+- **Freeze & forward-fix** if telemetry ingestion fails without impacting core user flows (Stage 3/4 panels degrade independently without breaking `/library` or `/api/feedback`).
+
+---
+
+## 5. Acceptance Checklist
+
+### Prepared and Documented (Complete)
+- [x] Stages 1–4 implemented and verified locally (`d9580f963f50cb9ca6c0b09670646188a2394ff0` on `feat/admin-console-v2`).
+- [x] `npm run type-check`, `npm run lint`, `npm run build` passed.
+- [x] All 6 verification suites passed (`verify-admin-phase4`, `verify-admin-stage2`, `verify-admin-stage3`, `verify-admin-stage4`, `verify-resend-emails`, `verify-auth-review-regressions`).
+- [x] Authenticated 10-route browser smoke test + responsive/theme/reduced-motion QA passed.
+- [x] Operational limitations and Stage 4 disclosures documented and rendered in UI.
+
+### Must Be Verified Against Production (Pending)
+- [ ] Production Supabase project ref (`jjzwpydspnhpoxhckeko`) and migration list (`001`–`20261225000000` applied; only `20261227000000` and `20261227010000` pending).
+- [ ] Production database backup status, latest verified timestamp, retention, and isolated restore test (**Release Blocker**).
+- [ ] Vercel Production environment variables present and Resend webhook URL (`https://devvault.site/api/webhooks/resend`) verified.
+
+### Requires Explicit Owner Approval (Pending)
+- [ ] Approval to push `feat/admin-console-v2` and open PR against `main`.
+- [ ] Approval to apply `20261227000000_create_admin_history_rpc.sql` and `20261227010000_create_admin_stage3_telemetry.sql` to production Supabase.
+- [ ] Approval to merge PR into `main` and deploy to Vercel Production.
+
+### Completed After Deployment (Pending)
+- [ ] Post-migration RLS, grants, indexes, and RPC checks passed on production.
+- [ ] `401`/`403` auth checks and `/api/admin/health` verified on `https://devvault.site`.
+- [ ] All 10 `/admin/*` routes smoke-tested in production with zero console/runtime errors.
+- [ ] Optional: schedule `public.prune_admin_telemetry(90)` and configure `admin_plan_limits` in `/admin/health`.
+
+---
+
+## 6. Go / No-Go Decision Criteria
+
+**GO** is granted **only** when all of the following are true:
+1. Production backup is verified in Supabase Dashboard (`jjzwpydspnhpoxhckeko`) and an isolated restore test has succeeded.
+2. Owner explicitly approves pushing `feat/admin-console-v2`, applying Stage 2 + Stage 3 migrations, and merging to `main`.
+3. CI and Vercel Preview checks pass on the PR with zero regressions.
+4. Production environment variables and Resend webhook URL are confirmed configured.
+5. Stage 2 and Stage 3 migrations apply cleanly in production and pass all Section 1.3 SQL checks.
+
+**NO-GO** (halt release) if any item above is unverified or fails, especially missing backup verification (**hard blocker** for database changes).
