@@ -41,6 +41,41 @@ export interface GateRequirement {
   sourceAvailable: boolean;
 }
 
+export interface AdminHistorySlice {
+  platform: string;
+  category: string;
+  status: string;
+  count: number;
+}
+
+export interface AdminHistoryDay {
+  date: string;
+  links: number;
+  activeSavers: number;
+  joined: number;
+  reports: number;
+  openReports: number;
+  slices: AdminHistorySlice[];
+}
+
+export interface AdminHistoryEvent {
+  date: string;
+  kind: "announcement" | "incident";
+  title: string;
+  href: string;
+  weight: number;
+}
+
+export interface AdminHistoryData {
+  rangeDays: number;
+  startDate: string;
+  endDate: string;
+  days: AdminHistoryDay[];
+  platforms: DistributionItem[];
+  categories: DistributionItem[];
+  events: AdminHistoryEvent[];
+}
+
 export interface AdminOverviewData {
   rangeDays: 7 | 30 | 90;
   kpis: {
@@ -80,6 +115,8 @@ export interface AdminOverviewData {
     totalDots: number;
     hotDots: number;
   }>;
+  historyStatus: "ready" | "migration_pending";
+  history: AdminHistoryData | null;
   unavailableMetrics: string[];
 }
 
@@ -93,6 +130,109 @@ export interface AdminInsightsData {
   byStatus: DistributionItem[];
   dailyCaptures: DailySeriesPoint[];
   monthlyCaptures: Array<{ month: string; count: number }>;
+  utcHeatmap: number[][]; // 7 (Mon..Sun) x 24 (00..23 UTC)
+  utcCalendar: DailySeriesPoint[]; // 77 UTC days (11 weeks)
+  eveningPctUtc: number;
+  busiestUtcSlot: { dayIndex: number; hour: number; count: number } | null;
+}
+
+const PAGE_SIZE = 1000;
+const MAX_ADMIN_SCAN_PAGES = 50;
+
+export async function fetchAllPages<T>(
+  fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>
+): Promise<T[]> {
+  const out: T[] = [];
+  for (let page = 0; page < MAX_ADMIN_SCAN_PAGES; page++) {
+    const from = page * PAGE_SIZE;
+    const to = from + PAGE_SIZE - 1;
+    const { data, error } = await fetchPage(from, to);
+    if (error) {
+      throw new Error("Failed to query paginated admin dataset.");
+    }
+    const rows = data || [];
+    out.push(...rows);
+    if (rows.length < PAGE_SIZE) {
+      break;
+    }
+  }
+  return out;
+}
+
+export function isMissingFunctionError(
+  error: { code?: string; message?: string } | null | undefined
+): boolean {
+  if (!error) return false;
+  if (error.code === "42883" || error.code === "PGRST202") return true;
+  const msg = error.message || "";
+  return /could not find the function|does not exist/i.test(msg);
+}
+
+export function parseAdminHistoryPayload(raw: unknown): AdminHistoryData | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  if (
+    typeof obj.rangeDays !== "number" ||
+    typeof obj.startDate !== "string" ||
+    typeof obj.endDate !== "string" ||
+    !Array.isArray(obj.days) ||
+    !Array.isArray(obj.platforms) ||
+    !Array.isArray(obj.categories) ||
+    !Array.isArray(obj.events)
+  ) {
+    return null;
+  }
+  const days: AdminHistoryDay[] = [];
+  for (const d of obj.days) {
+    if (!d || typeof d !== "object") return null;
+    const row = d as Record<string, unknown>;
+    if (typeof row.date !== "string" || typeof row.links !== "number") return null;
+    const slices: AdminHistorySlice[] = Array.isArray(row.slices)
+      ? row.slices
+          .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === "object"))
+          .map((s) => ({
+            platform: typeof s.platform === "string" ? s.platform : "WEBSITE",
+            category: typeof s.category === "string" ? s.category : "General",
+            status: typeof s.status === "string" ? s.status : "To explore",
+            count: typeof s.count === "number" ? s.count : 0,
+          }))
+      : [];
+    days.push({
+      date: row.date,
+      links: row.links,
+      activeSavers: typeof row.activeSavers === "number" ? row.activeSavers : 0,
+      joined: typeof row.joined === "number" ? row.joined : 0,
+      reports: typeof row.reports === "number" ? row.reports : 0,
+      openReports: typeof row.openReports === "number" ? row.openReports : 0,
+      slices,
+    });
+  }
+  const mapDist = (arr: unknown[]): DistributionItem[] =>
+    arr
+      .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === "object"))
+      .map((x) => ({
+        label: typeof x.label === "string" ? x.label : "Other",
+        count: typeof x.count === "number" ? x.count : 0,
+      }));
+  const events: AdminHistoryEvent[] = obj.events
+    .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === "object"))
+    .map((x) => ({
+      date: typeof x.date === "string" ? x.date : "",
+      kind: x.kind === "incident" ? "incident" : "announcement",
+      title: typeof x.title === "string" ? x.title : "",
+      href: typeof x.href === "string" ? x.href : "/admin/operations",
+      weight: typeof x.weight === "number" ? x.weight : 1,
+    }));
+
+  return {
+    rangeDays: obj.rangeDays,
+    startDate: obj.startDate,
+    endDate: obj.endDate,
+    days,
+    platforms: mapDist(obj.platforms),
+    categories: mapDist(obj.categories),
+    events,
+  };
 }
 
 function buildDateBuckets(rangeDays: number): string[] {
@@ -123,7 +263,7 @@ export async function getAdminOverview(
   const sinceIso = new Date(Date.now() - rangeDays * 86400 * 1000).toISOString();
   const buckets = buildDateBuckets(rangeDays);
 
-  const [profilesRes, resourcesRes, collectionsRes, testersRes, feedbackRes] =
+  const [profilesRes, resourcesRes, collectionsRes, testersRes, feedbackRes, historyRes] =
     await Promise.all([
       adminSupabase.from("profiles").select("id, created_at"),
       adminSupabase.from("resources").select("user_id, created_at"),
@@ -132,7 +272,21 @@ export async function getAdminOverview(
       adminSupabase
         .from("beta_feedback")
         .select("id, user_id, status, severity, category, route_context, created_at, resolved_at"),
+      adminSupabase.rpc("admin_history", { p_days: rangeDays }),
     ]);
+
+  let historyStatus: "ready" | "migration_pending" = "migration_pending";
+  let history: AdminHistoryData | null = null;
+  if (!historyRes.error && historyRes.data) {
+    const parsed = parseAdminHistoryPayload(historyRes.data);
+    if (parsed) {
+      historyStatus = "ready";
+      history = parsed;
+    }
+  } else if (historyRes.error && !isMissingFunctionError(historyRes.error)) {
+    historyStatus = "migration_pending";
+    history = null;
+  }
 
   if (
     profilesRes.error ||
@@ -382,6 +536,8 @@ export async function getAdminOverview(
       sentFeedback,
     },
     whatStandsOut,
+    historyStatus,
+    history,
     unavailableMetrics: [
       "Persistent link-metadata lookup success rate (awaiting Stage 3 metadata events)",
       "Browser-side offline dead-letter / sync-conflict counts",
@@ -396,29 +552,53 @@ export async function getAdminInsights(
 ): Promise<AdminInsightsData> {
   const sinceIso = new Date(Date.now() - rangeDays * 86400 * 1000).toISOString();
   const buckets = buildDateBuckets(rangeDays);
+  const calendarBuckets = buildDateBuckets(77);
 
-  const [resourcesRes, collectionsRes] = await Promise.all([
-    adminSupabase
-      .from("resources")
-      .select("platform, category, status, created_at"),
+  const [rows, collectionsRes] = await Promise.all([
+    fetchAllPages<{ platform: string; category: string; status: string; created_at: string }>(
+      (from, to) =>
+        adminSupabase
+          .from("resources")
+          .select("platform, category, status, created_at")
+          .order("created_at", { ascending: false })
+          .range(from, to)
+    ),
     adminSupabase.from("collections").select("id", { count: "exact", head: true }),
   ]);
 
-  if (resourcesRes.error || collectionsRes.error) {
+  if (collectionsRes.error) {
     throw new Error("Failed to load library insights.");
   }
 
-  const rows = resourcesRes.data || [];
   const captureMap = new Map<string, number>();
   const monthlyMap = new Map<string, number>();
+  const utcHeatmap = Array.from({ length: 7 }, () => Array<number>(24).fill(0));
   let resourcesInRange = 0;
+  let eveningCountUtc = 0;
 
   for (const r of rows) {
-    const day = r.created_at.slice(0, 10);
-    const month = r.created_at.slice(0, 7);
+    const dt = new Date(r.created_at);
+    const day = dt.toISOString().slice(0, 10);
+    const month = day.slice(0, 7);
     captureMap.set(day, (captureMap.get(day) || 0) + 1);
     monthlyMap.set(month, (monthlyMap.get(month) || 0) + 1);
-    if (r.created_at >= sinceIso) resourcesInRange++;
+    if (r.created_at >= sinceIso) {
+      resourcesInRange++;
+      const monIndex = (dt.getUTCDay() + 6) % 7; // 0 = Mon .. 6 = Sun
+      const hourUtc = dt.getUTCHours();
+      utcHeatmap[monIndex][hourUtc]++;
+      if (hourUtc >= 18) eveningCountUtc++;
+    }
+  }
+
+  let busiestUtcSlot: AdminInsightsData["busiestUtcSlot"] = null;
+  for (let d = 0; d < 7; d++) {
+    for (let h = 0; h < 24; h++) {
+      const cnt = utcHeatmap[d][h];
+      if (cnt > 0 && (!busiestUtcSlot || cnt > busiestUtcSlot.count)) {
+        busiestUtcSlot = { dayIndex: d, hour: h, count: cnt };
+      }
+    }
   }
 
   const monthlyCaptures = Array.from(monthlyMap.entries())
@@ -439,6 +619,13 @@ export async function getAdminInsights(
       count: captureMap.get(date) || 0,
     })),
     monthlyCaptures,
+    utcHeatmap,
+    utcCalendar: calendarBuckets.map((date) => ({
+      date,
+      count: captureMap.get(date) || 0,
+    })),
+    eveningPctUtc: resourcesInRange > 0 ? Math.round((eveningCountUtc / resourcesInRange) * 100) : 0,
+    busiestUtcSlot,
   };
 }
 
@@ -676,26 +863,40 @@ export async function listAdminUsers(
   adminSupabase: SupabaseClient<Database>,
   filters: { role?: string; q?: string }
 ) {
-  const [profilesRes, rolesRes, testersRes, resourcesRes, collectionsRes] =
+  const [profiles, rolesRes, testersRes, resourceRows, collectionRows, activityRows] =
     await Promise.all([
-      adminSupabase
-        .from("profiles")
-        .select("id, full_name, email, role_title, created_at, updated_at")
-        .order("created_at", { ascending: false })
-        .limit(500),
+      fetchAllPages<{
+        id: string;
+        full_name: string | null;
+        email: string | null;
+        role_title: string | null;
+        created_at: string;
+        updated_at: string;
+      }>((from, to) =>
+        adminSupabase
+          .from("profiles")
+          .select("id, full_name, email, role_title, created_at, updated_at")
+          .order("created_at", { ascending: false })
+          .range(from, to)
+      ),
       adminSupabase.from("user_roles").select("user_id, role, created_at"),
       adminSupabase.from("beta_testers").select("user_id, normalized_email, status"),
-      adminSupabase.from("resources").select("user_id"),
-      adminSupabase.from("collections").select("user_id"),
+      fetchAllPages<{ user_id: string }>((from, to) =>
+        adminSupabase.from("resources").select("user_id").range(from, to)
+      ),
+      fetchAllPages<{ user_id: string }>((from, to) =>
+        adminSupabase.from("collections").select("user_id").range(from, to)
+      ),
+      fetchAllPages<{ user_id: string; created_at: string }>((from, to) =>
+        adminSupabase
+          .from("activity_events")
+          .select("user_id, created_at")
+          .order("created_at", { ascending: false })
+          .range(from, to)
+      ),
     ]);
 
-  if (
-    profilesRes.error ||
-    rolesRes.error ||
-    testersRes.error ||
-    resourcesRes.error ||
-    collectionsRes.error
-  ) {
+  if (rolesRes.error || testersRes.error) {
     throw new Error("Failed to load users.");
   }
 
@@ -709,16 +910,23 @@ export async function listAdminUsers(
     testerByEmail.set(t.normalized_email, t.status);
   }
   const resCounts = new Map<string, number>();
-  for (const r of resourcesRes.data || []) {
+  for (const r of resourceRows) {
     resCounts.set(r.user_id, (resCounts.get(r.user_id) || 0) + 1);
   }
   const colCounts = new Map<string, number>();
-  for (const c of collectionsRes.data || []) {
+  for (const c of collectionRows) {
     colCounts.set(c.user_id, (colCounts.get(c.user_id) || 0) + 1);
+  }
+  const lastActiveByUser = new Map<string, string>();
+  for (const ev of activityRows) {
+    const prev = lastActiveByUser.get(ev.user_id);
+    if (!prev || ev.created_at > prev) {
+      lastActiveByUser.set(ev.user_id, ev.created_at);
+    }
   }
 
   const needle = (filters.q || "").trim().toLowerCase();
-  return (profilesRes.data || [])
+  return profiles
     .map((p) => {
       const normalized = (p.email || "").trim().toLowerCase();
       return {
@@ -727,6 +935,7 @@ export async function listAdminUsers(
         email: p.email,
         created_at: p.created_at,
         updated_at: p.updated_at,
+        last_active_at: lastActiveByUser.get(p.id) || null,
         is_admin: adminSet.has(p.id),
         beta_status:
           testerByUserId.get(p.id) ||

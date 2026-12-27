@@ -740,6 +740,12 @@ export interface Database {
           total_count: number;
         }[];
       };
+      admin_history: {
+        Args: {
+          p_days: number;
+        };
+        Returns: Json;
+      };
     };
     Enums: {
       [_ in never]: never;

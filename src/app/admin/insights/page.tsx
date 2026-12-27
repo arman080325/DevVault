@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import type { AdminInsightsData } from "@/lib/admin/queries";
 import { DailyBarChart, DistributionBars } from "@/components/admin/admin-charts";
+import { LibraryHoursCalendar } from "@/components/admin/library-hours-calendar";
 
 export default function AdminInsightsPage() {
   const [range, setRange] = useState<7 | 30 | 90>(30);
@@ -34,29 +35,20 @@ export default function AdminInsightsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="v2-head">
         <div>
-          <h1
-            className="text-3xl font-medium tracking-tight text-[var(--ink)]"
-            style={{ fontFamily: "var(--font-serif)" }}
-          >
-            Library insights
-          </h1>
-          <p className="mt-1 text-sm text-[var(--muted)]">
-            Aggregate platform, category, and status totals across vaults. No individual links or notes are exposed.
+          <h1>Library insights</h1>
+          <p>
+            Aggregate platform, category, and status totals across vaults. All times UTC — no individual links or notes are exposed.
           </p>
         </div>
-        <div className="inline-flex rounded-lg border border-[var(--rule)] bg-[var(--surface)] p-1 text-xs">
+        <div className="v2-seg" role="group" aria-label="Insights range">
           {([7, 30, 90] as const).map((d) => (
             <button
               key={d}
               type="button"
               onClick={() => setRange(d)}
-              className={`rounded-md px-3 py-1.5 font-medium ${
-                range === d
-                  ? "bg-[var(--accent)] text-[var(--on-accent)]"
-                  : "text-[var(--muted)]"
-              }`}
+              aria-pressed={range === d}
             >
               {d}d
             </button>
@@ -74,21 +66,29 @@ export default function AdminInsightsPage() {
       {data && (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-4">
+            <div className="v2-glass-card">
               <p className="text-xs text-[var(--muted)]">Total resources</p>
               <p className="mt-1 font-mono text-2xl font-medium">{data.totalResources}</p>
             </div>
-            <div className="rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-4">
+            <div className="v2-glass-card">
               <p className="text-xs text-[var(--muted)]">Saved in last {range}d</p>
               <p className="mt-1 font-mono text-2xl font-medium">{data.resourcesInRange}</p>
             </div>
-            <div className="rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-4">
+            <div className="v2-glass-card">
               <p className="text-xs text-[var(--muted)]">Total collections</p>
               <p className="mt-1 font-mono text-2xl font-medium">{data.totalCollections}</p>
             </div>
           </div>
 
-          <section className="rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-5">
+          <LibraryHoursCalendar
+            rangeDays={range}
+            utcHeatmap={data.utcHeatmap}
+            utcCalendar={data.utcCalendar}
+            eveningPctUtc={data.eveningPctUtc}
+            busiestUtcSlot={data.busiestUtcSlot}
+          />
+
+          <section className="v2-glass-card">
             <h2 className="mb-3 text-sm font-semibold">Daily captures ({range}d)</h2>
             <DailyBarChart
               points={data.dailyCaptures}
@@ -98,22 +98,22 @@ export default function AdminInsightsPage() {
           </section>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <section className="rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-5">
+            <section className="v2-glass-card">
               <h2 className="mb-3 text-sm font-semibold">By platform</h2>
               <DistributionBars items={data.byPlatform} tone="var(--s1)" />
             </section>
-            <section className="rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-5">
+            <section className="v2-glass-card">
               <h2 className="mb-3 text-sm font-semibold">By category</h2>
               <DistributionBars items={data.byCategory} tone="var(--s2)" />
             </section>
-            <section className="rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-5">
+            <section className="v2-glass-card">
               <h2 className="mb-3 text-sm font-semibold">By status</h2>
               <DistributionBars items={data.byStatus} tone="var(--s3)" />
             </section>
           </div>
 
           {data.monthlyCaptures.length > 0 && (
-            <section className="rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-5">
+            <section className="v2-glass-card">
               <h2 className="mb-3 text-sm font-semibold">Monthly activity</h2>
               <DailyBarChart
                 points={data.monthlyCaptures.map((m) => ({

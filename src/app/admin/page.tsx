@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowRight } from "lucide-react";
@@ -12,6 +13,16 @@ import {
   GateChecklist,
   Sparkline,
 } from "@/components/admin/admin-charts";
+
+const OverviewReplay = dynamic(
+  () => import("@/components/admin/overview-replay").then((m) => m.OverviewReplay),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="v2-replay h-64 animate-pulse" aria-label="Loading replay" />
+    ),
+  }
+);
 
 export default function AdminOverviewPage() {
   const router = useRouter();
@@ -134,6 +145,13 @@ export default function AdminOverviewPage() {
               </p>
             </div>
           </div>
+
+          <OverviewReplay
+            range={range}
+            onRangeChange={setRange}
+            historyStatus={data.historyStatus}
+            history={data.history}
+          />
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <section className="v2-glass-card">

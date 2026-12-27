@@ -2,21 +2,13 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { AlertCircle } from "lucide-react";
+import { UsersOrbit, type OrbitUserItem } from "@/components/admin/users-orbit";
 
-interface UserRow {
-  id: string;
-  full_name: string | null;
-  email: string | null;
-  created_at: string;
-  updated_at: string;
-  is_admin: boolean;
-  beta_status: string | null;
-  resource_count: number;
-  collection_count: number;
-}
+type UserRow = OrbitUserItem;
 
 export default function AdminUsersPage() {
   const [items, setItems] = useState<UserRow[]>([]);
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [roleFilter, setRoleFilter] = useState("");
   const [q, setQ] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -47,16 +39,13 @@ export default function AdminUsersPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1
-          className="text-3xl font-medium tracking-tight text-[var(--ink)]"
-          style={{ fontFamily: "var(--font-serif)" }}
-        >
-          Users
-        </h1>
-        <p className="mt-1 text-sm text-[var(--muted)]">
-          Directory with aggregate counts only. Private resource titles, URLs, and notes are never queried.
-        </p>
+      <div className="v2-head">
+        <div>
+          <h1>Users</h1>
+          <p>
+            Directory and activity orbit using aggregate counts only. Private resource titles, URLs, and notes are never queried.
+          </p>
+        </div>
       </div>
 
       {error && (
@@ -86,7 +75,15 @@ export default function AdminUsersPage() {
         </select>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-[var(--rule)] bg-[var(--surface)]">
+      {!loading && (
+        <UsersOrbit
+          users={items}
+          selectedUserId={selectedUserId}
+          onSelectUser={(id) => setSelectedUserId(id)}
+        />
+      )}
+
+      <div className="v2-glass-card overflow-x-auto p-0">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-[var(--rule)] bg-[var(--sunken)]/50 text-[var(--muted)]">
             <tr>
@@ -113,7 +110,13 @@ export default function AdminUsersPage() {
               </tr>
             ) : (
               items.map((u) => (
-                <tr key={u.id} className="hover:bg-[var(--sunken)]/30">
+                <tr
+                  key={u.id}
+                  onClick={() => setSelectedUserId(u.id)}
+                  className={`cursor-pointer hover:bg-[var(--sunken)]/30 ${
+                    selectedUserId === u.id ? "bg-[var(--accent-soft)]/45" : ""
+                  }`}
+                >
                   <td className="px-4 py-2.5">
                     <p className="font-medium text-[var(--ink)]">{u.full_name || "—"}</p>
                     <p className="text-[11px] text-[var(--muted)]">{u.email || u.id}</p>

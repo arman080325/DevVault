@@ -1003,6 +1003,471 @@
   }
 }
 
+/* ==========================================================================
+   Stage 2 — Overview Replay, Users Orbit, UTC Hours & Calendar
+   ========================================================================== */
+
+.v2-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.v2-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.v2-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.v2-replay {
+  background: var(--glass-card);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid var(--glass-border);
+  border-radius: 18px;
+  box-shadow: var(--card-shadow);
+  padding: 20px 24px 18px;
+}
+
+.v2-rp-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  margin-bottom: 18px;
+}
+
+.v2-rp-h h2 {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 25px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.v2-rp-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: 140px 210px minmax(0, 1fr);
+  gap: 0 min(5vw, 64px);
+  align-items: center;
+}
+
+.v2-rp-cv {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.v2-rp-src {
+  position: relative;
+  z-index: 2;
+}
+
+.v2-rp-src li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 44px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 13px;
+}
+
+.v2-rp-src li:last-child {
+  border: 0;
+}
+
+.v2-rp-src b {
+  margin-left: auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.v2-rp-door {
+  position: relative;
+  width: 210px;
+  height: 210px;
+  z-index: 2;
+  margin-inline: auto;
+}
+
+.v2-rp-door svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.v2-rp-door .plate {
+  fill: var(--surface);
+  stroke: var(--ink);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+
+.v2-rp-door .rim {
+  fill: none;
+  stroke: var(--rule-strong);
+  stroke-width: 1;
+}
+
+.v2-rp-door .bolts {
+  fill: var(--rule-strong);
+}
+
+.v2-rp-door .tk {
+  fill: none;
+  stroke: var(--rule-strong);
+  stroke-width: 2;
+  opacity: 0.5;
+}
+
+.v2-rp-door .tk.on {
+  stroke: var(--accent);
+  stroke-width: 3;
+  opacity: 1;
+}
+
+.v2-rp-door .hand {
+  transform-origin: 100px 100px;
+}
+
+.v2-rp-door .hand path {
+  fill: var(--ink);
+}
+
+.v2-rp-door p {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.v2-rp-door strong {
+  display: block;
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 32px;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+
+.v2-rp-case {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 20px;
+}
+
+.v2-rp-case .shelf {
+  height: 62px;
+  border-bottom: 3px solid color-mix(in srgb, var(--book) 75%, var(--ink));
+}
+
+.v2-rp-case p {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 5px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.v2-rp-case p span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+.v2-rp-case b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.v2-rp-line {
+  position: relative;
+  height: 82px;
+  margin-top: 8px;
+}
+
+.v2-rp-bars {
+  position: absolute;
+  inset: 24px 0 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  border-bottom: 1px solid var(--rule-strong);
+}
+
+.v2-rp-bars i {
+  flex: 1;
+  background: var(--rule);
+  border-radius: 2px 2px 0 0;
+}
+
+.v2-rp-bars .on {
+  background: color-mix(in srgb, var(--s1) 48%, var(--surface));
+}
+
+.v2-rp-bars .here {
+  background: var(--s1);
+}
+
+.v2-rp-line input[type="range"] {
+  position: absolute;
+  inset: 24px 0 0;
+  width: 100%;
+  height: 58px;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+  z-index: 2;
+}
+
+.v2-rp-line:has(input:focus-visible) .v2-rp-bars {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.v2-rp-head {
+  position: absolute;
+  top: 20px;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.v2-rp-head::after {
+  content: "";
+  position: absolute;
+  left: -5px;
+  bottom: -6px;
+  width: 12px;
+  height: 12px;
+  background: var(--ink);
+  clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%);
+}
+
+.v2-rf {
+  position: absolute;
+  top: 0;
+  width: 22px;
+  height: 22px;
+  margin-left: -11px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  background: var(--sunken);
+  color: var(--ink);
+  z-index: 3;
+  transition: transform 180ms var(--ease-out);
+}
+
+.v2-rf.alarm {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.v2-rf.at {
+  transform: scale(1.2);
+  background: var(--ink);
+  color: var(--canvas);
+}
+
+.v2-rf.alarm.at {
+  background: var(--bad);
+  color: var(--surface);
+}
+
+.v2-rp-story {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  align-items: center;
+  min-height: 48px;
+  padding: 12px 0 4px;
+  font-size: 13px;
+}
+
+.v2-rp-figs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.v2-rp-figs dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.v2-rp-figs dd {
+  font-family: var(--mono);
+  font-size: 22px;
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.v2-rp-figs small {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Users Orbit */
+.v2-orb-r {
+  fill: none;
+  stroke: var(--rule);
+  stroke-width: 1.5;
+}
+
+.v2-orb-r.d45 {
+  fill: color-mix(in srgb, var(--warn-bg) 55%, transparent);
+}
+
+.v2-orb-r.d14 {
+  fill: var(--canvas);
+  stroke: var(--rule-strong);
+  stroke-dasharray: 4 5;
+}
+
+.v2-orb-c path {
+  fill: var(--accent);
+}
+
+.v2-orb-c path + path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.v2-orb {
+  stroke: var(--canvas);
+  stroke-width: 1.5;
+  cursor: pointer;
+  transition: stroke-width 150ms var(--ease-out);
+}
+
+.v2-orb.lost {
+  stroke: var(--ink);
+  stroke-width: 2.2;
+}
+
+.v2-orb:hover,
+.v2-orb.selected {
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+
+.v2-orb.enter {
+  animation: v2OrbDrift 900ms calc(var(--i, 0) * 12ms) var(--ease-out) backwards;
+}
+
+@keyframes v2OrbDrift {
+  from {
+    transform: translate(var(--dx, 0px), var(--dy, 0px));
+    opacity: 0;
+  }
+}
+
+/* UTC Hours Heatmap & Calendar */
+.v2-hours {
+  display: grid;
+  grid-template-columns: 34px repeat(24, minmax(0, 1fr));
+  gap: 2px;
+  align-items: center;
+}
+
+.v2-hours small {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.v2-hours i {
+  height: 24px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--s2) var(--k, 0%), var(--sunken));
+}
+
+.v2-hours i:hover {
+  outline: 2px solid var(--ink);
+}
+
+.v2-cal {
+  display: grid;
+  grid-template-columns: 34px repeat(11, minmax(0, 1fr));
+  gap: 4px;
+  align-items: center;
+}
+
+.v2-cal small {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.v2-cal i {
+  height: 23px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--s1) var(--k, 0%), var(--sunken));
+}
+
+.v2-cal i:hover {
+  outline: 2px solid var(--ink);
+}
+
+@media (max-width: 1040px) {
+  .v2-rp-stage {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+    justify-items: center;
+  }
+  .v2-rp-src {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
+    gap: 4px;
+  }
+  .v2-rp-src li {
+    flex-direction: column;
+    justify-content: center;
+    height: auto;
+    border: 0;
+    gap: 2px;
+    padding: 4px 2px;
+  }
+  .v2-rp-src b {
+    margin: 0;
+  }
+  .v2-rp-case {
+    width: 100%;
+  }
+}
+
 @media (max-width: 720px) {
   .v2-trays {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1028,6 +1493,18 @@
   .v2-finds button {
     grid-template-columns: 84px minmax(0, 1fr) 16px;
     gap: 14px;
+  }
+  .v2-rp-figs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .v2-rp-src span {
+    display: none;
+  }
+  .v2-hours {
+    gap: 1px;
+  }
+  .v2-hours small {
+    font-size: 10px;
   }
 }
 
