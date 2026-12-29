@@ -201,11 +201,19 @@ function DashboardContent() {
     isMountedRef.current = true;
 
     try {
-      const savedTheme = localStorage.getItem("devvault-theme") as "light" | "dark" | null;
-      const activeTheme = urlTheme || savedTheme;
-      if (activeTheme) {
-        setTheme(activeTheme);
-        if (activeTheme === "dark") {
+      const savedTheme = localStorage.getItem("devvault-theme");
+      const rawTheme = urlTheme || savedTheme;
+      if (rawTheme) {
+        const resolved: "light" | "dark" =
+          rawTheme === "system"
+            ? window.matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light"
+            : rawTheme === "dark"
+              ? "dark"
+              : "light";
+        setTheme(resolved);
+        if (resolved === "dark") {
           document.documentElement.classList.add("dark");
           document.documentElement.classList.remove("light");
         } else {

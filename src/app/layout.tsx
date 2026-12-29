@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { ServiceWorkerRegister } from "@/components/pwa/service-worker-register";
 import { PWAInstallProvider } from "@/components/pwa/pwa-install-provider";
+import { WebVitalsReporter } from "@/components/shared/web-vitals-reporter";
 
 export const metadata: Metadata = {
   title: "DevVault — Personal Developer Knowledge Management",
@@ -102,6 +103,7 @@ export default function RootLayout({
         <PWAInstallProvider>
           {children}
         </PWAInstallProvider>
+        <WebVitalsReporter />
         <ServiceWorkerRegister />
       </body>
     </html>

@@ -304,13 +304,6 @@ export async function handleResendWebhook(
     deps
   );
 
-  if (telemetryRes.status === "duplicate") {
-    return NextResponse.json(
-      { received: true, deduplicated: true, type: eventType },
-      { status: 200, headers: NO_STORE_HEADERS }
-    );
-  }
-
   if (telemetryRes.status === "failed") {
     return NextResponse.json(
       {
@@ -333,7 +326,7 @@ export async function handleResendWebhook(
       { status: 503, headers: NO_STORE_HEADERS }
     );
   }
-  if (claim.status === "duplicate" && telemetryRes.status !== "persisted") {
+  if (claim.status === "duplicate") {
     return NextResponse.json(
       { received: true, deduplicated: true, type: eventType },
       { status: 200, headers: NO_STORE_HEADERS }

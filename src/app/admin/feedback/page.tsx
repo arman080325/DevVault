@@ -118,6 +118,7 @@ export default function AdminFeedbackPage() {
   }, [loadList]);
 
   const detailReqSeqRef = useRef(0);
+  const selectedIdRef = useRef<string | null>(null);
 
   const loadDetailById = useCallback(async (id: string) => {
     const seq = ++detailReqSeqRef.current;
@@ -128,17 +129,18 @@ export default function AdminFeedbackPage() {
       });
       if (!res.ok) throw new Error("Unable to load report details.");
       const json = (await res.json()) as FeedbackDetail;
-      if (detailReqSeqRef.current !== seq) return;
+      if (detailReqSeqRef.current !== seq || selectedIdRef.current !== id) return;
       setDetail(json);
       setNotesDraft(json.feedback.admin_notes || "");
     } catch (err) {
-      if (detailReqSeqRef.current === seq) {
+      if (detailReqSeqRef.current === seq && selectedIdRef.current === id) {
         setError(err instanceof Error ? err.message : "Unable to load detail.");
       }
     }
   }, []);
 
   useEffect(() => {
+    selectedIdRef.current = selectedId;
     if (!selectedId) {
       detailReqSeqRef.current++;
       setDetail(null);
@@ -213,7 +215,7 @@ export default function AdminFeedbackPage() {
       }
       setNotice(`Marked "${item.title}" as ${nextStatus.replace("_", " ")} and logged.`);
       loadList();
-      if (selectedId === item.id) {
+      if (selectedIdRef.current === item.id) {
         void loadDetailById(item.id);
       }
       return { ok: true, updatedAt: json?.feedback?.updated_at };
@@ -251,7 +253,7 @@ export default function AdminFeedbackPage() {
       }
       setNotice(`Reverted to ${entry.previousStatus.replace("_", " ")} (audited).`);
       loadList();
-      if (selectedId === entry.id) {
+      if (selectedIdRef.current === entry.id) {
         void loadDetailById(entry.id);
       }
       return { ok: true, updatedAt: json?.feedback?.updated_at };

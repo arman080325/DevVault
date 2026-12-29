@@ -149,6 +149,7 @@ async function run() {
   const healthJson = await healthRes.json();
   assert.equal(healthJson.stage3.emailEvents.status, "ready");
   assert.equal(healthJson.stage3.emailEvents.counts.delivered, 1200, "must paginate past 1000 rows");
+  assert.equal(healthJson.stage3.emailEvents.truncated, false);
   assert.equal(healthJson.stage3.heartbeats.status, "migration_pending");
   assert.equal(healthJson.stage3.pageVitals.status, "error", "must distinguish genuine DB error from migration_pending");
   console.log("  ✓ [3] handleAdminHealth paginates >1000 rows and distinguishes error vs migration_pending");
@@ -228,6 +229,14 @@ async function run() {
     assert.equal(dupRes.status, 200);
     assert.equal((await dupRes.json()).deduplicated, true);
     assert.equal(insertedEvents.length, 1);
+
+    // Retry when email_events already exists (duplicate) but app_settings claim was not yet recorded
+    insertedEvents.push({ provider_event_id: "msg_partial_retry", event: "delivered" });
+    const claimsBeforePartialRetry = claimedKeys.size;
+    const partialRetryRes = await webhook.handleResendWebhook(mkWhReq("msg_partial_retry"), whDeps);
+    assert.equal(partialRetryRes.status, 200);
+    assert.equal((await partialRetryRes.json()).deduplicated, undefined, "first claim after telemetry duplicate must not report deduplicated: true");
+    assert.equal(claimedKeys.size, claimsBeforePartialRetry + 1, "must claim app_settings after telemetry duplicate");
   } finally {
     if (prevHashSecret === undefined) delete process.env.EMAIL_HASH_SECRET;
     else process.env.EMAIL_HASH_SECRET = prevHashSecret;

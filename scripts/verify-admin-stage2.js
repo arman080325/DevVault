@@ -163,13 +163,23 @@ async function run() {
   assert.equal(allPaged.length, 2500, "must fetch all pages past 1,000 rows");
   assert.equal(notTruncated, false);
 
-  const fullPage = Array.from({ length: 1000 }, (_, i) => ({ id: i }));
-  const { items: capRows, truncated: isTruncated } = await queries.fetchAllPages(async () => ({
-    data: fullPage,
+  // Exact 50,000 rows must NOT be marked truncated (1-row probe returns empty)
+  const exact50k = Array.from({ length: 50000 }, (_, i) => ({ id: i }));
+  const { items: exactRows, truncated: exactTruncated } = await queries.fetchAllPages(async (from, to) => ({
+    data: exact50k.slice(from, to + 1),
+    error: null,
+  }));
+  assert.equal(exactRows.length, 50000);
+  assert.equal(exactTruncated, false, "exact 50,000 rows must not be flagged as truncated");
+
+  // 50,001 rows MUST be marked truncated (1-row probe returns 1 row)
+  const over50k = Array.from({ length: 50001 }, (_, i) => ({ id: i }));
+  const { items: capRows, truncated: isTruncated } = await queries.fetchAllPages(async (from, to) => ({
+    data: over50k.slice(from, to + 1),
     error: null,
   }));
   assert.equal(capRows.length, 50000);
-  assert.equal(isTruncated, true, "must flag truncated when scan cap is reached");
+  assert.equal(isTruncated, true, "must flag truncated when >50,000 rows exist");
   console.log("  ✓ [3] fetchAllPages paginates cleanly past 1,000-row cap and reports truncation");
 
   // [4] listAdminUsers real activity_events & Worth winning back threshold

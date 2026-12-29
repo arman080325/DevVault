@@ -68,12 +68,20 @@ function AppShellContent({
   React.useEffect(() => {
     try {
       const urlParams = new URLSearchParams(window.location.search);
-      const urlTheme = urlParams.get("theme") as "light" | "dark" | null;
-      const savedTheme = localStorage.getItem("devvault-theme") as "light" | "dark" | null;
-      const activeTheme = urlTheme || savedTheme || "light";
+      const urlTheme = urlParams.get("theme");
+      const savedTheme = localStorage.getItem("devvault-theme");
+      const rawTheme = urlTheme || savedTheme || "light";
+      const resolvedTheme: "light" | "dark" =
+        rawTheme === "system"
+          ? window.matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light"
+          : rawTheme === "dark"
+            ? "dark"
+            : "light";
 
-      setInternalTheme(activeTheme);
-      if (activeTheme === "dark") {
+      setInternalTheme(resolvedTheme);
+      if (resolvedTheme === "dark") {
         document.documentElement.classList.add("dark");
         document.documentElement.classList.remove("light");
       } else {

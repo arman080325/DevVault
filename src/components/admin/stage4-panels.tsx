@@ -132,14 +132,18 @@ export function Stage4Panels({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
+        const shouldRefresh =
+          res.status === 409 ||
+          res.status === 503 ||
+          json?.code === "AUDIT_PERSISTENCE_FAILED";
         setQuotaMessage({
           kind: "err",
           text:
             res.status === 409
               ? "Plan limits were updated elsewhere. Refreshing latest values..."
-              : json.message || "Unable to save plan limits.",
+              : json?.message || "Unable to save plan limits.",
         });
-        onRefresh();
+        if (shouldRefresh) onRefresh();
         return;
       }
       setQuotaMessage({ kind: "ok", text: "Plan limits saved and audited." });

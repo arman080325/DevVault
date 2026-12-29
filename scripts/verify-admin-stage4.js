@@ -47,6 +47,12 @@ function createMockSupabase(opts = {}) {
     { size_bytes: 1024 * 1024 },
     { size_bytes: 512 * 1024 },
   ];
+  const emailEventRows = opts.emailEventRows ?? [
+    { message_id: "msg-1" },
+    { message_id: "msg-1" },
+    { message_id: "msg-2" },
+    { message_id: "msg-3" },
+  ];
   const settingsStore = new Map(Object.entries(opts.settingsByKey || {}));
   const settingsErrors = opts.settingsErrors || {};
   const auditInsertError = opts.auditInsertError || null;
@@ -74,6 +80,12 @@ function createMockSupabase(opts = {}) {
         if (table === "beta_feedback_attachments") {
           return Promise.resolve({
             data: attachmentRows.slice(from, to + 1),
+            error: null,
+          });
+        }
+        if (table === "email_events") {
+          return Promise.resolve({
+            data: emailEventRows.slice(from, to + 1),
             error: null,
           });
         }
@@ -177,6 +189,7 @@ async function run() {
   assert.equal(unconf.limitsUpdatedAt, null);
   assert.equal(unconf.storageStatus, "ready");
   assert.equal(unconf.limits.find((l) => l.id === "users").used, 12);
+  assert.equal(unconf.limits.find((l) => l.id === "emails_30d").used, 3, "must count distinct message_ids, not 4 lifecycle events");
   assert.equal(unconf.limits.find((l) => l.id === "storage_mb").used, 1.5);
   assert.equal(unconf.backups.status, "not_configured");
   assert.equal(unconf.backups.restoreSupported, false);
@@ -218,7 +231,10 @@ async function run() {
         select() { return this; },
         gte() { return this; },
         order() { return this; },
-        range: async () => ({ data: null, error: { code: "57014", message: "timeout" } }),
+        range: async () =>
+          table === "email_events"
+            ? { data: null, error: { code: "42P01", message: "does not exist" } }
+            : { data: null, error: { code: "57014", message: "timeout" } },
         then(resolve) {
           if (table === "email_events") {
             return Promise.resolve({ count: null, error: { code: "42P01", message: "does not exist" } }).then(resolve);

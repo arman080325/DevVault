@@ -3,7 +3,7 @@ import { z } from "zod";
 import { type SupabaseClient, type User } from "@supabase/supabase-js";
 import { type Database } from "@/lib/supabase/types";
 import { type AuditWriteResult, getActorDisplayName, recordAuditLog } from "@/lib/admin/audit";
-import { isMissingFunctionError, isMissingRelationError } from "@/lib/admin/queries";
+import { fetchAllPages, isMissingFunctionError, isMissingRelationError } from "@/lib/admin/queries";
 
 export type Stage4SectionStatus = "configured" | "not_configured" | "error";
 export type Stage4StorageStatus = "ready" | "truncated" | "error";
@@ -183,6 +183,42 @@ async function aggregateAttachmentBytes(
   return { bytes, status: "truncated" };
 }
 
+async function countDistinctEmailMessages30d(
+  adminSupabase: SupabaseClient<Database>,
+  since30d: string
+): Promise<{ used: number | null; usedStatus: Stage4MetricStatus }> {
+  let missing = false;
+  let failed = false;
+  try {
+    const { items } = await fetchAllPages<{ message_id: string }>(async (from, to) => {
+      const res = await adminSupabase
+        .from("email_events")
+        .select("message_id")
+        .gte("created_at", since30d)
+        .order("created_at", { ascending: false })
+        .range(from, to);
+      if (res.error) {
+        if (isMissingRelationError(res.error)) missing = true;
+        else failed = true;
+        return { data: null, error: res.error };
+      }
+      return res;
+    });
+    if (missing) return { used: null, usedStatus: "migration_pending" };
+    if (failed) return { used: null, usedStatus: "error" };
+    const uniqueMessages = new Set<string>();
+    for (const row of items) {
+      if (typeof row.message_id === "string" && row.message_id.trim()) {
+        uniqueMessages.add(row.message_id);
+      }
+    }
+    return { used: uniqueMessages.size, usedStatus: "ready" };
+  } catch {
+    if (missing) return { used: null, usedStatus: "migration_pending" };
+    return { used: null, usedStatus: "error" };
+  }
+}
+
 export async function getStage4Overview(
   adminSupabase: SupabaseClient<Database>
 ): Promise<Stage4OverviewData> {
@@ -205,7 +241,7 @@ export async function getStage4Overview(
     attachAgg,
     limitsSettingRes,
     backupsSettingRes,
-    emailEventsRes,
+    emailMessagesAgg,
   ] = await Promise.all([
     safeQuery(() => adminSupabase.from("profiles").select("id", { count: "exact", head: true }), queryErrorCount),
     safeQuery(() => adminSupabase.from("resources").select("id", { count: "exact", head: true }), queryErrorCount),
@@ -219,16 +255,13 @@ export async function getStage4Overview(
       () => settingsDb.from("app_settings").select("value, updated_at").eq("key", "admin_backup_records").maybeSingle(),
       queryErrorSingle
     ),
-    safeQuery(
-      () => adminSupabase.from("email_events").select("id", { count: "exact", head: true }).gte("created_at", since30d),
-      queryErrorCount
-    ),
+    countDistinctEmailMessages30d(adminSupabase, since30d),
   ]);
 
   const usageById: Record<string, { used: number | null; usedStatus: Stage4MetricStatus }> = {
     users: resolveCountMetric(profilesCountRes),
     resources: resolveCountMetric(resourcesCountRes),
-    emails_30d: resolveCountMetric(emailEventsRes),
+    emails_30d: emailMessagesAgg,
     storage_mb:
       attachAgg.status === "error"
         ? { used: null, usedStatus: "error" }

@@ -14,7 +14,7 @@
 ### 1.1 Target Verification & History Reconciliation
 Before running any migration:
 1. Confirm the active Supabase project ref is `jjzwpydspnhpoxhckeko` and environment is production (not local `127.0.0.1:54322` and not a staging branch).
-2. Follow [DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md](DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md): **do not run `supabase db push` blindly** because the 24 existing `main` migrations are present in the live schema (7 recorded under MCP timestamps + 17 pre-tracking), not under repo filename prefixes.
+2. Follow [DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md](DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md): **do not run `supabase db push` blindly** because the 24 existing `main` migrations are already present in the live schema (7 recorded under MCP timestamps + 17 pre-tracking core migrations), not under repo filename prefixes. Under the verified-schema exception in that reconciliation plan, those 17 pre-tracking core migrations are confirmed present in `jjzwpydspnhpoxhckeko` and are **not** treated as unapplied pending migrations once schema parity is verified.
 3. Confirm **only** the following three PR #49 migrations are pending:
    1. `20261227000000_create_admin_history_rpc.sql` (Stage 2)
    2. `20261227010000_create_admin_stage3_telemetry.sql` (Stage 3)
@@ -44,7 +44,7 @@ After applying all three migrations, verify in production SQL:
 ### 1.4 Database Stop Conditions
 **STOP immediately without applying or proceeding** if:
 - Target project ref does not match `jjzwpydspnhpoxhckeko`.
-- Migration history is inconsistent or any unexpected migration is pending or missing.
+- Migration history has unverified discrepancies outside the reconciled 24 `main` migrations documented in [DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md](DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md), or any unexpected PR #49/feature migration is pending or missing.
 - Backup verification (Section 2) has not been completed and confirmed restorable.
 - Either migration fails partway through or post-migration RLS/grant checks fail.
 

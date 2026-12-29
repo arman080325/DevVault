@@ -90,6 +90,7 @@ export async function handleAdminHealth(
   // Stage 3 persistent telemetry (distinguishes missing relation vs genuine DB error per panel)
   type TelemetryStatus = "ready" | "migration_pending" | "error";
   let emailEventsStatus: TelemetryStatus = "ready";
+  let emailEventsTruncated = false;
   const emailCounts = { accepted: 0, delivered: 0, bounced: 0, complained: 0, failed: 0 };
   try {
     const sinceIso = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
@@ -108,6 +109,7 @@ export async function handleAdminHealth(
       }
       return res;
     });
+    emailEventsTruncated = evResult.truncated;
     for (const row of evResult.items) {
       if (row.event in emailCounts) {
         emailCounts[row.event as keyof typeof emailCounts]++;
@@ -143,6 +145,7 @@ export async function handleAdminHealth(
   }
 
   let vitalsStatus: TelemetryStatus = "ready";
+  let vitalsTruncated = false;
   const vitalsSummary: Array<{
     route: string;
     device: "phone" | "desktop";
@@ -172,6 +175,7 @@ export async function handleAdminHealth(
       }
       return res;
     });
+    vitalsTruncated = vResult.truncated;
     const grouped = new Map<string, number[]>();
     for (const r of vResult.items) {
       const key = `${r.route}|${r.device}|${r.metric}`;
@@ -228,9 +232,9 @@ export async function handleAdminHealth(
       },
       envKeys,
       stage3: {
-        emailEvents: { status: emailEventsStatus, counts: emailCounts },
+        emailEvents: { status: emailEventsStatus, truncated: emailEventsTruncated, counts: emailCounts },
         heartbeats: { status: heartbeatsStatus, recent: heartbeats },
-        pageVitals: { status: vitalsStatus, summary: vitalsSummary },
+        pageVitals: { status: vitalsStatus, truncated: vitalsTruncated, summary: vitalsSummary },
       },
       stage4,
     },

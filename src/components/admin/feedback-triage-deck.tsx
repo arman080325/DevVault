@@ -2,6 +2,12 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RotateCcw, Eye, Paperclip } from "lucide-react";
+import {
+  applyTriageSuccess,
+  applyUndoResult,
+  buildOrderedTriageDeck,
+  type TriageUndoEntry,
+} from "@/components/admin/feedback-triage-state";
 
 export interface TriageCardItem {
   id: string;
@@ -19,14 +25,6 @@ export interface TriageCardItem {
 }
 
 type TriageAction = "triaged" | "in_progress" | "wont_fix" | "later";
-
-interface UndoEntry {
-  id: string;
-  title: string;
-  previousStatus: string;
-  nextStatus: string;
-  updatedAt: string;
-}
 
 interface FeedbackTriageDeckProps {
   items: TriageCardItem[];
@@ -64,7 +62,7 @@ export function FeedbackTriageDeck({
 }: FeedbackTriageDeckProps) {
   const [laterOrder, setLaterOrder] = useState<string[]>([]);
   const [triagedInPass, setTriagedInPass] = useState<string[]>([]);
-  const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
+  const [undoStack, setUndoStack] = useState<TriageUndoEntry[]>([]);
   const [drag, setDrag] = useState<{
     dx: number;
     dy: number;
@@ -81,21 +79,10 @@ export function FeedbackTriageDeck({
     vx: number;
   } | null>(null);
 
-  const orderedDeck = useMemo(() => {
-    const triagedSet = new Set(triagedInPass);
-    const remaining = items.filter((x) => !triagedSet.has(x.id));
-    const open = remaining.filter(
-      (x) => x.status === "new" || x.status === "triaged" || x.status === "in_progress"
-    );
-    const pool = open.length > 0 ? open : remaining;
-    if (laterOrder.length === 0) return pool;
-    const rank = new Map(laterOrder.map((id, idx) => [id, idx]));
-    return [...pool].sort((a, b) => {
-      const ra = rank.has(a.id) ? (rank.get(a.id) ?? 0) + 1 : 0;
-      const rb = rank.has(b.id) ? (rank.get(b.id) ?? 0) + 1 : 0;
-      return ra - rb;
-    });
-  }, [items, laterOrder, triagedInPass]);
+  const orderedDeck = useMemo(
+    () => buildOrderedTriageDeck(items, laterOrder, triagedInPass),
+    [items, laterOrder, triagedInPass]
+  );
 
   const topCard = orderedDeck[0] ?? null;
 
@@ -127,21 +114,19 @@ export function FeedbackTriageDeck({
 
       const result = await onTriage(topCard, action);
       if (result.ok && result.updatedAt) {
-        setTriagedInPass((prev) => (prev.includes(topCard.id) ? prev : [...prev, topCard.id]));
-        setUndoStack((prev) => [
-          {
-            id: topCard.id,
-            title: topCard.title,
-            previousStatus: topCard.status,
-            nextStatus: action,
-            updatedAt: result.updatedAt!,
-          },
-          ...prev.slice(0, 7),
-        ]);
+        const nextState = applyTriageSuccess(
+          triagedInPass,
+          undoStack,
+          topCard,
+          action,
+          result.updatedAt
+        );
+        setTriagedInPass(nextState.triagedInPass);
+        setUndoStack(nextState.undoStack);
       }
       setDrag({ dx: 0, dy: 0, active: false, flying: null });
     },
-    [onTriage, saving, topCard]
+    [onTriage, saving, topCard, triagedInPass, undoStack]
   );
 
   useEffect(() => {
@@ -235,15 +220,10 @@ export function FeedbackTriageDeck({
       previousStatus: last.previousStatus,
       updatedAt: last.updatedAt,
     });
+    const nextState = applyUndoResult(triagedInPass, undoStack, last.id, res);
     if (res.ok) {
-      setTriagedInPass((prev) => prev.filter((id) => id !== last.id));
-      setUndoStack((prev) => {
-        const rest = prev.slice(1);
-        if (!res.updatedAt) return rest;
-        return rest.map((entry) =>
-          entry.id === last.id ? { ...entry, updatedAt: res.updatedAt! } : entry
-        );
-      });
+      setTriagedInPass(nextState.triagedInPass);
+      setUndoStack(nextState.undoStack);
     }
   };
 

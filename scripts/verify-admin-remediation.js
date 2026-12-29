@@ -15,9 +15,14 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const jitiFactory = require("jiti");
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+const jiti = jitiFactory(__filename, {
+  alias: { "@": path.join(ROOT, "src") },
+});
+const triageState = jiti(path.join(ROOT, "src/components/admin/feedback-triage-state.ts"));
 
 function run() {
   console.log("\nDevVault Admin Console V2 — Remediation Verification Suite\n");
@@ -35,54 +40,70 @@ function run() {
   assert.match(remSql, /GRANT EXECUTE ON FUNCTION public\.save_admin_plan_limits.*TO service_role/);
   console.log("  ✓ [1] Remediation migration defines status history, trigger, coverage, and atomic plan-limits RPC");
 
-  // [2] Section C: Feedback Triage & Undo state machine simulation + source contracts
+  // [2] Section C: Exercise actual production triage/undo state helpers + source contracts
   const fbPage = read("src/app/admin/feedback/page.tsx");
   const deckSrc = read("src/components/admin/feedback-triage-deck.tsx");
+  const stateSrc = read("src/components/admin/feedback-triage-state.ts");
   assert.match(fbPage, /detailReqSeqRef/);
+  assert.match(fbPage, /selectedIdRef/);
   assert.match(fbPage, /loadDetailById\(item\.id\)/);
   assert.match(fbPage, /loadDetailById\(entry\.id\)/);
   assert.match(fbPage, /Network error while updating feedback/);
   assert.match(fbPage, /Network error while undoing triage/);
-  assert.match(deckSrc, /triagedInPass/);
-  assert.match(deckSrc, /entry\.id === last\.id \? \{ \.\.\.entry, updatedAt: res\.updatedAt! \} : entry/);
+  assert.match(deckSrc, /applyTriageSuccess/);
+  assert.match(deckSrc, /applyUndoResult/);
+  assert.match(deckSrc, /buildOrderedTriageDeck/);
+  assert.match(stateSrc, /entry\.id === targetId \? \{ \.\.\.entry, updatedAt: res\.updatedAt! \} : entry/);
   assert.match(deckSrc, /if \(!topCard\)[\s\S]*undoStack\.length > 0/);
 
-  // Simulate All-statuses advance, consecutive triage, reverse-order Undo, failed Undo, empty filtered queue
-  let items = [
-    { id: "fb1", status: "new", updated_at: "t0" },
-    { id: "fb2", status: "new", updated_at: "t0" },
+  const items = [
+    { id: "fb1", title: "First", status: "new", updated_at: "t0" },
+    { id: "fb2", title: "Second", status: "new", updated_at: "t0" },
   ];
   let triagedInPass = [];
   let undoStack = [];
-  const nextTop = () => items.filter((x) => !triagedInPass.includes(x.id))[0] ?? null;
 
-  // Triage fb1 -> triaged (t1), then Undo? Wait: consecutive actions on same report:
-  // Suppose fb1 is triaged -> t1, then edited via detail or triaged again if in queue:
-  undoStack.unshift({ id: "fb1", previousStatus: "new", nextStatus: "triaged", updatedAt: "t1" });
-  triagedInPass.push("fb1");
-  assert.equal(nextTop().id, "fb2", "All-statuses triage must advance past fb1");
+  // Triage fb1 -> triaged (t1) using actual production helper
+  ({ triagedInPass, undoStack } = triageState.applyTriageSuccess(
+    triagedInPass,
+    undoStack,
+    items[0],
+    "triaged",
+    "t1"
+  ));
+  const afterFirst = triageState.buildOrderedTriageDeck(items, [], triagedInPass);
+  assert.equal(afterFirst[0].id, "fb2", "All-statuses triage must advance past fb1");
 
-  // Consecutive action token on fb1 (simulating two actions on fb1)
-  undoStack.unshift({ id: "fb1", previousStatus: "triaged", nextStatus: "in_progress", updatedAt: "t2" });
+  // Consecutive action token on fb1
+  ({ triagedInPass, undoStack } = triageState.applyTriageSuccess(
+    triagedInPass,
+    undoStack,
+    { id: "fb1", title: "First", status: "triaged" },
+    "in_progress",
+    "t2"
+  ));
 
   // Failed Undo retains undoStack
-  const failedUndoOk = false;
-  if (failedUndoOk) undoStack.shift();
+  ({ triagedInPass, undoStack } = triageState.applyUndoResult(
+    triagedInPass,
+    undoStack,
+    "fb1",
+    { ok: false }
+  ));
   assert.equal(undoStack.length, 2, "Failed Undo must retain undoStack");
 
   // Successful Undo #1 returns updatedAt "t3" and refreshes remaining fb1 token
-  const undoRes1 = { ok: true, updatedAt: "t3" };
-  const last1 = undoStack[0];
-  if (undoRes1.ok) {
-    triagedInPass = triagedInPass.filter((id) => id !== last1.id);
-    undoStack = undoStack
-      .slice(1)
-      .map((e) => (e.id === last1.id ? { ...e, updatedAt: undoRes1.updatedAt } : e));
-  }
+  ({ triagedInPass, undoStack } = triageState.applyUndoResult(
+    triagedInPass,
+    undoStack,
+    "fb1",
+    { ok: true, updatedAt: "t3" }
+  ));
   assert.equal(undoStack.length, 1);
   assert.equal(undoStack[0].updatedAt, "t3", "Remaining undo token for fb1 must get new updatedAt");
-  assert.equal(nextTop().id, "fb1", "Undone card must return to queue");
-  console.log("  ✓ [2] Feedback triage advance, detail refresh, network error handling, and reverse-order Undo verified");
+  const afterUndo = triageState.buildOrderedTriageDeck(items, [], triagedInPass);
+  assert.equal(afterUndo[0].id, "fb1", "Undone card must return to queue");
+  console.log("  ✓ [2] Production feedback triage state helpers, detail refresh, and reverse-order Undo verified");
 
   // [3] Section D: Shell mobile close, System theme persistence, focus/Escape, Operations wrap, Users button
   const shellSrc = read("src/components/admin/admin-shell.tsx");

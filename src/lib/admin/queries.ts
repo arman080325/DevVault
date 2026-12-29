@@ -146,7 +146,6 @@ export async function fetchAllPages<T>(
   fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>
 ): Promise<{ items: T[]; truncated: boolean }> {
   const items: T[] = [];
-  let truncated = false;
   for (let page = 0; page < MAX_ADMIN_SCAN_PAGES; page++) {
     const from = page * PAGE_SIZE;
     const to = from + PAGE_SIZE - 1;
@@ -159,11 +158,14 @@ export async function fetchAllPages<T>(
     if (rows.length < PAGE_SIZE) {
       return { items, truncated: false };
     }
-    if (page === MAX_ADMIN_SCAN_PAGES - 1) {
-      truncated = true;
-    }
   }
-  return { items, truncated };
+  // Probe 1 row past the scan cap to distinguish exact 50,000-row dataset from overflow
+  const overflowOffset = MAX_ADMIN_SCAN_PAGES * PAGE_SIZE;
+  const { data: probeData, error: probeError } = await fetchPage(overflowOffset, overflowOffset);
+  if (probeError) {
+    throw new Error("Failed to verify paginated admin dataset completeness.");
+  }
+  return { items, truncated: (probeData || []).length > 0 };
 }
 
 export function isMissingFunctionError(

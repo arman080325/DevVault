@@ -28,6 +28,7 @@ interface HealthPayload {
         complained: number;
         failed: number;
       };
+      truncated?: boolean;
     };
     heartbeats: {
       status: "ready" | "migration_pending" | "error";
@@ -47,6 +48,7 @@ interface HealthPayload {
         p75: number;
         samples: number;
       }>;
+      truncated?: boolean;
     };
   };
   stage4?: Stage4Payload;
@@ -174,26 +176,33 @@ export default function AdminHealthPage() {
                     Apply <code className="font-mono">20261227010000_create_admin_stage3_telemetry.sql</code> to persist <code className="font-mono">email_events</code>.
                   </p>
                 ) : (
-                  <dl className="grid grid-cols-2 gap-2 text-xs">
-                    <div>
-                      <dt className="text-[var(--muted)]">Delivered</dt>
-                      <dd className="font-mono font-medium">{data.stage3.emailEvents.counts.delivered}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-[var(--muted)]">Accepted</dt>
-                      <dd className="font-mono font-medium">{data.stage3.emailEvents.counts.accepted}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-[var(--muted)]">Bounced</dt>
-                      <dd className="font-mono font-medium">{data.stage3.emailEvents.counts.bounced}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-[var(--muted)]">Failed / Complained</dt>
-                      <dd className="font-mono font-medium">
-                        {data.stage3.emailEvents.counts.failed + data.stage3.emailEvents.counts.complained}
-                      </dd>
-                    </div>
-                  </dl>
+                  <>
+                    <dl className="grid grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <dt className="text-[var(--muted)]">Delivered</dt>
+                        <dd className="font-mono font-medium">{data.stage3.emailEvents.counts.delivered}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[var(--muted)]">Accepted</dt>
+                        <dd className="font-mono font-medium">{data.stage3.emailEvents.counts.accepted}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[var(--muted)]">Bounced</dt>
+                        <dd className="font-mono font-medium">{data.stage3.emailEvents.counts.bounced}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[var(--muted)]">Failed / Complained</dt>
+                        <dd className="font-mono font-medium">
+                          {data.stage3.emailEvents.counts.failed + data.stage3.emailEvents.counts.complained}
+                        </dd>
+                      </div>
+                    </dl>
+                    {data.stage3.emailEvents.truncated && (
+                      <p className="mt-2 text-[11px] text-[var(--warn)]">
+                        Counts truncated at 50,000 events (scan limit reached).
+                      </p>
+                    )}
+                  </>
                 )}
               </section>
 
@@ -276,18 +285,25 @@ export default function AdminHealthPage() {
                 ) : data.stage3.pageVitals.summary.length === 0 ? (
                   <p className="text-xs text-[var(--muted)]">No Web Vitals samples recorded yet.</p>
                 ) : (
-                  <ul className="space-y-1.5 text-xs">
-                    {data.stage3.pageVitals.summary.slice(0, 6).map((v) => (
-                      <li key={`${v.route}-${v.device}-${v.metric}`} className="flex items-center justify-between">
-                        <span className="font-mono text-[var(--ink)]">
-                          {v.route} ({v.device}) · {v.metric}
-                        </span>
-                        <span className="font-mono text-[var(--muted)]">
-                          {v.p75} ({v.samples})
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+                  <>
+                    <ul className="space-y-1.5 text-xs">
+                      {data.stage3.pageVitals.summary.slice(0, 6).map((v) => (
+                        <li key={`${v.route}-${v.device}-${v.metric}`} className="flex items-center justify-between">
+                          <span className="font-mono text-[var(--ink)]">
+                            {v.route} ({v.device}) · {v.metric}
+                          </span>
+                          <span className="font-mono text-[var(--muted)]">
+                            {v.p75} ({v.samples})
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    {data.stage3.pageVitals.truncated && (
+                      <p className="mt-2 text-[11px] text-[var(--warn)]">
+                        Summary truncated at 50,000 samples (scan limit reached).
+                      </p>
+                    )}
+                  </>
                 )}
               </section>
             </div>
