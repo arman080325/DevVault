@@ -48,12 +48,18 @@ function orbitRadiusRatio(daysAway: number | null): number {
   return 0.13 + 0.87 * Math.sqrt(clamped / 45);
 }
 
-function formatActivityLabel(lastActiveAt: string | null): string {
-  const d = daysSinceActivity(lastActiveAt);
-  if (d === null) return "No recorded activity_events";
-  if (d === 0) return "Active today (UTC)";
-  if (d === 1) return "1 day ago";
-  return `${d} days ago`;
+function formatActivityLabel(lastActiveAt: string | null, nowMs = Date.now()): string {
+  if (!lastActiveAt) return "No recorded activity_events";
+  const ts = new Date(lastActiveAt).getTime();
+  if (!Number.isFinite(ts)) return "No recorded activity_events";
+  const activityUtcDay = new Date(ts).toISOString().slice(0, 10);
+  const todayUtcDay = new Date(nowMs).toISOString().slice(0, 10);
+  if (activityUtcDay === todayUtcDay) return "Active today (UTC)";
+  const actMidnight = Date.parse(`${activityUtcDay}T00:00:00.000Z`);
+  const todayMidnight = Date.parse(`${todayUtcDay}T00:00:00.000Z`);
+  const dayDiff = Math.max(1, Math.round((todayMidnight - actMidnight) / 86400000));
+  if (dayDiff === 1) return "1 day ago";
+  return `${dayDiff} days ago`;
 }
 
 export function UsersOrbit({ users, selectedUserId, onSelectUser }: UsersOrbitProps) {

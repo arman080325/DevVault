@@ -74,6 +74,8 @@ export interface AdminHistoryData {
   platforms: DistributionItem[];
   categories: DistributionItem[];
   events: AdminHistoryEvent[];
+  openReportsCoverageStart?: string | null;
+  openReportsPartial?: boolean;
 }
 
 export interface AdminOverviewData {
@@ -115,7 +117,7 @@ export interface AdminOverviewData {
     totalDots: number;
     hotDots: number;
   }>;
-  historyStatus: "ready" | "migration_pending";
+  historyStatus: "ready" | "migration_pending" | "error";
   history: AdminHistoryData | null;
   unavailableMetrics: string[];
 }
@@ -125,6 +127,7 @@ export interface AdminInsightsData {
   totalResources: number;
   totalCollections: number;
   resourcesInRange: number;
+  truncated?: boolean;
   byPlatform: DistributionItem[];
   byCategory: DistributionItem[];
   byStatus: DistributionItem[];
@@ -141,8 +144,9 @@ const MAX_ADMIN_SCAN_PAGES = 50;
 
 export async function fetchAllPages<T>(
   fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>
-): Promise<T[]> {
-  const out: T[] = [];
+): Promise<{ items: T[]; truncated: boolean }> {
+  const items: T[] = [];
+  let truncated = false;
   for (let page = 0; page < MAX_ADMIN_SCAN_PAGES; page++) {
     const from = page * PAGE_SIZE;
     const to = from + PAGE_SIZE - 1;
@@ -151,21 +155,26 @@ export async function fetchAllPages<T>(
       throw new Error("Failed to query paginated admin dataset.");
     }
     const rows = data || [];
-    out.push(...rows);
+    items.push(...rows);
     if (rows.length < PAGE_SIZE) {
-      break;
+      return { items, truncated: false };
+    }
+    if (page === MAX_ADMIN_SCAN_PAGES - 1) {
+      truncated = true;
     }
   }
-  return out;
+  return { items, truncated };
 }
 
 export function isMissingFunctionError(
   error: { code?: string; message?: string } | null | undefined
 ): boolean {
   if (!error) return false;
+  if (error.code === "42P01" || error.code === "PGRST205") return false;
   if (error.code === "42883" || error.code === "PGRST202") return true;
   const msg = error.message || "";
-  return /could not find the function|does not exist/i.test(msg);
+  if (/relation\s+.*\s+does not exist/i.test(msg)) return false;
+  return /could not find the function|function\s+.*\s+does not exist/i.test(msg);
 }
 
 export function parseAdminHistoryPayload(raw: unknown): AdminHistoryData | null {
@@ -232,6 +241,9 @@ export function parseAdminHistoryPayload(raw: unknown): AdminHistoryData | null 
     platforms: mapDist(obj.platforms),
     categories: mapDist(obj.categories),
     events,
+    openReportsCoverageStart:
+      typeof obj.openReportsCoverageStart === "string" ? obj.openReportsCoverageStart : null,
+    openReportsPartial: typeof obj.openReportsPartial === "boolean" ? obj.openReportsPartial : false,
   };
 }
 
@@ -275,17 +287,20 @@ export async function getAdminOverview(
       adminSupabase.rpc("admin_history", { p_days: rangeDays }),
     ]);
 
-  let historyStatus: "ready" | "migration_pending" = "migration_pending";
+  let historyStatus: "ready" | "migration_pending" | "error" = "error";
   let history: AdminHistoryData | null = null;
-  if (!historyRes.error && historyRes.data) {
+  if (historyRes.error) {
+    historyStatus = isMissingFunctionError(historyRes.error)
+      ? "migration_pending"
+      : "error";
+  } else if (historyRes.data) {
     const parsed = parseAdminHistoryPayload(historyRes.data);
     if (parsed) {
       historyStatus = "ready";
       history = parsed;
+    } else {
+      historyStatus = "error";
     }
-  } else if (historyRes.error && !isMissingFunctionError(historyRes.error)) {
-    historyStatus = "migration_pending";
-    history = null;
   }
 
   if (
@@ -554,7 +569,7 @@ export async function getAdminInsights(
   const buckets = buildDateBuckets(rangeDays);
   const calendarBuckets = buildDateBuckets(77);
 
-  const [rows, collectionsRes] = await Promise.all([
+  const [rowsResult, collectionsRes] = await Promise.all([
     fetchAllPages<{ platform: string; category: string; status: string; created_at: string }>(
       (from, to) =>
         adminSupabase
@@ -569,6 +584,7 @@ export async function getAdminInsights(
   if (collectionsRes.error) {
     throw new Error("Failed to load library insights.");
   }
+  const rows = rowsResult.items;
 
   const captureMap = new Map<string, number>();
   const monthlyMap = new Map<string, number>();
@@ -611,6 +627,7 @@ export async function getAdminInsights(
     totalResources: rows.length,
     totalCollections: collectionsRes.count ?? 0,
     resourcesInRange,
+    truncated: rowsResult.truncated,
     byPlatform: tallyBy(rows.map((r) => r.platform)),
     byCategory: tallyBy(rows.map((r) => r.category)),
     byStatus: tallyBy(rows.map((r) => r.status)),
@@ -863,7 +880,7 @@ export async function listAdminUsers(
   adminSupabase: SupabaseClient<Database>,
   filters: { role?: string; q?: string }
 ) {
-  const [profiles, rolesRes, testersRes, resourceRows, collectionRows, activityRows] =
+  const [profilesRes, rolesRes, testersRes, resourceRowsRes, collectionRowsRes, activityRowsRes] =
     await Promise.all([
       fetchAllPages<{
         id: string;
@@ -900,6 +917,16 @@ export async function listAdminUsers(
     throw new Error("Failed to load users.");
   }
 
+  const profiles = profilesRes.items;
+  const resourceRows = resourceRowsRes.items;
+  const collectionRows = collectionRowsRes.items;
+  const activityRows = activityRowsRes.items;
+  const truncated =
+    profilesRes.truncated ||
+    resourceRowsRes.truncated ||
+    collectionRowsRes.truncated ||
+    activityRowsRes.truncated;
+
   const adminSet = new Set(
     (rolesRes.data || []).filter((r) => r.role === "admin").map((r) => r.user_id)
   );
@@ -926,7 +953,7 @@ export async function listAdminUsers(
   }
 
   const needle = (filters.q || "").trim().toLowerCase();
-  return profiles
+  const items = profiles
     .map((p) => {
       const normalized = (p.email || "").trim().toLowerCase();
       return {
@@ -955,6 +982,7 @@ export async function listAdminUsers(
         u.id.toLowerCase().includes(needle)
       );
     });
+  return { items, truncated };
 }
 
 export function isMissingRelationError(

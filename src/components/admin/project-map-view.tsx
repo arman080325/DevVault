@@ -248,11 +248,12 @@ export function ProjectMapView({
         {/* Desktop interactive SVG + node stage */}
         <div
           ref={stageRef}
-          className="relative hidden overflow-hidden md:block"
-          style={{ height: layout.H }}
-          role="group"
+          tabIndex={0}
+          className="hidden overflow-x-auto md:block focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+          role="region"
           aria-label="Architecture diagram showing how DevVault routes, services, and tables connect"
         >
+          <div className="relative" style={{ width: layout.w, height: layout.H }}>
           <svg
             className="v2-mp-lines pointer-events-none absolute inset-0"
             width={layout.w}
@@ -342,6 +343,7 @@ export function ProjectMapView({
               </div>
             );
           })}
+          </div>
         </div>
 
         {/* Accessible step-by-step progression (also mobile view) */}

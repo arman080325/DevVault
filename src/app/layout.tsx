@@ -57,8 +57,11 @@ export default function RootLayout({
                 var urlParams = new URLSearchParams(window.location.search);
                 var urlTheme = urlParams.get('theme');
                 var savedTheme = localStorage.getItem('devvault-theme');
-                var theme = urlTheme || savedTheme || 'light';
-                if (theme === 'dark') {
+                var mode = urlTheme || savedTheme || 'light';
+                var isDark = mode === 'system'
+                  ? window.matchMedia('(prefers-color-scheme: dark)').matches
+                  : mode === 'dark';
+                if (isDark) {
                   document.documentElement.classList.add('dark');
                   document.documentElement.classList.remove('light');
                 } else {

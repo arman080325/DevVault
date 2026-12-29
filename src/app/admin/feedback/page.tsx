@@ -117,33 +117,35 @@ export default function AdminFeedbackPage() {
     loadList();
   }, [loadList]);
 
+  const detailReqSeqRef = useRef(0);
+
+  const loadDetailById = useCallback(async (id: string) => {
+    const seq = ++detailReqSeqRef.current;
+    try {
+      const res = await fetch(`/api/admin/feedback/${id}`, {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error("Unable to load report details.");
+      const json = (await res.json()) as FeedbackDetail;
+      if (detailReqSeqRef.current !== seq) return;
+      setDetail(json);
+      setNotesDraft(json.feedback.admin_notes || "");
+    } catch (err) {
+      if (detailReqSeqRef.current === seq) {
+        setError(err instanceof Error ? err.message : "Unable to load detail.");
+      }
+    }
+  }, []);
+
   useEffect(() => {
     if (!selectedId) {
+      detailReqSeqRef.current++;
       setDetail(null);
       return;
     }
-    let active = true;
-    fetch(`/api/admin/feedback/${selectedId}`, {
-      credentials: "same-origin",
-      cache: "no-store",
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error("Unable to load report details.");
-        return res.json() as Promise<FeedbackDetail>;
-      })
-      .then((json) => {
-        if (active) {
-          setDetail(json);
-          setNotesDraft(json.feedback.admin_notes || "");
-        }
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : "Unable to load detail.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [selectedId]);
+    void loadDetailById(selectedId);
+  }, [loadDetailById, selectedId]);
 
   // Keyboard shortcuts J / K to step through reports
   useEffect(() => {
@@ -211,7 +213,14 @@ export default function AdminFeedbackPage() {
       }
       setNotice(`Marked "${item.title}" as ${nextStatus.replace("_", " ")} and logged.`);
       loadList();
+      if (selectedId === item.id) {
+        void loadDetailById(item.id);
+      }
       return { ok: true, updatedAt: json?.feedback?.updated_at };
+    } catch {
+      const msg = "Network error while updating feedback.";
+      setError(msg);
+      return { ok: false, message: msg };
     } finally {
       setSaving(false);
     }
@@ -221,7 +230,7 @@ export default function AdminFeedbackPage() {
     id: string;
     previousStatus: string;
     updatedAt: string;
-  }): Promise<boolean> => {
+  }): Promise<{ ok: boolean; updatedAt?: string }> => {
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -238,11 +247,17 @@ export default function AdminFeedbackPage() {
       const json = await res.json().catch(() => null);
       if (!res.ok) {
         setError(json?.message || "Undo failed.");
-        return false;
+        return { ok: false };
       }
       setNotice(`Reverted to ${entry.previousStatus.replace("_", " ")} (audited).`);
       loadList();
-      return true;
+      if (selectedId === entry.id) {
+        void loadDetailById(entry.id);
+      }
+      return { ok: true, updatedAt: json?.feedback?.updated_at };
+    } catch {
+      setError("Network error while undoing triage.");
+      return { ok: false };
     } finally {
       setSaving(false);
     }

@@ -38,15 +38,15 @@
 Verified via `npx supabase migration list --local`: **all 26 migrations** are applied locally, including:
 - `20261227000000_create_admin_history_rpc.sql` (Stage 2)
 - `20261227010000_create_admin_stage3_telemetry.sql` (Stage 3)
-- Stage 4 introduces **no database migration**.
+- `20261229000000_create_admin_remediation_rpcs.sql` (Feedback status transition history, atomic `save_admin_plan_limits` RPC, updated `admin_history`)
 
 ---
 
 ## 3. Authentication, Audit & Privacy Assessment
 
 - **Authorization:** Every administrative page and `/api/admin/*` handler calls `requireAdmin()` server-side, returning HTTP `401` for unauthenticated callers and HTTP `403` for authenticated non-admins with `Cache-Control: no-store`.
-- **Mandatory Audit Logging:** Administrative mutations and Stage 4 Turn Back Time dry-run previews persist immutable rows to `public.admin_audit_log` (`UPDATE`/`DELETE`/`TRUNCATE` revoked from `service_role`) and fail closed with HTTP `503` if audit logging fails.
-- **Optimistic Concurrency:** Feedback triage (`updated_at` -> `409 STALE_RECORD`) and Stage 4 Plan Limits (`INSERT` `23505` / conditional `UPDATE ... WHERE updated_at = $1` -> `409 STALE_RECORD`) prevent silent concurrent overwrites.
+- **Mandatory Audit Logging & Transaction Boundaries:** Administrative mutations and Stage 4 Turn Back Time dry-run previews persist immutable rows to `public.admin_audit_log` (`UPDATE`/`DELETE`/`TRUNCATE` revoked from `service_role`) and return HTTP `503` if audit logging fails. With `20261229000000_create_admin_remediation_rpcs.sql`, `save_admin_plan_limits` commits the `app_settings` write and `admin_audit_log` insert atomically in one PostgreSQL transaction. Other mutations (feedback triage/updates, tester/access mutations, feature flags, announcements, incidents, release checks) still execute their business write before `recordAuditLog` in separate PostgREST calls, so an audit failure returning `503` does not roll back those already-persisted writes; the UI refetches authoritative state on failure.
+- **Optimistic Concurrency:** Feedback triage (`updated_at` -> `409 STALE_RECORD`) and Stage 4 Plan Limits (`save_admin_plan_limits` / `INSERT` `23505` / conditional `UPDATE ... WHERE updated_at = $1` -> `409 STALE_RECORD`) prevent silent concurrent overwrites.
 - **Privacy:** Administrative endpoints (`overview`, `insights`, `users`, `export`, `stage4`) never expose private vault titles, URLs, personal notes, or raw email PII in telemetry/audit metadata. Resend webhook integration and existing email workflows remain intact.
 
 ---
@@ -58,7 +58,7 @@ Verified via `npx supabase migration list --local`: **all 26 migrations** are ap
 3. **Turn Back Time:** Strictly a read-only **created-row** impact preview (`created_at > recoveryPoint`), not a restoration mechanism. It excludes edits, deletions, and cascading child records (`ON DELETE CASCADE`), as disclosed in the UI.
 4. **Telemetry Retention:** `public.prune_admin_telemetry(p_keep_days)` is callable manually via `service_role` but is **not** automatically scheduled via `pg_cron` or a cron worker.
 5. **Rate Limiting:** `/api/ops/vitals` rate limiting (`rateBuckets` Map, max 2,000 entries) is process-local, not distributed across serverless instances.
-6. **Audit Transaction Boundary:** Plan-limit persistence (`app_settings`) and audit insertion (`admin_audit_log`) execute in separate PostgREST calls; an audit failure returning HTTP `503` does not roll back a preceding `app_settings` write.
+6. **Audit Transaction Boundary:** `savePlanLimits` uses the atomic `save_admin_plan_limits` RPC once `20261229000000` is applied (and falls back to separate calls only if the RPC is absent). Other admin mutations (feedback updates, feature flags, announcements, incidents, testers, access) execute their business write and `admin_audit_log` insert in separate PostgREST calls; an audit failure returning HTTP `503` does not roll back the preceding write.
 7. **Pagination Scan Limits:** Stage 4 storage aggregation paginates up to 50 pages (50,000 rows) and surfaces explicit `truncated` / `error` states if the scan limit is reached or a query fails.
 
 ---
@@ -84,11 +84,13 @@ Verified via `npx supabase migration list --local`: **all 26 migrations** are ap
 
 ## 6. Outstanding Production Dependencies & Release Checklist
 
-1. **Apply Production Migrations (in order, with owner approval):**
+1. **Verify Backup & Reconciliation Prerequisites First:** Confirm production backup evidence (`backups/2026-12-27/2026-12-27.7z` in R2 + isolated restore test) and follow [DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md](DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md) before applying any production migration.
+2. **Apply Production Migrations (strictly in order, with owner approval):**
    - `20261227000000_create_admin_history_rpc.sql` (Stage 2)
    - `20261227010000_create_admin_stage3_telemetry.sql` (Stage 3)
-2. **Verify Production Environment Variables:** Ensure `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_WEBHOOK_SECRET`, `ADMIN_NOTIFICATION_EMAILS`, and optional keyed HMAC secret for `recipient_hash` are configured as intended.
-3. **Optional Post-Release Operations:**
+   - `20261229000000_create_admin_remediation_rpcs.sql` (Feedback status transition history, atomic `save_admin_plan_limits` RPC, updated `admin_history`)
+3. **Verify Production Environment Variables:** Ensure `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_WEBHOOK_SECRET`, `ADMIN_NOTIFICATION_EMAILS`, and optional `EMAIL_HASH_SECRET` (preferred HMAC key for `recipient_hash`, falling back to `RESEND_WEBHOOK_SECRET` when unset) are configured as intended.
+4. **Optional Post-Release Operations:**
    - Schedule `public.prune_admin_telemetry(90)` if automated 90-day telemetry pruning is desired.
-   - Populate `admin_plan_limits` (and optionally `admin_backup_records`) in `public.app_settings` via `/admin/health` if quota tracking is desired.
-4. **GitHub & Vercel Release (when owner approves):** Push `feat/admin-console-v2`, open PR against `main`, verify CI + Vercel preview, and merge.
+   - Configure `admin_plan_limits` in `public.app_settings` via `/admin/health` if advisory quota tracking is desired (`admin_backup_records` is display-only metadata, not editable via `/admin/health`).
+5. **GitHub & Vercel Release (when owner approves):** Push `feat/admin-console-v2`, open/update PR against `main`, verify CI + Vercel preview, and merge.

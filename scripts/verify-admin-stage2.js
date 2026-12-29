@@ -138,16 +138,39 @@ async function run() {
   const overviewPending = await queries.getAdminOverview(mockPending, 30);
   assert.equal(overviewPending.historyStatus, "migration_pending");
   assert.equal(overviewPending.history, null);
-  console.log("  ✓ [2] parseAdminHistoryPayload validates JSONB and getAdminOverview falls back to migration_pending");
 
-  // [3] fetchAllPages 1,000-row pagination protection
+  const mockErrorRpc = makeMockSupabase(
+    {
+      profiles: [],
+      resources: [],
+      collections: [],
+      beta_testers: [],
+      beta_feedback: [],
+    },
+    () => ({ data: null, error: { code: "57014", message: "statement timeout" } })
+  );
+  const overviewErr = await queries.getAdminOverview(mockErrorRpc, 30);
+  assert.equal(overviewErr.historyStatus, "error", "RPC timeout must report error, not migration_pending");
+  assert.equal(overviewErr.history, null);
+  console.log("  ✓ [2] parseAdminHistoryPayload validates JSONB and distinguishes migration_pending vs error");
+
+  // [3] fetchAllPages 1,000-row pagination protection & truncation metadata
   const bigRows = Array.from({ length: 2500 }, (_, i) => ({ id: i }));
-  const allPaged = await queries.fetchAllPages(async (from, to) => ({
+  const { items: allPaged, truncated: notTruncated } = await queries.fetchAllPages(async (from, to) => ({
     data: bigRows.slice(from, to + 1),
     error: null,
   }));
   assert.equal(allPaged.length, 2500, "must fetch all pages past 1,000 rows");
-  console.log("  ✓ [3] fetchAllPages paginates cleanly past 1,000-row PostgREST cap (2,500 rows)");
+  assert.equal(notTruncated, false);
+
+  const fullPage = Array.from({ length: 1000 }, (_, i) => ({ id: i }));
+  const { items: capRows, truncated: isTruncated } = await queries.fetchAllPages(async () => ({
+    data: fullPage,
+    error: null,
+  }));
+  assert.equal(capRows.length, 50000);
+  assert.equal(isTruncated, true, "must flag truncated when scan cap is reached");
+  console.log("  ✓ [3] fetchAllPages paginates cleanly past 1,000-row cap and reports truncation");
 
   // [4] listAdminUsers real activity_events & Worth winning back threshold
   const oldActivityIso = new Date(Date.now() - 20 * 86400 * 1000).toISOString();
@@ -172,7 +195,8 @@ async function run() {
       { user_id: "u2", created_at: recentActivityIso },
     ],
   });
-  const usersList = await queries.listAdminUsers(usersDb, {});
+  const { items: usersList, truncated: usersTruncated } = await queries.listAdminUsers(usersDb, {});
+  assert.equal(usersTruncated, false);
   const u1 = usersList.find((u) => u.id === "u1");
   const u2 = usersList.find((u) => u.id === "u2");
   const u3 = usersList.find((u) => u.id === "u3");
@@ -181,8 +205,11 @@ async function run() {
   assert.equal(u3.last_active_at, null);
   console.log("  ✓ [4] listAdminUsers computes last_active_at from activity_events.created_at");
 
-  // [5] UTC Insights heatmap, calendar & empty-data behavior
-  const utcSample = new Date(Date.UTC(2026, 11, 27, 19, 30, 0)).toISOString();
+  // [5] UTC Insights heatmap, calendar & empty-data behavior (date-independent fixture)
+  const recentUtc = new Date(Date.now() - 2 * 86400 * 1000);
+  recentUtc.setUTCHours(19, 30, 0, 0);
+  const expectedMonZeroDay = (recentUtc.getUTCDay() + 6) % 7;
+  const utcSample = recentUtc.toISOString();
   const insightsDb = makeMockSupabase({
     resources: [
       { platform: "GITHUB", category: "Frontend", status: "To explore", created_at: utcSample },
@@ -193,7 +220,7 @@ async function run() {
   assert.equal(insights.utcHeatmap.length, 7);
   assert.equal(insights.utcHeatmap[0].length, 24);
   assert.equal(insights.utcCalendar.length, 77);
-  assert.equal(insights.utcHeatmap[6][19], 1); // Sunday 19:00 UTC (2026-12-27 is Sunday)
+  assert.equal(insights.utcHeatmap[expectedMonZeroDay][19], 1);
   assert.equal(insights.eveningPctUtc, 100);
 
   const emptyDb = makeMockSupabase({ resources: [], collections: [] });

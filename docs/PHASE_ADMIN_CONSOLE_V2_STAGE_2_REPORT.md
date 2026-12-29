@@ -4,7 +4,7 @@
 **Worktree:** `D:\Projects\DevVault-admin-console-v2`
 **Branch:** `feat/admin-console-v2`
 **Base Stage 1 QA Commit:** `d61154a1cc35faa92d330c62f6d9a5d9c4e1f494`
-**Migration Review Document:** [PHASE_ADMIN_CONSOLE_V2_STAGE_2_MIGRATION_REVIEW.md](file:///D:/Projects/DevVault-admin-console-v2/docs/PHASE_ADMIN_CONSOLE_V2_STAGE_2_MIGRATION_REVIEW.md)
+**Migration Review Document:** [PHASE_ADMIN_CONSOLE_V2_STAGE_2_MIGRATION_REVIEW.md](PHASE_ADMIN_CONSOLE_V2_STAGE_2_MIGRATION_REVIEW.md)
 
 ---
 

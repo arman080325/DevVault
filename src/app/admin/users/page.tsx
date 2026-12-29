@@ -8,6 +8,7 @@ type UserRow = OrbitUserItem;
 
 export default function AdminUsersPage() {
   const [items, setItems] = useState<UserRow[]>([]);
+  const [truncated, setTruncated] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [roleFilter, setRoleFilter] = useState("");
   const [q, setQ] = useState("");
@@ -28,7 +29,10 @@ export default function AdminUsersPage() {
         if (!res.ok) throw new Error("Unable to load users.");
         return res.json();
       })
-      .then((json) => setItems(json.items || []))
+      .then((json) => {
+        setItems(json.items || []);
+        setTruncated(Boolean(json.truncated));
+      })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load."))
       .finally(() => setLoading(false));
   }, [roleFilter, q]);
@@ -52,6 +56,12 @@ export default function AdminUsersPage() {
         <div role="alert" className="flex items-start gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {truncated && (
+        <div role="status" className="rounded-lg border border-[var(--warn)]/35 bg-[var(--warn-bg)] px-3 py-2 text-xs text-[var(--ink)]">
+          Scan limit reached (50,000 rows per table). Activity or resource totals may be incomplete.
         </div>
       )}
 
@@ -112,14 +122,20 @@ export default function AdminUsersPage() {
               items.map((u) => (
                 <tr
                   key={u.id}
-                  onClick={() => setSelectedUserId(u.id)}
-                  className={`cursor-pointer hover:bg-[var(--sunken)]/30 ${
+                  className={`hover:bg-[var(--sunken)]/30 ${
                     selectedUserId === u.id ? "bg-[var(--accent-soft)]/45" : ""
                   }`}
                 >
                   <td className="px-4 py-2.5">
-                    <p className="font-medium text-[var(--ink)]">{u.full_name || "—"}</p>
-                    <p className="text-[11px] text-[var(--muted)]">{u.email || u.id}</p>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedUserId(u.id)}
+                      aria-pressed={selectedUserId === u.id}
+                      className="block w-full rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                    >
+                      <p className="font-medium text-[var(--ink)]">{u.full_name || "—"}</p>
+                      <p className="text-[11px] text-[var(--muted)]">{u.email || u.id}</p>
+                    </button>
                   </td>
                   <td className="px-4 py-2.5">
                     {u.is_admin ? (

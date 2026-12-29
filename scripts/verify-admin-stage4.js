@@ -182,12 +182,12 @@ async function run() {
   assert.equal(unconf.backups.restoreSupported, false);
   console.log("PASS  [1] getStage4Overview returns honest unconfigured state");
 
-  // [2] Independent error states vs unconfigured + malformed JSON
+  // [2] Independent error states, failed counts never fabricate 0, & PostgREST +00:00 offsets
   const errDb = createMockSupabase({
     settingsErrors: { admin_plan_limits: { message: "permission denied" } },
     settingsByKey: {
       admin_backup_records: {
-        updated_at: "2026-12-27T09:00:00.000Z",
+        updated_at: "2026-12-27T09:00:00+00:00",
         value: {
           records: [
             { id: "bk-bad", timestamp: "not-a-date", status: "verified", label: "Corrupt" },
@@ -202,7 +202,50 @@ async function run() {
   assert.ok(errView.limitsError);
   assert.equal(errView.backups.status, "error");
   assert.equal(errView.backups.records.length, 0);
-  console.log("PASS  [2] getStage4Overview distinguishes DB errors and invalid timestamps from unconfigured");
+
+  // Failed count queries must report used: null and projected: null (never 0) while preserving settings
+  const failedCountDb = {
+    from(table) {
+      if (table === "app_settings") return createMockSupabase({
+        settingsByKey: {
+          admin_plan_limits: {
+            updated_at: "2026-12-27T10:00:00+00:00",
+            value: { quotas: [{ id: "users", max: 100 }] },
+          },
+        },
+      }).from(table);
+      return {
+        select() { return this; },
+        gte() { return this; },
+        order() { return this; },
+        range: async () => ({ data: null, error: { code: "57014", message: "timeout" } }),
+        then(resolve) {
+          if (table === "email_events") {
+            return Promise.resolve({ count: null, error: { code: "42P01", message: "does not exist" } }).then(resolve);
+          }
+          return Promise.resolve({ count: null, error: { code: "57014", message: "timeout" } }).then(resolve);
+        },
+      };
+    },
+  };
+  const failedCountView = await stage4.getStage4Overview(failedCountDb);
+  assert.equal(failedCountView.limitsStatus, "configured", "saved plan limits must still load when usage queries fail");
+  assert.equal(failedCountView.limits.find((l) => l.id === "users").used, null);
+  assert.equal(failedCountView.limits.find((l) => l.id === "users").usedStatus, "error");
+  assert.equal(failedCountView.limits.find((l) => l.id === "users").projected, null);
+  assert.equal(failedCountView.limits.find((l) => l.id === "emails_30d").used, null);
+  assert.equal(failedCountView.limits.find((l) => l.id === "emails_30d").usedStatus, "migration_pending");
+
+  assert.equal(
+    stage4.PlanLimitInputSchema.safeParse({
+      kind: "plan_limits",
+      updatedAt: "2026-12-27T10:00:00+00:00",
+      quotas: [{ id: "users", max: 100 }],
+    }).success,
+    true,
+    "must accept PostgREST +00:00 offset timestamps"
+  );
+  console.log("PASS  [2] getStage4Overview distinguishes DB errors, unavailable counts (never 0), and +00:00 offsets");
 
   // [3] Backup timestamp validation + numeric comparison
   const backupDb = createMockSupabase({
@@ -239,43 +282,78 @@ async function run() {
   assert.equal(truncView.storageStatus, "truncated");
   console.log("PASS  [4] Storage pagination handles >1,000 rows and detects scan-limit truncation");
 
-  // [5] Atomic savePlanLimits: initial conflict + concurrent update race
+  // [5] Deterministic equal-timestamp concurrency & atomic RPC path
   const raceDb = createMockSupabase();
-  const [initA, initB] = await Promise.all([
-    stage4.savePlanLimits(raceDb, ADMIN_ACTOR, {
-      kind: "plan_limits",
-      updatedAt: null,
-      quotas: [{ id: "users", max: 100 }],
-    }),
-    stage4.savePlanLimits(raceDb, ADMIN_ACTOR, {
-      kind: "plan_limits",
-      updatedAt: null,
-      quotas: [{ id: "users", max: 200 }],
-    }),
-  ]);
-  const initWins = [initA, initB].filter((r) => r.ok);
-  const initConflicts = [initA, initB].filter((r) => !r.ok && r.status === 409 && r.code === "STALE_RECORD");
-  assert.equal(initWins.length, 1);
-  assert.equal(initConflicts.length, 1);
+  const realDateNow = Date.now;
+  let fixedNow = Date.parse("2026-12-27T12:00:00.000Z");
+  Date.now = () => fixedNow;
+  const RealDate = Date;
+  global.Date = class extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) super(fixedNow);
+      else super(...args);
+    }
+    static now() {
+      return fixedNow;
+    }
+  };
 
-  const sharedUpdatedAt = initWins[0].updatedAt;
-  const [updA, updB] = await Promise.all([
-    stage4.savePlanLimits(raceDb, ADMIN_ACTOR, {
+  try {
+    const [initA, initB] = await Promise.all([
+      stage4.savePlanLimits(raceDb, ADMIN_ACTOR, {
+        kind: "plan_limits",
+        updatedAt: null,
+        quotas: [{ id: "users", max: 100 }],
+      }),
+      stage4.savePlanLimits(raceDb, ADMIN_ACTOR, {
+        kind: "plan_limits",
+        updatedAt: null,
+        quotas: [{ id: "users", max: 200 }],
+      }),
+    ]);
+    const initWins = [initA, initB].filter((r) => r.ok);
+    const initConflicts = [initA, initB].filter((r) => !r.ok && r.status === 409 && r.code === "STALE_RECORD");
+    assert.equal(initWins.length, 1);
+    assert.equal(initConflicts.length, 1);
+
+    const sharedUpdatedAt = initWins[0].updatedAt;
+    fixedNow += 1000;
+    const [updA, updB] = await Promise.all([
+      stage4.savePlanLimits(raceDb, ADMIN_ACTOR, {
+        kind: "plan_limits",
+        updatedAt: sharedUpdatedAt,
+        quotas: [{ id: "users", max: 300 }],
+      }),
+      stage4.savePlanLimits(raceDb, ADMIN_ACTOR, {
+        kind: "plan_limits",
+        updatedAt: sharedUpdatedAt,
+        quotas: [{ id: "users", max: 400 }],
+      }),
+    ]);
+    const updWins = [updA, updB].filter((r) => r.ok);
+    const updConflicts = [updA, updB].filter((r) => !r.ok && r.status === 409 && r.code === "STALE_RECORD");
+    assert.equal(updWins.length, 1);
+    assert.equal(updConflicts.length, 1);
+
+    // Atomic RPC rollback when audit fails
+    const atomicAuditFailDb = {
+      rpc: async () => ({
+        data: null,
+        error: { code: "42P01", message: "relation public.admin_audit_log does not exist" },
+      }),
+    };
+    const atomicFailRes = await stage4.savePlanLimits(atomicAuditFailDb, ADMIN_ACTOR, {
       kind: "plan_limits",
-      updatedAt: sharedUpdatedAt,
-      quotas: [{ id: "users", max: 300 }],
-    }),
-    stage4.savePlanLimits(raceDb, ADMIN_ACTOR, {
-      kind: "plan_limits",
-      updatedAt: sharedUpdatedAt,
-      quotas: [{ id: "users", max: 400 }],
-    }),
-  ]);
-  const updWins = [updA, updB].filter((r) => r.ok);
-  const updConflicts = [updA, updB].filter((r) => !r.ok && r.status === 409 && r.code === "STALE_RECORD");
-  assert.equal(updWins.length, 1);
-  assert.equal(updConflicts.length, 1);
-  console.log("PASS  [5] Atomic savePlanLimits prevents concurrent overwrites (409 STALE_RECORD)");
+      updatedAt: null,
+      quotas: [{ id: "users", max: 500 }],
+    });
+    assert.equal(atomicFailRes.ok, false);
+    assert.equal(atomicFailRes.status, 503);
+  } finally {
+    global.Date = RealDate;
+    Date.now = realDateNow;
+  }
+  console.log("PASS  [5] Atomic savePlanLimits prevents equal-timestamp concurrent overwrites and rolls back on audit failure");
 
   // [6] PlanLimitInputSchema: duplicate IDs, unknown IDs, and non-integer rejection
   assert.equal(

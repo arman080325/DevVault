@@ -5,12 +5,14 @@ import { AlertCircle, CheckCircle2, Clock, Database, HardDrive, Info, ShieldAler
 
 export type Stage4SectionStatus = "configured" | "not_configured" | "error";
 export type Stage4StorageStatus = "ready" | "truncated" | "error";
+export type Stage4MetricStatus = "ready" | "migration_pending" | "error";
 
 export interface Stage4PlanLimitItem {
   id: string;
   name: string;
   by: string;
-  used: number;
+  used: number | null;
+  usedStatus: Stage4MetricStatus;
   max: number | null;
   unit: string;
   projected: number | null;
@@ -137,7 +139,7 @@ export function Stage4Panels({
               ? "Plan limits were updated elsewhere. Refreshing latest values..."
               : json.message || "Unable to save plan limits.",
         });
-        if (res.status === 409) onRefresh();
+        onRefresh();
         return;
       }
       setQuotaMessage({ kind: "ok", text: "Plan limits saved and audited." });
@@ -252,7 +254,12 @@ export function Stage4Panels({
               {stage4.limits.map((item) => (
                 <label key={item.id} className="block space-y-1 text-xs">
                   <span className="font-medium text-[var(--ink)]">
-                    {item.name} ({item.unit}) — used {item.used}
+                    {item.name} ({item.unit}) —{" "}
+                    {item.used === null
+                      ? item.usedStatus === "migration_pending"
+                        ? "migration pending"
+                        : "unavailable"
+                      : `used ${item.used}`}
                   </span>
                   <input
                     type="number"
@@ -282,14 +289,18 @@ export function Stage4Panels({
           <ul className="v2-limits">
             {stage4.limits.map((item) => {
               const hasMax = item.max !== null && item.max > 0;
-              const usedPct = hasMax ? Math.min(100, (item.used / (item.max as number)) * 100) : 0;
+              const hasUsed = item.used !== null;
+              const usedVal = item.used ?? 0;
+              const usedPct =
+                hasMax && hasUsed ? Math.min(100, (usedVal / (item.max as number)) * 100) : 0;
               const projPct =
-                hasMax && item.projected !== null
+                hasMax && hasUsed && item.projected !== null
                   ? Math.min(100, (item.projected / (item.max as number)) * 100)
                   : 0;
               const near =
                 hasMax &&
-                (item.used / (item.max as number) >= 0.8 ||
+                hasUsed &&
+                (usedVal / (item.max as number) >= 0.8 ||
                   (item.projected !== null && item.projected / (item.max as number) >= 0.9));
 
               return (
@@ -298,24 +309,31 @@ export function Stage4Panels({
                     <div className="text-xs font-semibold text-[var(--ink)]">{item.name}</div>
                     <div className="text-[11px] text-[var(--muted)]">
                       {item.by}
-                      {item.id === "storage_mb" && stage4.storageStatus === "truncated"
-                        ? " · scan limit reached (partial)"
-                        : item.id === "storage_mb" && stage4.storageStatus === "error"
+                      {item.usedStatus === "migration_pending"
+                        ? " · migration pending"
+                        : item.usedStatus === "error"
                           ? " · measurement error"
-                          : ""}
+                          : item.id === "storage_mb" && stage4.storageStatus === "truncated"
+                            ? " · scan limit reached (partial)"
+                            : ""}
                     </div>
                   </div>
                   <div
                     className={`v2-tank${near ? " near" : ""}`}
-                    aria-label={`${item.name}: ${item.used} ${item.unit}${
-                      item.max !== null ? ` of ${item.max}` : ", quota not configured"
-                    }`}
+                    aria-label={`${item.name}: ${
+                      hasUsed ? `${usedVal} ${item.unit}` : item.usedStatus
+                    }${item.max !== null ? ` of ${item.max}` : ", quota not configured"}`}
                   >
-                    {hasMax && projPct > usedPct && <u style={{ width: `${projPct}%` }} />}
-                    <i style={{ width: `${hasMax ? usedPct : 0}%` }} />
+                    {hasMax && hasUsed && projPct > usedPct && <u style={{ width: `${projPct}%` }} />}
+                    <i style={{ width: `${hasMax && hasUsed ? usedPct : 0}%` }} />
                   </div>
                   <div className="text-right font-mono text-xs text-[var(--ink)]">
-                    {item.used.toLocaleString()} /{" "}
+                    {hasUsed
+                      ? usedVal.toLocaleString()
+                      : item.usedStatus === "migration_pending"
+                        ? "migration pending"
+                        : "unavailable"}{" "}
+                    /{" "}
                     {item.max !== null ? `${item.max.toLocaleString()} ${item.unit}` : "unconfigured"}
                     {item.projected !== null && (
                       <span className="block text-[11px] text-[var(--muted)]">

@@ -103,6 +103,7 @@ function AdminShellInner({
   const { shouldPause, toggleMotion } = useAdminMotion();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isDark, setIsDark] = useState(false);
+  const [themeMode, setThemeMode] = useState<"light" | "dark" | "system">("light");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchResult | null>(null);
@@ -111,10 +112,73 @@ function AdminShellInner({
   const [attention, setAttention] = useState<AttentionItem[]>([]);
   const [openFeedbackCount, setOpenFeedbackCount] = useState<number>(0);
   const paletteInputRef = useRef<HTMLInputElement>(null);
+  const meTriggerRef = useRef<HTMLButtonElement>(null);
+  const meMenuRef = useRef<HTMLDivElement>(null);
+
+  const resolveIsDark = useCallback((mode: "light" | "dark" | "system") => {
+    if (mode === "system") {
+      return window.matchMedia("(prefers-color-scheme: dark)").matches;
+    }
+    return mode === "dark";
+  }, []);
 
   useEffect(() => {
-    setIsDark(document.documentElement.classList.contains("dark"));
-  }, []);
+    try {
+      const urlTheme = new URLSearchParams(window.location.search).get("theme");
+      const saved = localStorage.getItem("devvault-theme");
+      const raw = urlTheme || saved;
+      const mode: "light" | "dark" | "system" =
+        raw === "dark" || raw === "light" || raw === "system" ? raw : "light";
+      setThemeMode(mode);
+      const nextDark = resolveIsDark(mode);
+      document.documentElement.classList.toggle("dark", nextDark);
+      document.documentElement.classList.toggle("light", !nextDark);
+      setIsDark(nextDark);
+    } catch {
+      setIsDark(document.documentElement.classList.contains("dark"));
+    }
+  }, [resolveIsDark]);
+
+  useEffect(() => {
+    if (themeMode !== "system") return;
+    let hasUrlOverride = false;
+    try {
+      const urlTheme = new URLSearchParams(window.location.search).get("theme");
+      hasUrlOverride = urlTheme === "light" || urlTheme === "dark";
+    } catch {
+      hasUrlOverride = false;
+    }
+    if (hasUrlOverride) return;
+
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (e: MediaQueryListEvent) => {
+      document.documentElement.classList.toggle("dark", e.matches);
+      document.documentElement.classList.toggle("light", !e.matches);
+      setIsDark(e.matches);
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [themeMode]);
+
+  useEffect(() => {
+    if (!meOpen) return;
+    const frame = requestAnimationFrame(() => {
+      const firstControl = meMenuRef.current?.querySelector<HTMLElement>("button, a");
+      firstControl?.focus();
+    });
+    const onMenuKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setMeOpen(false);
+        meTriggerRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onMenuKeyDown);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("keydown", onMenuKeyDown);
+    };
+  }, [meOpen]);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -141,21 +205,21 @@ function AdminShellInner({
     };
   }, [pathname]);
 
-  const applyTheme = useCallback((mode: "light" | "dark" | "system") => {
-    const nextDark =
-      mode === "system"
-        ? window.matchMedia("(prefers-color-scheme: dark)").matches
-        : mode === "dark";
-    document.documentElement.classList.toggle("dark", nextDark);
-    document.documentElement.classList.toggle("light", !nextDark);
-    setIsDark(nextDark);
-    try {
-      if (mode === "system") localStorage.removeItem("devvault-theme");
-      else localStorage.setItem("devvault-theme", mode);
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
+  const applyTheme = useCallback(
+    (mode: "light" | "dark" | "system") => {
+      const nextDark = resolveIsDark(mode);
+      document.documentElement.classList.toggle("dark", nextDark);
+      document.documentElement.classList.toggle("light", !nextDark);
+      setIsDark(nextDark);
+      setThemeMode(mode);
+      try {
+        localStorage.setItem("devvault-theme", mode);
+      } catch {
+        // Ignore storage errors
+      }
+    },
+    [resolveIsDark]
+  );
 
   const toggleTheme = useCallback(() => {
     applyTheme(document.documentElement.classList.contains("dark") ? "light" : "dark");
@@ -324,6 +388,7 @@ function AdminShellInner({
                       <Link
                         href={item.href}
                         aria-current={active ? "page" : undefined}
+                        onClick={() => setMobileOpen(false)}
                       >
                         <Icon className="h-[17px] w-[17px] shrink-0" />
                         <span>{item.label}</span>
@@ -341,12 +406,11 @@ function AdminShellInner({
 
         <div className="v2-me-wrap">
           {meOpen && (
-            <div className="v2-me-pop" role="menu" aria-label="Admin preferences">
+            <div ref={meMenuRef} className="v2-me-pop" role="menu" aria-label="Admin preferences">
               <p className="px-2 pb-1 text-xs font-semibold text-[var(--muted)]">Theme</p>
               <div className="v2-seg mb-2 w-full">
                 {(["light", "dark", "system"] as const).map((m) => {
-                  const pressed =
-                    m === "light" ? !isDark : m === "dark" ? isDark : false;
+                  const pressed = themeMode === m;
                   return (
                     <button
                       key={m}
@@ -379,6 +443,7 @@ function AdminShellInner({
           )}
 
           <button
+            ref={meTriggerRef}
             type="button"
             className="v2-me"
             aria-expanded={meOpen}

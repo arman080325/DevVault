@@ -61,16 +61,16 @@ async function run() {
   const badRouteReq = new NextRequest("http://127.0.0.1/api/ops/vitals", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-real-ip": "10.0.0.1" },
-    body: JSON.stringify({ route: "/admin/secret", device: "desktop", metric: "LCP", value: 1200 }),
+    body: JSON.stringify({ route: "/admin/users", device: "phone", metric: "LCP", value: 1200 }),
   });
-  assert.equal((await vitalsRoute.POST(badRouteReq)).status, 400);
+  assert.equal((await vitalsLib.handleVitalsPost(badRouteReq, { getAdminSupabase: () => null })).status, 400);
 
   const badClsReq = new NextRequest("http://127.0.0.1/api/ops/vitals", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-real-ip": "10.0.0.2" },
     body: JSON.stringify({ route: "/library", device: "desktop", metric: "CLS", value: 30 }),
   });
-  assert.equal((await vitalsRoute.POST(badClsReq)).status, 400, "must reject CLS > 25");
+  assert.equal((await vitalsLib.handleVitalsPost(badClsReq, { getAdminSupabase: () => null })).status, 400, "must reject CLS > 25");
 
   const ipReq = new NextRequest("http://127.0.0.1/api/ops/vitals", {
     method: "POST",
@@ -78,17 +78,33 @@ async function run() {
   });
   assert.equal(vitalsLib.resolveTrustedClientIp(ipReq), "9.9.9.9", "must prefer trusted x-real-ip");
 
+  // Exercise eviction directly via checkVitalsRateLimit (zero database writes)
   for (let i = 0; i < 2050; i++) {
-    const r = new NextRequest("http://127.0.0.1/api/ops/vitals", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-real-ip": `10.0.${Math.floor(i / 250)}.${i % 250}` },
-      body: JSON.stringify({ route: "/library", device: "phone", metric: "CLS", value: 0.05 }),
-    });
-    await vitalsRoute.POST(r);
+    vitalsLib.checkVitalsRateLimit(`10.0.${Math.floor(i / 250)}.${i % 250}`);
   }
   assert.ok(vitalsLib.getVitalsRateBucketCountForTests() <= 2000, "rateBuckets must be bounded <= 2000");
+
+  // Verify handleVitalsPost uses injected persistence and does not touch external DB
+  const mockVitalsRows = [];
+  const okVitalsReq = new NextRequest("http://127.0.0.1/api/ops/vitals", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-real-ip": "10.0.0.99" },
+    body: JSON.stringify({ route: "/library", device: "phone", metric: "CLS", value: 0.05 }),
+  });
+  const okVitalsRes = await vitalsLib.handleVitalsPost(okVitalsReq, {
+    getAdminSupabase: () => ({
+      from: () => ({
+        insert: async (row) => {
+          mockVitalsRows.push(row);
+          return { error: null };
+        },
+      }),
+    }),
+  });
+  assert.equal(okVitalsRes.status, 201);
+  assert.equal(mockVitalsRows.length, 1);
   vitalsLib.resetVitalsRateLimitForTests();
-  console.log("  ✓ [2] /api/ops/vitals enforces CLS <= 25, trusted IP, and bounded rateBuckets eviction");
+  console.log("  ✓ [2] /api/ops/vitals enforces CLS <= 25, trusted IP, isolated persistence, and bounded rateBuckets eviction");
 
   // [3] handleAdminHealth: independent error vs migration_pending + >1000 pagination
   const mixedSupabase = {
@@ -137,40 +153,86 @@ async function run() {
   assert.equal(healthJson.stage3.pageVitals.status, "error", "must distinguish genuine DB error from migration_pending");
   console.log("  ✓ [3] handleAdminHealth paginates >1000 rows and distinguishes error vs migration_pending");
 
-  // [4] Webhook keyed HMAC-SHA256 recipient_hash & workflow attribution
+  // [4] Webhook keyed HMAC-SHA256 precedence, durable telemetry & retry reliability
+  const crypto = require("node:crypto");
+  const prevHashSecret = process.env.EMAIL_HASH_SECRET;
+  process.env.EMAIL_HASH_SECRET = "dedicated_hmac_key_override";
   const insertedEvents = [];
-  const whReq = new NextRequest("http://127.0.0.1/api/webhooks/resend", {
-    method: "POST",
-    headers: { "svix-id": "msg_hmac_1", "svix-timestamp": "1700000000", "svix-signature": "v1,ok" },
-    body: JSON.stringify({}),
-  });
-  const whRes = await webhook.handleResendWebhook(whReq, {
-    webhookSecret: "whsec_test_hmac_secret",
-    verifier: () => ({
-      type: "email.delivered",
-      data: {
-        email_id: "re_123",
-        to: ["Tester@Example.com"],
-        tags: { workflow: "beta_invitation" },
-      },
-    }),
-    getAdminSupabase: () => ({
-      from(table) {
-        return {
-          insert: async (row) => {
-            if (table === "email_events") insertedEvents.push(row);
+  const claimedKeys = new Set();
+  let failNextEmailInsert = true;
+
+  const mkWhReq = (svixId) =>
+    new NextRequest("http://127.0.0.1/api/webhooks/resend", {
+      method: "POST",
+      headers: { "svix-id": svixId, "svix-timestamp": "1700000000", "svix-signature": "v1,ok" },
+      body: JSON.stringify({}),
+    });
+
+  const whMockDb = {
+    from(table) {
+      return {
+        insert: async (row) => {
+          if (table === "email_events") {
+            if (failNextEmailInsert) return { error: { code: "08006", message: "connection failure" } };
+            if (insertedEvents.some((e) => e.provider_event_id === row.provider_event_id)) {
+              return { error: { code: "23505", message: "duplicate key" } };
+            }
+            insertedEvents.push(row);
             return { error: null };
-          },
-        };
-      },
-    }),
-  });
-  assert.equal(whRes.status, 200);
-  assert.equal(insertedEvents.length, 1);
-  assert.equal(insertedEvents[0].workflow, "beta_invitation");
-  assert.match(insertedEvents[0].recipient_hash, /^hmac_[0-9a-f]{32}$/);
-  assert.ok(!insertedEvents[0].recipient_hash.includes("example.com"));
-  console.log("  ✓ [4] Resend webhook persists keyed HMAC-SHA256 recipient_hash and validated workflow");
+          }
+          if (table === "app_settings") {
+            if (claimedKeys.has(row.key)) return { error: { code: "23505", message: "duplicate key" } };
+            claimedKeys.add(row.key);
+            return { error: null };
+          }
+          return { error: null };
+        },
+      };
+    },
+  };
+
+  try {
+    const whDeps = {
+      webhookSecret: "whsec_test_hmac_secret",
+      verifier: () => ({
+        type: "email.delivered",
+        data: {
+          email_id: "re_123",
+          to: ["Tester@Example.com"],
+          tags: { workflow: "beta_invitation" },
+        },
+      }),
+      getAdminSupabase: () => whMockDb,
+    };
+
+    // First attempt fails email_events insert -> must return 503 and NOT claim app_settings
+    const failedRes = await webhook.handleResendWebhook(mkWhReq("msg_hmac_1"), whDeps);
+    assert.equal(failedRes.status, 503);
+    assert.equal(claimedKeys.size, 0, "must not claim dedup key when telemetry insert fails");
+
+    // Provider retry succeeds and uses EMAIL_HASH_SECRET over RESEND_WEBHOOK_SECRET
+    failNextEmailInsert = false;
+    const okRes = await webhook.handleResendWebhook(mkWhReq("msg_hmac_1"), whDeps);
+    assert.equal(okRes.status, 200);
+    assert.equal(insertedEvents.length, 1);
+    const expectedDedicatedHash = `hmac_${crypto
+      .createHmac("sha256", "dedicated_hmac_key_override")
+      .update("tester@example.com")
+      .digest("hex")
+      .slice(0, 32)}`;
+    assert.equal(insertedEvents[0].recipient_hash, expectedDedicatedHash);
+    assert.equal(insertedEvents[0].workflow, "beta_invitation");
+
+    // Duplicate delivery returns 200 deduplicated: true without inserting again
+    const dupRes = await webhook.handleResendWebhook(mkWhReq("msg_hmac_1"), whDeps);
+    assert.equal(dupRes.status, 200);
+    assert.equal((await dupRes.json()).deduplicated, true);
+    assert.equal(insertedEvents.length, 1);
+  } finally {
+    if (prevHashSecret === undefined) delete process.env.EMAIL_HASH_SECRET;
+    else process.env.EMAIL_HASH_SECRET = prevHashSecret;
+  }
+  console.log("  ✓ [4] Resend webhook honors EMAIL_HASH_SECRET precedence, retries telemetry failures, and deduplicates");
 
   console.log("\nSummary: 4 passed, 0 failed\n");
 }

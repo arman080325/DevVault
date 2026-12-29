@@ -1,6 +1,8 @@
 import "server-only";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { isMissingRelationError } from "@/lib/admin/queries";
+import { createAdminSupabase } from "@/lib/supabase/admin";
 
 export const ALLOWED_VITALS_ROUTES = [
   "/",
@@ -70,4 +72,78 @@ export function resetVitalsRateLimitForTests(): void {
 
 export function getVitalsRateBucketCountForTests(): number {
   return rateBuckets.size;
+}
+
+export async function handleVitalsPost(
+  req: NextRequest,
+  deps: { getAdminSupabase?: () => ReturnType<typeof createAdminSupabase> } = {}
+) {
+  const clientIp = resolveTrustedClientIp(req);
+  if (!checkVitalsRateLimit(clientIp)) {
+    return NextResponse.json(
+      { error: "Too Many Requests", code: "RATE_LIMITED" },
+      { status: 429, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json(
+      { error: "Bad Request", code: "INVALID_JSON" },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  const parsed = VitalsSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Bad Request", code: "VALIDATION_ERROR" },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  let adminSupabase: ReturnType<typeof createAdminSupabase> = null;
+  try {
+    adminSupabase = (deps.getAdminSupabase ?? (() => createAdminSupabase()))();
+  } catch {
+    adminSupabase = null;
+  }
+  if (!adminSupabase) {
+    return NextResponse.json(
+      { ok: false, migrationPending: true },
+      { status: 202, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  try {
+    const { error } = await adminSupabase.from("page_vitals").insert({
+      route: parsed.data.route,
+      device: parsed.data.device,
+      metric: parsed.data.metric,
+      value: parsed.data.value,
+    });
+    if (error) {
+      if (isMissingRelationError(error)) {
+        return NextResponse.json(
+          { ok: false, migrationPending: true },
+          { status: 202, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+      return NextResponse.json(
+        { error: "Internal Server Error", code: "VITALS_INSERT_FAILED" },
+        { status: 500, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    return NextResponse.json(
+      { ok: true },
+      { status: 201, headers: { "Cache-Control": "no-store" } }
+    );
+  } catch {
+    return NextResponse.json(
+      { error: "Internal Server Error", code: "VITALS_INSERT_FAILED" },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 }

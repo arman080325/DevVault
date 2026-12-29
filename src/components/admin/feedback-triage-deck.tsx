@@ -39,7 +39,7 @@ interface FeedbackTriageDeckProps {
     id: string;
     previousStatus: string;
     updatedAt: string;
-  }) => Promise<boolean>;
+  }) => Promise<{ ok: boolean; updatedAt?: string }>;
   onSelectDetail: (id: string) => void;
 }
 
@@ -63,6 +63,7 @@ export function FeedbackTriageDeck({
   onSelectDetail,
 }: FeedbackTriageDeckProps) {
   const [laterOrder, setLaterOrder] = useState<string[]>([]);
+  const [triagedInPass, setTriagedInPass] = useState<string[]>([]);
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
   const [drag, setDrag] = useState<{
     dx: number;
@@ -81,10 +82,12 @@ export function FeedbackTriageDeck({
   } | null>(null);
 
   const orderedDeck = useMemo(() => {
-    const open = items.filter(
+    const triagedSet = new Set(triagedInPass);
+    const remaining = items.filter((x) => !triagedSet.has(x.id));
+    const open = remaining.filter(
       (x) => x.status === "new" || x.status === "triaged" || x.status === "in_progress"
     );
-    const pool = open.length > 0 ? open : items;
+    const pool = open.length > 0 ? open : remaining;
     if (laterOrder.length === 0) return pool;
     const rank = new Map(laterOrder.map((id, idx) => [id, idx]));
     return [...pool].sort((a, b) => {
@@ -92,7 +95,7 @@ export function FeedbackTriageDeck({
       const rb = rank.has(b.id) ? (rank.get(b.id) ?? 0) + 1 : 0;
       return ra - rb;
     });
-  }, [items, laterOrder]);
+  }, [items, laterOrder, triagedInPass]);
 
   const topCard = orderedDeck[0] ?? null;
 
@@ -124,6 +127,7 @@ export function FeedbackTriageDeck({
 
       const result = await onTriage(topCard, action);
       if (result.ok && result.updatedAt) {
+        setTriagedInPass((prev) => (prev.includes(topCard.id) ? prev : [...prev, topCard.id]));
         setUndoStack((prev) => [
           {
             id: topCard.id,
@@ -226,23 +230,43 @@ export function FeedbackTriageDeck({
   const handleUndo = async () => {
     const last = undoStack[0];
     if (!last || saving) return;
-    const ok = await onUndo({
+    const res = await onUndo({
       id: last.id,
       previousStatus: last.previousStatus,
       updatedAt: last.updatedAt,
     });
-    if (ok) {
-      setUndoStack((prev) => prev.slice(1));
+    if (res.ok) {
+      setTriagedInPass((prev) => prev.filter((id) => id !== last.id));
+      setUndoStack((prev) => {
+        const rest = prev.slice(1);
+        if (!res.updatedAt) return rest;
+        return rest.map((entry) =>
+          entry.id === last.id ? { ...entry, updatedAt: res.updatedAt! } : entry
+        );
+      });
     }
   };
 
   if (!topCard) {
     return (
-      <div className="v2-glass-card text-center py-10">
-        <p className="text-sm font-medium text-[var(--ink)]">Queue is clear</p>
-        <p className="mt-1 text-xs text-[var(--muted)]">
-          No feedback reports match the current filters.
-        </p>
+      <div className="v2-glass-card text-center py-10 space-y-3">
+        <div>
+          <p className="text-sm font-medium text-[var(--ink)]">Queue is clear</p>
+          <p className="mt-1 text-xs text-[var(--muted)]">
+            No feedback reports match the current filters.
+          </p>
+        </div>
+        {undoStack.length > 0 && (
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void handleUndo()}
+            className="v2-btn ghost mx-auto"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Undo ({undoStack[0].nextStatus.replace("_", " ")})
+          </button>
+        )}
       </div>
     );
   }

@@ -93,7 +93,7 @@ export async function handleAdminHealth(
   const emailCounts = { accepted: 0, delivered: 0, bounced: 0, complained: 0, failed: 0 };
   try {
     const sinceIso = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
-    const evRows = await fetchAllPages<{ event: string }>(async (from, to) => {
+    const evResult = await fetchAllPages<{ event: string }>(async (from, to) => {
       const res = await auth.adminSupabase
         .from("email_events")
         .select("event")
@@ -108,7 +108,7 @@ export async function handleAdminHealth(
       }
       return res;
     });
-    for (const row of evRows) {
+    for (const row of evResult.items) {
       if (row.event in emailCounts) {
         emailCounts[row.event as keyof typeof emailCounts]++;
       }
@@ -152,7 +152,7 @@ export async function handleAdminHealth(
   }> = [];
   try {
     const sinceIso = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
-    const vRows = await fetchAllPages<{
+    const vResult = await fetchAllPages<{
       route: string;
       device: string;
       metric: string;
@@ -173,7 +173,7 @@ export async function handleAdminHealth(
       return res;
     });
     const grouped = new Map<string, number[]>();
-    for (const r of vRows) {
+    for (const r of vResult.items) {
       const key = `${r.route}|${r.device}|${r.metric}`;
       const arr = grouped.get(key) || [];
       arr.push(r.value);

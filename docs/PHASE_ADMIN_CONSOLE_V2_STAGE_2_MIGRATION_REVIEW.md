@@ -78,5 +78,5 @@ Supporting index added:
 After Arman approves and applies `20261227000000_create_admin_history_rpc.sql`:
 1. Verify grants: `anon` and `authenticated` receive permission denied on `SELECT public.admin_history(30);`.
 2. Verify range rejection: `admin_history(0)` and `admin_history(91)` raise `22023`.
-3. Verify `service_role` execution returns `rangeDays`, `days` of length `p_days`, and zero private fields (`title`, `original_url`, `personal_notes`).
+3. Verify `service_role` execution returns `rangeDays`, `days` of length `p_days`, intentional `events[].title` (for live announcements/incidents), and zero private resource fields (`resources.title`, `original_url`, `description`, `personal_notes`).
 4. Reload `/admin` and confirm Overview Replay transitions from `migration_pending` to live interactive playback.

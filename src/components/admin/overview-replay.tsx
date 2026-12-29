@@ -9,7 +9,7 @@ import { useAdminMotion } from "@/components/admin/admin-motion-context";
 interface OverviewReplayProps {
   range: 7 | 30 | 90;
   onRangeChange: (next: 7 | 30 | 90) => void;
-  historyStatus: "ready" | "migration_pending";
+  historyStatus: "ready" | "migration_pending" | "error";
   history: AdminHistoryData | null;
 }
 
@@ -151,16 +151,30 @@ export function OverviewReplay({
     const days = history.days;
     const n = days.length;
 
-    const platforms = (
+    const basePlatforms =
       history.platforms.length > 0
         ? history.platforms.slice(0, 6).map((p) => p.label)
-        : ["WEBSITE", "GITHUB", "YOUTUBE"]
-    );
-    const categories = (
+        : ["WEBSITE", "GITHUB", "YOUTUBE"];
+    const baseCategories =
       history.categories.length > 0
         ? history.categories.slice(0, 6).map((c) => c.label)
-        : ["General"]
-    );
+        : ["General"];
+
+    const basePlatSet = new Set(basePlatforms);
+    const baseCatSet = new Set(baseCategories);
+    let hasOtherPlatform = false;
+    let hasOtherCategory = false;
+    for (const d of days) {
+      for (const s of d.slices) {
+        if (!basePlatSet.has(s.platform)) hasOtherPlatform = true;
+        if (!baseCatSet.has(s.category)) hasOtherCategory = true;
+      }
+    }
+
+    const platforms =
+      hasOtherPlatform && !basePlatSet.has("Other") ? [...basePlatforms, "Other"] : basePlatforms;
+    const categories =
+      hasOtherCategory && !baseCatSet.has("Other") ? [...baseCategories, "Other"] : baseCategories;
 
     const platIdx = new Map(platforms.map((p, idx) => [p, idx]));
     const catIdx = new Map(categories.map((c, idx) => [c, idx]));
@@ -171,7 +185,8 @@ export function OverviewReplay({
 
     for (const d of days) {
       for (const s of d.slices) {
-        catTotals.set(s.category, (catTotals.get(s.category) || 0) + s.count);
+        const mappedCat = catIdx.has(s.category) ? s.category : "Other";
+        catTotals.set(mappedCat, (catTotals.get(mappedCat) || 0) + s.count);
       }
     }
     const maxCatTotal = Math.max(1, ...Array.from(catTotals.values()));
@@ -184,8 +199,10 @@ export function OverviewReplay({
 
     days.forEach((d, dayIdx) => {
       for (const s of d.slices) {
-        const p = platIdx.get(s.platform) ?? 0;
-        const c = catIdx.get(s.category) ?? 0;
+        const mappedPlat = platIdx.has(s.platform) ? s.platform : "Other";
+        const mappedCat = catIdx.has(s.category) ? s.category : "Other";
+        const p = platIdx.get(mappedPlat) ?? platIdx.get("Other") ?? 0;
+        const c = catIdx.get(mappedCat) ?? catIdx.get("Other") ?? 0;
         platCum[p][dayIdx] += s.count;
         catCum[c][dayIdx] += s.count;
 
@@ -594,14 +611,26 @@ export function OverviewReplay({
             ))}
           </div>
         </div>
-        <div className="rounded-xl border border-[var(--warn)]/35 bg-[var(--warn-bg)]/60 p-4 text-xs text-[var(--ink)]">
-          <p className="font-semibold">
-            History RPC migration pending (<code className="font-mono">20261227000000_create_admin_history_rpc.sql</code>)
-          </p>
-          <p className="mt-1 text-[var(--muted)]">
-            Apply the approved <code className="font-mono">admin_history(p_days)</code> migration to stream bounded UTC daily history without 1,000-row truncation. No synthetic or demo replay data is substituted.
-          </p>
-        </div>
+        {historyStatus === "error" ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-[var(--bad)]/35 bg-[var(--bad-bg)] p-4 text-xs text-[var(--bad)]"
+          >
+            <p className="font-semibold">Unable to load replay history</p>
+            <p className="mt-1">
+              The <code className="font-mono">public.admin_history(p_days)</code> RPC returned an error or invalid payload. Check database logs and permissions.
+            </p>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-[var(--warn)]/35 bg-[var(--warn-bg)]/60 p-4 text-xs text-[var(--ink)]">
+            <p className="font-semibold">
+              History RPC migration pending (<code className="font-mono">20261227000000_create_admin_history_rpc.sql</code>)
+            </p>
+            <p className="mt-1 text-[var(--muted)]">
+              Apply the approved <code className="font-mono">admin_history(p_days)</code> migration to stream bounded UTC daily history without 1,000-row truncation. No synthetic or demo replay data is substituted.
+            </p>
+          </div>
+        )}
       </section>
     );
   }

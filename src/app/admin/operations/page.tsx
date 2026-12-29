@@ -135,7 +135,7 @@ export default function AdminOperationsPage() {
         </div>
       )}
 
-      <div className="v2-seg" role="group" aria-label="Operations sections">
+      <div className="v2-seg flex-wrap" role="group" aria-label="Operations sections">
         {(["flags", "announcements", "incidents", "release"] as const).map((t) => (
           <button
             key={t}

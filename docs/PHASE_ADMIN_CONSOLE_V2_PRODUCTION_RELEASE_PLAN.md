@@ -47,12 +47,15 @@ After applying both migrations, verify in production SQL:
 
 ---
 
-## 2. Backup Verification
-
-### 2.1 Current Evidence Status (Release Blocker)
-- **Database backups:** No production Supabase backup plan, PITR status, or latest snapshot timestamp has been independently verified in this session.
-- **Storage backups:** No automated backup or snapshot mechanism for private Supabase Storage bucket (`beta-feedback-attachments` or user storage) is verified or configured in-app (`admin_backup_records` is unconfigured; `restoreSupported: false`).
-- **Explicit Blocker:** **Missing verified production backup & restoration readiness is a hard release blocker for applying database migrations.** Do not claim backups are available or restorable until verified in the Supabase Dashboard.
+### 2.1 Verified Production Backup Evidence (Private R2 Snapshot)
+- **Snapshot Location:** Private Cloudflare R2 bucket `devvault-backups`, object `backups/2026-12-27/2026-12-27.7z` (7z AES-256 encrypted).
+- **Archive SHA-256:** `903DB504378139301B6F86658880EB944549342FA1CEB684F75B9D8292C0646E`.
+- **Checksum & Restore Verification:** Database and Storage files were downloaded and checksummed (6 database checksum entries + 5 Storage object checksum entries verified) and restored into an isolated local Supabase environment.
+  - Restored key row counts matched production for `auth.users`, `auth.identities`, `storage.buckets`, `storage.objects`, `public.profiles`, and `public.beta_feedback`.
+  - All 5 Storage objects in the private `feedback-attachments` bucket were restored and verified.
+  - Foreign-key integrity check passed.
+- **Scope Limitations:** The restore drill verified database schema/data/custom objects and Storage payloads; it did **not** verify every provider-level Supabase Dashboard configuration setting or execute the archived `roles.sql` import (skipped because Supabase-managed roles already existed locally). Do **not** assume provider-level PITR, automatic scheduled backups, or complete platform configuration recovery.
+- **In-App Backup Metadata:** `admin_backup_records` in `public.app_settings` remains unconfigured (`restoreSupported: false`).
 
 ### 2.2 Pre-Release Backup Verification Procedure
 Before approving any production migration:
@@ -81,19 +84,24 @@ Do **not** test restoration against production:
 ### 3.2 Required Production Environment Variables
 Verify presence (never log values) in Vercel Production:
 - **Core & Auth:** `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SITE_URL` (`https://devvault.site`), `NEXT_PUBLIC_APP_ENV`.
-- **Resend & Telemetry:** `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_WEBHOOK_SECRET`, `ADMIN_NOTIFICATION_EMAILS`, and optional `EMAIL_HASH_SECRET` (if unset, `recipient_hash` falls back to `RESEND_WEBHOOK_SECRET`).
+- **Resend & Telemetry:** `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_WEBHOOK_SECRET`, `ADMIN_NOTIFICATION_EMAILS`, and optional `EMAIL_HASH_SECRET` (**preferred** HMAC-SHA256 key for `recipient_hash`; falls back to `RESEND_WEBHOOK_SECRET` only when `EMAIL_HASH_SECRET` is unset).
 - **Observability (optional):** `SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN`.
 
-### 3.3 Resend Webhook Configuration
+### 3.3 Resend Webhook & Independent Telemetry Producer Checks
 - Confirm the Resend webhook endpoint is configured to:
   `https://devvault.site/api/webhooks/resend`
-- Confirm Svix signing secret matches `RESEND_WEBHOOK_SECRET` and subscribed events include `email.sent`, `email.delivered`, `email.bounced`, `email.complained`, and `email.failed` (Stage 3 persists these into `public.email_events` after signature verification and `svix-id` deduplication).
+- Confirm Svix signing secret matches `RESEND_WEBHOOK_SECRET` and subscribed events include `email.sent`, `email.delivered`, `email.bounced`, `email.complained`, and `email.failed` (Stage 3 persists these into `public.email_events` after signature verification).
+- **Important:** Telemetry table readiness (`ready` in `/api/admin/health`) alone does **not** prove that producers are actively persisting events. Run an independent producer smoke test after deploy:
+  1. **Web Vitals producer:** Load `/library` in a browser session and confirm `POST /api/ops/vitals` returns `201` and increments `page_vitals` samples in `/admin/health`.
+  2. **Resend webhook producer:** Trigger a controlled test email (or Resend webhook test event) and confirm `POST /api/webhooks/resend` returns `200` and increments `email_events` counts in `/admin/health`.
 
 ### 3.4 Migration Timing & Application Rollout Order
-1. **Confirm backup readiness** (Section 2).
-2. **Apply database migrations first** (`20261227000000` then `20261227010000`) and run Section 1.3 post-migration SQL checks. *(Both Stage 2 and Stage 3 migrations are purely additive — new RPC, new telemetry tables, new index — so existing `main` continues working during the brief window before merge.)*
-3. **Merge PR to `main`** to trigger Vercel Production deployment.
-4. **Verify Vercel Production deployment** reaches `READY` on the merged commit.
+1. **Reconcile migration history first** following [DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md](DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md) (do not run `supabase db push` blindly while the 24 `main` migrations are untracked/mismatched in `schema_migrations`).
+2. **Apply the 3 PR #49 migrations strictly in order:**
+   1. `20261227000000_create_admin_history_rpc.sql` (optionally creating `idx_resources_created_at_global` `CONCURRENTLY` outside a transaction first to avoid write locks on `public.resources`)
+   2. `20261227010000_create_admin_stage3_telemetry.sql`
+   3. `20261229000000_create_admin_remediation_rpcs.sql`
+3. **Merge PR #49 to `main`** to trigger Vercel Production deployment and verify `READY`.
 
 ### 3.5 Post-Deployment Health & Route Checks
 1. Confirm unauthenticated `GET https://devvault.site/api/admin/overview` and `GET https://devvault.site/api/admin/health` return `401` (`Cache-Control: no-store`).

@@ -2,17 +2,19 @@ import "server-only";
 import { z } from "zod";
 import { type SupabaseClient, type User } from "@supabase/supabase-js";
 import { type Database } from "@/lib/supabase/types";
-import { type AuditWriteResult, recordAuditLog } from "@/lib/admin/audit";
-import { isMissingRelationError } from "@/lib/admin/queries";
+import { type AuditWriteResult, getActorDisplayName, recordAuditLog } from "@/lib/admin/audit";
+import { isMissingFunctionError, isMissingRelationError } from "@/lib/admin/queries";
 
 export type Stage4SectionStatus = "configured" | "not_configured" | "error";
 export type Stage4StorageStatus = "ready" | "truncated" | "error";
+export type Stage4MetricStatus = "ready" | "migration_pending" | "error";
 
 export interface PlanLimitItem {
   id: string;
   name: string;
   by: string;
-  used: number;
+  used: number | null;
+  usedStatus: Stage4MetricStatus;
   max: number | null;
   unit: string;
   projected: number | null;
@@ -48,7 +50,7 @@ const QUOTA_IDS = ["users", "resources", "emails_30d", "storage_mb", "audit_rows
 
 export const PlanLimitInputSchema = z.object({
   kind: z.literal("plan_limits"),
-  updatedAt: z.string().datetime().nullable().optional(),
+  updatedAt: z.string().datetime({ offset: true }).nullable().optional(),
   quotas: z
     .array(
       z.object({
@@ -65,7 +67,7 @@ export const PlanLimitInputSchema = z.object({
 
 export const TurnBackTimePreviewSchema = z.object({
   kind: z.literal("turn_back_time_preview"),
-  recoveryPoint: z.string().datetime(),
+  recoveryPoint: z.string().datetime({ offset: true }),
 });
 
 const DEFAULT_LIMIT_DEFS: Array<{
@@ -113,12 +115,35 @@ interface AppSettingsHandle {
   };
 }
 
+interface Stage4RpcHandle {
+  rpc?: (
+    fn: string,
+    args: Record<string, unknown>
+  ) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
+}
+
 async function safeQuery<T, F>(fn: () => PromiseLike<T>, fallback: F): Promise<T | F> {
   try {
     return await fn();
   } catch {
     return fallback;
   }
+}
+
+function resolveCountMetric(res: { count: number | null; error: unknown }): {
+  used: number | null;
+  usedStatus: Stage4MetricStatus;
+} {
+  if (res.error) {
+    return {
+      used: null,
+      usedStatus: isMissingRelationError(res.error) ? "migration_pending" : "error",
+    };
+  }
+  if (typeof res.count !== "number" || !Number.isFinite(res.count)) {
+    return { used: null, usedStatus: "error" };
+  }
+  return { used: res.count, usedStatus: "ready" };
 }
 
 async function aggregateAttachmentBytes(
@@ -162,7 +187,11 @@ export async function getStage4Overview(
   adminSupabase: SupabaseClient<Database>
 ): Promise<Stage4OverviewData> {
   const since30d = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
-  const emptyCount = { count: 0, data: null, error: null };
+  const queryErrorCount: { count: number | null; data: null; error: unknown } = {
+    count: null,
+    data: null,
+    error: { message: "COUNT_QUERY_FAILED" },
+  };
   const queryErrorSingle: { data: AppSettingsRow | null; error: unknown } = {
     data: null,
     error: { message: "SETTINGS_QUERY_FAILED" },
@@ -178,9 +207,9 @@ export async function getStage4Overview(
     backupsSettingRes,
     emailEventsRes,
   ] = await Promise.all([
-    safeQuery(() => adminSupabase.from("profiles").select("id", { count: "exact", head: true }), emptyCount),
-    safeQuery(() => adminSupabase.from("resources").select("id", { count: "exact", head: true }), emptyCount),
-    safeQuery(() => adminSupabase.from("admin_audit_log").select("id", { count: "exact", head: true }), emptyCount),
+    safeQuery(() => adminSupabase.from("profiles").select("id", { count: "exact", head: true }), queryErrorCount),
+    safeQuery(() => adminSupabase.from("resources").select("id", { count: "exact", head: true }), queryErrorCount),
+    safeQuery(() => adminSupabase.from("admin_audit_log").select("id", { count: "exact", head: true }), queryErrorCount),
     aggregateAttachmentBytes(adminSupabase),
     safeQuery(
       () => settingsDb.from("app_settings").select("value, updated_at").eq("key", "admin_plan_limits").maybeSingle(),
@@ -192,21 +221,19 @@ export async function getStage4Overview(
     ),
     safeQuery(
       () => adminSupabase.from("email_events").select("id", { count: "exact", head: true }).gte("created_at", since30d),
-      emptyCount
+      queryErrorCount
     ),
   ]);
 
-  const emailCount30d =
-    !emailEventsRes.error || isMissingRelationError(emailEventsRes.error)
-      ? emailEventsRes.count ?? 0
-      : 0;
-
-  const usageById: Record<string, number> = {
-    users: profilesCountRes.count ?? 0,
-    resources: resourcesCountRes.count ?? 0,
-    emails_30d: emailCount30d,
-    storage_mb: Number((attachAgg.bytes / (1024 * 1024)).toFixed(2)),
-    audit_rows: auditCountRes.count ?? 0,
+  const usageById: Record<string, { used: number | null; usedStatus: Stage4MetricStatus }> = {
+    users: resolveCountMetric(profilesCountRes),
+    resources: resolveCountMetric(resourcesCountRes),
+    emails_30d: resolveCountMetric(emailEventsRes),
+    storage_mb:
+      attachAgg.status === "error"
+        ? { used: null, usedStatus: "error" }
+        : { used: Number((attachAgg.bytes / (1024 * 1024)).toFixed(2)), usedStatus: "ready" },
+    audit_rows: resolveCountMetric(auditCountRes),
   };
 
   const quotaMap = new Map<string, number>();
@@ -240,16 +267,17 @@ export async function getStage4Overview(
   }
 
   const limits: PlanLimitItem[] = DEFAULT_LIMIT_DEFS.map((def) => {
-    const used = usageById[def.id] ?? 0;
+    const metric = usageById[def.id] ?? { used: null, usedStatus: "error" as const };
     const max = quotaMap.get(def.id) ?? null;
     return {
       id: def.id,
       name: def.name,
       by: def.by,
-      used,
+      used: metric.used,
+      usedStatus: metric.usedStatus,
       max,
       unit: def.unit,
-      projected: max !== null ? Math.round(used * 1.15) : null,
+      projected: max !== null && metric.used !== null ? Math.round(metric.used * 1.15) : null,
     };
   });
 
@@ -345,6 +373,50 @@ export async function savePlanLimits(
   | { ok: true; updatedAt: string; audit: AuditWriteResult }
   | { ok: false; status: number; code: string; message: string }
 > {
+  const rpcClient = adminSupabase as unknown as Stage4RpcHandle;
+  if (typeof rpcClient.rpc === "function") {
+    const { data: rpcData, error: rpcError } = await rpcClient.rpc("save_admin_plan_limits", {
+      p_actor_id: actor.id,
+      p_actor_name: getActorDisplayName(actor),
+      p_quotas: input.quotas,
+      p_expected_updated_at: input.updatedAt ?? null,
+    });
+
+    if (!rpcError) {
+      const updatedAt =
+        rpcData && typeof rpcData === "object" && typeof (rpcData as Record<string, unknown>).updated_at === "string"
+          ? ((rpcData as Record<string, unknown>).updated_at as string)
+          : new Date().toISOString();
+      return { ok: true, updatedAt, audit: { ok: true } };
+    }
+
+    if (!isMissingFunctionError(rpcError)) {
+      const msg = (rpcError.message || "").toUpperCase();
+      if (msg.includes("STALE_RECORD") || rpcError.code === "23505") {
+        return {
+          ok: false,
+          status: 409,
+          code: "STALE_RECORD",
+          message: "Plan limits were updated by another administrator. Reload and retry.",
+        };
+      }
+      if (msg.includes("AUDIT") || isMissingRelationError(rpcError)) {
+        return {
+          ok: false,
+          status: 503,
+          code: "AUDIT_LOG_UNAVAILABLE",
+          message: "Mandatory audit logging failed. Plan limits update was rolled back.",
+        };
+      }
+      return {
+        ok: false,
+        status: 500,
+        code: "SETTINGS_SAVE_FAILED",
+        message: "Unable to save plan limits.",
+      };
+    }
+  }
+
   const settingsDb = adminSupabase as unknown as AppSettingsHandle;
   const nowIso = new Date().toISOString();
 

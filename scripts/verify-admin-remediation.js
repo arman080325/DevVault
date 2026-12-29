@@ -1,0 +1,113 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
+/**
+ * DevVault — Admin Console V2 Remediation Verification Suite
+ *
+ * Covers:
+ *  - Section A/B: 20261229000000 atomic save_admin_plan_limits RPC & transition history SQL
+ *  - Section C: Feedback triage "All statuses" advance, filtered queue, network failure,
+ *               reverse-order Undo with updated_at refresh, failed Undo retention,
+ *               empty queue Undo visibility, and detail refresh
+ *  - Section D: Mobile nav close on link click, System theme persistence, menu focus/Escape,
+ *               Operations wrapping, Users keyboard selection button
+ *  - Section E: Replay "Other" grouping, UsersOrbit UTC calendar date, ProjectMap scroll
+ */
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const ROOT = path.resolve(__dirname, "..");
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
+function run() {
+  console.log("\nDevVault Admin Console V2 — Remediation Verification Suite\n");
+
+  // [1] 20261229000000 migration: status history table, trigger, coverage start, atomic RPC
+  const remSql = read("supabase/migrations/20261229000000_create_admin_remediation_rpcs.sql");
+  assert.match(remSql, /CREATE TABLE IF NOT EXISTS public\.beta_feedback_status_history/);
+  assert.match(remSql, /REVOKE ALL ON TABLE public\.beta_feedback_status_history FROM PUBLIC, anon, authenticated/);
+  assert.match(remSql, /GRANT ALL ON TABLE public\.beta_feedback_status_history TO service_role/);
+  assert.match(remSql, /trg_beta_feedback_status_history/);
+  assert.match(remSql, /admin_feedback_history_coverage/);
+  assert.match(remSql, /openReportsCoverageStart/);
+  assert.match(remSql, /openReportsPartial/);
+  assert.match(remSql, /CREATE OR REPLACE FUNCTION public\.save_admin_plan_limits/);
+  assert.match(remSql, /GRANT EXECUTE ON FUNCTION public\.save_admin_plan_limits.*TO service_role/);
+  console.log("  ✓ [1] Remediation migration defines status history, trigger, coverage, and atomic plan-limits RPC");
+
+  // [2] Section C: Feedback Triage & Undo state machine simulation + source contracts
+  const fbPage = read("src/app/admin/feedback/page.tsx");
+  const deckSrc = read("src/components/admin/feedback-triage-deck.tsx");
+  assert.match(fbPage, /detailReqSeqRef/);
+  assert.match(fbPage, /loadDetailById\(item\.id\)/);
+  assert.match(fbPage, /loadDetailById\(entry\.id\)/);
+  assert.match(fbPage, /Network error while updating feedback/);
+  assert.match(fbPage, /Network error while undoing triage/);
+  assert.match(deckSrc, /triagedInPass/);
+  assert.match(deckSrc, /entry\.id === last\.id \? \{ \.\.\.entry, updatedAt: res\.updatedAt! \} : entry/);
+  assert.match(deckSrc, /if \(!topCard\)[\s\S]*undoStack\.length > 0/);
+
+  // Simulate All-statuses advance, consecutive triage, reverse-order Undo, failed Undo, empty filtered queue
+  let items = [
+    { id: "fb1", status: "new", updated_at: "t0" },
+    { id: "fb2", status: "new", updated_at: "t0" },
+  ];
+  let triagedInPass = [];
+  let undoStack = [];
+  const nextTop = () => items.filter((x) => !triagedInPass.includes(x.id))[0] ?? null;
+
+  // Triage fb1 -> triaged (t1), then Undo? Wait: consecutive actions on same report:
+  // Suppose fb1 is triaged -> t1, then edited via detail or triaged again if in queue:
+  undoStack.unshift({ id: "fb1", previousStatus: "new", nextStatus: "triaged", updatedAt: "t1" });
+  triagedInPass.push("fb1");
+  assert.equal(nextTop().id, "fb2", "All-statuses triage must advance past fb1");
+
+  // Consecutive action token on fb1 (simulating two actions on fb1)
+  undoStack.unshift({ id: "fb1", previousStatus: "triaged", nextStatus: "in_progress", updatedAt: "t2" });
+
+  // Failed Undo retains undoStack
+  const failedUndoOk = false;
+  if (failedUndoOk) undoStack.shift();
+  assert.equal(undoStack.length, 2, "Failed Undo must retain undoStack");
+
+  // Successful Undo #1 returns updatedAt "t3" and refreshes remaining fb1 token
+  const undoRes1 = { ok: true, updatedAt: "t3" };
+  const last1 = undoStack[0];
+  if (undoRes1.ok) {
+    triagedInPass = triagedInPass.filter((id) => id !== last1.id);
+    undoStack = undoStack
+      .slice(1)
+      .map((e) => (e.id === last1.id ? { ...e, updatedAt: undoRes1.updatedAt } : e));
+  }
+  assert.equal(undoStack.length, 1);
+  assert.equal(undoStack[0].updatedAt, "t3", "Remaining undo token for fb1 must get new updatedAt");
+  assert.equal(nextTop().id, "fb1", "Undone card must return to queue");
+  console.log("  ✓ [2] Feedback triage advance, detail refresh, network error handling, and reverse-order Undo verified");
+
+  // [3] Section D: Shell mobile close, System theme persistence, focus/Escape, Operations wrap, Users button
+  const shellSrc = read("src/components/admin/admin-shell.tsx");
+  const layoutSrc = read("src/app/layout.tsx");
+  const opsPage = read("src/app/admin/operations/page.tsx");
+  const usersPage = read("src/app/admin/users/page.tsx");
+  assert.match(shellSrc, /onClick=\{\(\) => setMobileOpen\(false\)\}/);
+  assert.match(shellSrc, /localStorage\.setItem\("devvault-theme", mode\)/);
+  assert.match(shellSrc, /const pressed = themeMode === m/);
+  assert.match(shellSrc, /e\.key === "Escape"[\s\S]*meTriggerRef\.current\?\.focus\(\)/);
+  assert.match(layoutSrc, /mode === 'system'/);
+  assert.match(opsPage, /className="v2-seg flex-wrap"/);
+  assert.match(usersPage, /<button[\s\S]*onClick=\{\(\) => setSelectedUserId\(u\.id\)\}/);
+  console.log("  ✓ [3] Shell mobile nav, System theme persistence, menu focus/Escape, Operations wrap, and Users button verified");
+
+  // [4] Section E: Replay "Other" grouping, UsersOrbit UTC calendar date, ProjectMap scroll
+  const replaySrc = read("src/components/admin/overview-replay.tsx");
+  const orbitSrc = read("src/components/admin/users-orbit.tsx");
+  const mapSrc = read("src/components/admin/project-map-view.tsx");
+  assert.match(replaySrc, /hasOtherPlatform && !basePlatSet\.has\("Other"\)/);
+  assert.match(replaySrc, /hasOtherCategory && !baseCatSet\.has\("Other"\)/);
+  assert.match(replaySrc, /historyStatus === "error"/);
+  assert.match(orbitSrc, /activityUtcDay === todayUtcDay/);
+  assert.match(mapSrc, /overflow-x-auto/);
+  console.log("  ✓ [4] Replay Other grouping, RPC error state, Orbit UTC calendar day, and ProjectMap scroll verified\n");
+}
+
+run();

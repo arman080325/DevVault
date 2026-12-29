@@ -728,11 +728,11 @@ export async function handleAdminUsersList(
 
   try {
     const sp = req.nextUrl.searchParams;
-    const items = await listAdminUsers(auth.adminSupabase, {
+    const { items, truncated } = await listAdminUsers(auth.adminSupabase, {
       role: sp.get("role") || undefined,
       q: sp.get("q") || undefined,
     });
-    return NextResponse.json({ items }, { status: 200, headers: NO_STORE_HEADERS });
+    return NextResponse.json({ items, truncated }, { status: 200, headers: NO_STORE_HEADERS });
   } catch {
     return internalErrorResponse("Unable to load users.");
   }
@@ -912,7 +912,7 @@ export async function handleAdminSearch(
     const [feedback, testers, users] = await Promise.all([
       listAdminFeedback(auth.adminSupabase, { q }),
       listAdminTesters(auth.adminSupabase, { q }),
-      listAdminUsers(auth.adminSupabase, { q }),
+      listAdminUsers(auth.adminSupabase, { q }).then((r) => r.items),
     ]);
 
     return NextResponse.json(
