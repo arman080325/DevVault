@@ -196,9 +196,43 @@ function DashboardContent() {
     role: "Personal vault",
   });
 
+  // Respond to OS theme changes when preference is "system" and no explicit URL override is active
+  React.useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mql = window.matchMedia("(prefers-color-scheme: dark)");
+    const onSystemThemeChange = (event: MediaQueryListEvent) => {
+      try {
+        if (urlTheme) return;
+        if (localStorage.getItem("devvault-theme") !== "system") return;
+        const resolved: "light" | "dark" = event.matches ? "dark" : "light";
+        setTheme(resolved);
+        if (resolved === "dark") {
+          document.documentElement.classList.add("dark");
+          document.documentElement.classList.remove("light");
+        } else {
+          document.documentElement.classList.remove("dark");
+          document.documentElement.classList.add("light");
+        }
+      } catch {}
+    };
+    mql.addEventListener("change", onSystemThemeChange);
+    return () => mql.removeEventListener("change", onSystemThemeChange);
+  }, [urlTheme]);
+
   // Synchronize profile & theme from localStorage and Supabase session
   React.useEffect(() => {
     isMountedRef.current = true;
+
+    const applyResolvedTheme = (resolved: "light" | "dark") => {
+      setTheme(resolved);
+      if (resolved === "dark") {
+        document.documentElement.classList.add("dark");
+        document.documentElement.classList.remove("light");
+      } else {
+        document.documentElement.classList.remove("dark");
+        document.documentElement.classList.add("light");
+      }
+    };
 
     try {
       const savedTheme = localStorage.getItem("devvault-theme");
@@ -212,14 +246,7 @@ function DashboardContent() {
             : rawTheme === "dark"
               ? "dark"
               : "light";
-        setTheme(resolved);
-        if (resolved === "dark") {
-          document.documentElement.classList.add("dark");
-          document.documentElement.classList.remove("light");
-        } else {
-          document.documentElement.classList.remove("dark");
-          document.documentElement.classList.add("light");
-        }
+        applyResolvedTheme(resolved);
       }
 
       // Initialize font typography preference and display density

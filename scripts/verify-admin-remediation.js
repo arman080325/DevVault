@@ -126,9 +126,18 @@ function run() {
   assert.match(replaySrc, /hasOtherPlatform && !basePlatSet\.has\("Other"\)/);
   assert.match(replaySrc, /hasOtherCategory && !baseCatSet\.has\("Other"\)/);
   assert.match(replaySrc, /historyStatus === "error"/);
+  assert.match(replaySrc, /history\?\.openReportsPartial/);
+  assert.match(replaySrc, /openReportsCoverageStart/);
   assert.match(orbitSrc, /activityUtcDay === todayUtcDay/);
   assert.match(mapSrc, /overflow-x-auto/);
-  console.log("  ✓ [4] Replay Other grouping, RPC error state, Orbit UTC calendar day, and ProjectMap scroll verified\n");
+
+  const pageSrc = read("src/app/page.tsx");
+  const appShellSrc = read("src/components/layout/app-shell.tsx");
+  assert.match(pageSrc, /matchMedia\("\(prefers-color-scheme: dark\)"\)/);
+  assert.match(pageSrc, /addEventListener\("change"/);
+  assert.match(appShellSrc, /matchMedia\("\(prefers-color-scheme: dark\)"\)/);
+  assert.match(appShellSrc, /addEventListener\("change"/);
+  console.log("  ✓ [4] Replay Other grouping, coverage caveat, System OS listener, Orbit UTC day, and ProjectMap scroll verified\n");
 }
 
 run();

@@ -213,7 +213,18 @@ async function run() {
   assert.equal(u1.last_active_at, oldActivityIso, "must use activity_events.created_at, not profiles.updated_at");
   assert.equal(u2.last_active_at, recentActivityIso);
   assert.equal(u3.last_active_at, null);
-  console.log("  ✓ [4] listAdminUsers computes last_active_at from activity_events.created_at");
+
+  const overflowActivityDb = makeMockSupabase({
+    profiles: [{ id: "u1", full_name: "U1", email: "u1@example.test", role_title: null, created_at: oldActivityIso, updated_at: nowIso }],
+    user_roles: [],
+    beta_testers: [],
+    resources: [],
+    collections: [],
+    activity_events: Array.from({ length: 50001 }, () => ({ user_id: "u1", created_at: oldActivityIso })),
+  });
+  const overflowUsersRes = await queries.listAdminUsers(overflowActivityDb, {});
+  assert.equal(overflowUsersRes.truncated, true, "listAdminUsers must report truncated: true when activity_events overflows 50,000 rows");
+  console.log("  ✓ [4] listAdminUsers computes last_active_at from activity_events.created_at and propagates truncated");
 
   // [5] UTC Insights heatmap, calendar & empty-data behavior (date-independent fixture)
   const recentUtc = new Date(Date.now() - 2 * 86400 * 1000);

@@ -24,13 +24,33 @@ Read-only inspection of `supabase_migrations.schema_migrations` returned 7 recor
 
 ## 2. Pre-Tracking Core Migrations (`001`–`010`, `20261118`–`20261201`)
 
-Live catalog introspection (`pg_tables`, `pg_proc`, `pg_indexes`, `storage.buckets`) confirms the schema objects from these 17 earlier migrations **already exist in production** even though they are not listed in `supabase_migrations.schema_migrations`:
+Live catalog introspection (`pg_tables`, `pg_proc`, `pg_indexes`, `pg_trigger`, `pg_policies`, `pg_constraint`, `storage.buckets`) confirms the schema objects from all **17** earlier migrations **already exist in production** even though they predate `supabase_migrations.schema_migrations` tracking:
 
-- **Confirmed already applied (untracked in `schema_migrations`):**
-  - Tables (all `rowsecurity = true`): `profiles`, `resources`, `collections`, `collection_resources`, `tags`, `resource_tags`, `activity_events`, `saved_searches`.
-  - Functions: `create_resource_atomic`, `search_user_resources`, `handle_new_user`, `handle_updated_at`.
-  - Indexes & buckets: `idx_resources_created_at`, `uq_user_normalized_url`, `idx_resources_search_vector`, `avatars` (`public: true`), `feedback-attachments` (`public: false`).
-  - Admin/Beta objects from the 7 recorded migrations: `user_roles`, `beta_testers`, `beta_feedback`, `beta_feedback_attachments`, `beta_feedback_replies`, `admin_audit_log`, `announcements`, `feature_flags`, `incidents`, `incident_updates`, `release_checks`, `app_settings`, `revoke_admin_role_safe`, `idx_beta_feedback_replies_idempotency`.
+| # | Repository Migration File | Verified Production Objects (Tables, Functions, Indexes, Triggers, Policies, Constraints, Storage) |
+| :--- | :--- | :--- |
+| 1 | `001_create_profiles.sql` | Table `public.profiles`; functions `public.handle_new_user()`, `public.handle_updated_at()`; triggers `on_auth_user_created`, `on_profiles_updated_at` |
+| 2 | `002_create_resources.sql` | Table `public.resources`; indexes `idx_resources_user_id`, `idx_resources_user_status`, `idx_resources_user_category`, `idx_resources_user_platform`, `idx_resources_user_pinned`, `idx_resources_user_favorite`, `idx_resources_created_at`; trigger `on_resources_updated_at` |
+| 3 | `003_create_collections.sql` | Tables `public.collections`, `public.collection_resources`; indexes `idx_collections_user_id`, `idx_col_res_collection`, `idx_col_res_resource`; trigger `on_collections_updated_at` |
+| 4 | `004_create_tags.sql` | Tables `public.tags`, `public.resource_tags`; indexes `idx_tags_user_id`, `idx_res_tags_tag` |
+| 5 | `005_create_activity.sql` | Table `public.activity_events`; index `idx_activity_user_created` |
+| 6 | `006_row_level_security.sql` | RLS enabled + 22 user-scoped policies across `profiles` (3), `resources` (4), `collections` (4), `collection_resources` (3), `tags` (3), `resource_tags` (3), `activity_events` (2) |
+| 7 | `007_search_indexes.sql` | Indexes `idx_resources_search_vector`, `idx_resources_title_lower`, `idx_resources_notes_lower`, `idx_resources_url_lower`; function `public.search_user_resources` |
+| 8 | `008_advanced_filtering.sql` | Indexes `idx_res_tags_resource_id`, `idx_tags_name_lower`, `idx_collections_name_lower`; updated `public.search_user_resources` |
+| 9 | `009_saved_searches.sql` | Table `public.saved_searches`; indexes `idx_saved_searches_user_id`, `idx_saved_searches_last_used`; trigger `on_saved_searches_updated_at`; 4 RLS policies |
+| 10 | `010_pagination_performance.sql` | Indexes `idx_resources_user_created_at_id`, `idx_resources_user_updated_at_id`, `idx_resources_user_platform`, `idx_resources_user_category`, `idx_resources_user_status`, `idx_resources_user_bookmarked`, `idx_col_res_resource_id`, `idx_col_res_collection_resource`, `idx_res_tags_tag_resource`, `idx_saved_searches_user_last_used`; updated `public.search_user_resources` |
+| 11 | `20261118000000_devvault_schema_and_rls.sql` | Idempotent consolidated baseline (`IF NOT EXISTS` / `CREATE OR REPLACE`) matching core tables, indexes, triggers, and RLS policies above |
+| 12 | `20261122000000_create_avatars_storage_and_profile_field.sql` | Updated `public.handle_new_user()`; storage bucket `avatars` (`public: true`); 4 `storage.objects` policies (`Public avatars can be viewed by anyone`, `Users can upload/update/delete their own avatars`) |
+| 13 | `20261127000000_align_activity_and_rls_policies.sql` | Constraint `activity_events_event_type_check`; RLS policies `"Users can update tags on their own resources"` and `"Users can update their own tags"` |
+| 14 | `20261128000000_create_resource_atomic.sql` | Function `public.create_resource_atomic` |
+| 15 | `20261129000000_harden_profile_trigger_search_path.sql` | Hardened `public.handle_new_user()` (`SET search_path = ''`) and trigger `on_auth_user_created` |
+| 16 | `20261201000000_harden_atomic_and_search_rpcs.sql` | Index `idx_tags_user_lower_name`; hardened `public.create_resource_atomic` |
+| 17 | `20261201010000_enforce_tag_ci_uniqueness_and_activity_delete.sql` | Unique index `uq_tags_user_lower_name`; updated `public.create_resource_atomic`; RLS policy `"Users can delete their own activity events"` |
+
+### Owner-Reviewed Schema-Parity Exception
+Because the 17 pre-tracking migrations (`001`–`010`, `20261118`–`20261201010000`) were applied before `supabase_migrations.schema_migrations` tracking began and the 7 later `main` migrations were applied via Supabase MCP (recorded under server-side timestamps), production preflight **does not** require those 24 prior filenames to appear in `schema_migrations`. Instead, under this **owner-reviewed schema-parity exception**:
+1. Read-only catalog verification confirms all tables (`rowsecurity = true`), functions, indexes, triggers, policies, constraints, and storage buckets (`avatars`, `feedback-attachments`) from all 24 `main` migrations exist in `jjzwpydspnhpoxhckeko`.
+2. Catalog verification confirms none of the 3 PR #49 migrations (`20261227000000`, `20261227010000`, `20261229000000`) exist yet.
+3. Operators must **not** fabricate `schema_migrations` rows or run `supabase db push` blindly; apply only the 3 PR #49 migrations in order.
 
 ---
 

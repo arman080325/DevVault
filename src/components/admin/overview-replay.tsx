@@ -892,6 +892,16 @@ export function OverviewReplay({
           <small>{day.reports} opened that day</small>
         </div>
       </dl>
+
+      {history?.openReportsPartial && (
+        <p role="status" className="mt-3 text-[11px] text-[var(--muted)]">
+          Open-report history uses transition logs starting{" "}
+          {history.openReportsCoverageStart
+            ? formatShortDate(history.openReportsCoverageStart.slice(0, 10))
+            : "migration"}
+          ; earlier dates are approximated from <code className="font-mono">resolved_at</code>.
+        </p>
+      )}
     </section>
   );
 }

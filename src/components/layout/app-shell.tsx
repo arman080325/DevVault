@@ -66,6 +66,17 @@ function AppShellContent({
 
   // Synchronize theme with localStorage and document class
   React.useEffect(() => {
+    const applyResolvedTheme = (resolvedTheme: "light" | "dark") => {
+      setInternalTheme(resolvedTheme);
+      if (resolvedTheme === "dark") {
+        document.documentElement.classList.add("dark");
+        document.documentElement.classList.remove("light");
+      } else {
+        document.documentElement.classList.remove("dark");
+        document.documentElement.classList.add("light");
+      }
+    };
+
     try {
       const urlParams = new URLSearchParams(window.location.search);
       const urlTheme = urlParams.get("theme");
@@ -79,16 +90,21 @@ function AppShellContent({
           : rawTheme === "dark"
             ? "dark"
             : "light";
-
-      setInternalTheme(resolvedTheme);
-      if (resolvedTheme === "dark") {
-        document.documentElement.classList.add("dark");
-        document.documentElement.classList.remove("light");
-      } else {
-        document.documentElement.classList.remove("dark");
-        document.documentElement.classList.add("light");
-      }
+      applyResolvedTheme(resolvedTheme);
     } catch {}
+
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mql = window.matchMedia("(prefers-color-scheme: dark)");
+    const onSystemThemeChange = (event: MediaQueryListEvent) => {
+      try {
+        const currentUrlTheme = new URLSearchParams(window.location.search).get("theme");
+        if (currentUrlTheme) return;
+        if (localStorage.getItem("devvault-theme") !== "system") return;
+        applyResolvedTheme(event.matches ? "dark" : "light");
+      } catch {}
+    };
+    mql.addEventListener("change", onSystemThemeChange);
+    return () => mql.removeEventListener("change", onSystemThemeChange);
   }, []);
 
   const handleToggleTheme = React.useCallback(
