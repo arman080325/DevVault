@@ -7,7 +7,7 @@ import { fetchAllPages, isMissingFunctionError, isMissingRelationError } from "@
 
 export type Stage4SectionStatus = "configured" | "not_configured" | "error";
 export type Stage4StorageStatus = "ready" | "truncated" | "error";
-export type Stage4MetricStatus = "ready" | "migration_pending" | "error";
+export type Stage4MetricStatus = "ready" | "migration_pending" | "truncated" | "error";
 
 export interface PlanLimitItem {
   id: string;
@@ -190,7 +190,7 @@ async function countDistinctEmailMessages30d(
   let missing = false;
   let failed = false;
   try {
-    const { items } = await fetchAllPages<{ message_id: string }>(async (from, to) => {
+    const { items, truncated } = await fetchAllPages<{ message_id: string }>(async (from, to) => {
       const res = await adminSupabase
         .from("email_events")
         .select("message_id")
@@ -206,6 +206,7 @@ async function countDistinctEmailMessages30d(
     });
     if (missing) return { used: null, usedStatus: "migration_pending" };
     if (failed) return { used: null, usedStatus: "error" };
+    if (truncated) return { used: null, usedStatus: "truncated" };
     const uniqueMessages = new Set<string>();
     for (const row of items) {
       if (typeof row.message_id === "string" && row.message_id.trim()) {
@@ -407,113 +408,41 @@ export async function savePlanLimits(
   | { ok: false; status: number; code: string; message: string }
 > {
   const rpcClient = adminSupabase as unknown as Stage4RpcHandle;
-  if (typeof rpcClient.rpc === "function") {
-    const { data: rpcData, error: rpcError } = await rpcClient.rpc("save_admin_plan_limits", {
-      p_actor_id: actor.id,
-      p_actor_name: getActorDisplayName(actor),
-      p_quotas: input.quotas,
-      p_expected_updated_at: input.updatedAt ?? null,
-    });
-
-    if (!rpcError) {
-      const updatedAt =
-        rpcData && typeof rpcData === "object" && typeof (rpcData as Record<string, unknown>).updated_at === "string"
-          ? ((rpcData as Record<string, unknown>).updated_at as string)
-          : new Date().toISOString();
-      return { ok: true, updatedAt, audit: { ok: true } };
-    }
-
-    if (!isMissingFunctionError(rpcError)) {
-      const msg = (rpcError.message || "").toUpperCase();
-      if (msg.includes("STALE_RECORD") || rpcError.code === "23505") {
-        return {
-          ok: false,
-          status: 409,
-          code: "STALE_RECORD",
-          message: "Plan limits were updated by another administrator. Reload and retry.",
-        };
-      }
-      if (msg.includes("AUDIT") || isMissingRelationError(rpcError)) {
-        return {
-          ok: false,
-          status: 503,
-          code: "AUDIT_LOG_UNAVAILABLE",
-          message: "Mandatory audit logging failed. Plan limits update was rolled back.",
-        };
-      }
-      return {
-        ok: false,
-        status: 500,
-        code: "SETTINGS_SAVE_FAILED",
-        message: "Unable to save plan limits.",
-      };
-    }
-  }
-
-  const settingsDb = adminSupabase as unknown as AppSettingsHandle;
-  const nowIso = new Date().toISOString();
-
-  if (!input.updatedAt) {
-    const { data, error } = await settingsDb
-      .from("app_settings")
-      .insert({
-        key: "admin_plan_limits",
-        value: { quotas: input.quotas },
-        updated_at: nowIso,
-      })
-      .select("updated_at")
-      .single();
-
-    if (error) {
-      if (error.code === "23505") {
-        return {
-          ok: false,
-          status: 409,
-          code: "STALE_RECORD",
-          message: "Plan limits were already initialized by another administrator. Reload and retry.",
-        };
-      }
-      return {
-        ok: false,
-        status: 500,
-        code: "SETTINGS_SAVE_FAILED",
-        message: "Unable to save plan limits.",
-      };
-    }
-
-    const savedAt = data?.updated_at || nowIso;
-    const audit = await recordAuditLog(adminSupabase, {
-      actor,
-      area: "system",
-      action: "Updated Stage 4 plan limits",
-      targetId: "admin_plan_limits",
-      metadata: { quotaCount: input.quotas.length },
-    });
-
-    return { ok: true, updatedAt: savedAt, audit };
-  }
-
-  const { data, error } = await settingsDb
-    .from("app_settings")
-    .update({
-      value: { quotas: input.quotas },
-      updated_at: nowIso,
-    })
-    .eq("key", "admin_plan_limits")
-    .eq("updated_at", input.updatedAt)
-    .select("updated_at")
-    .maybeSingle();
-
-  if (error) {
+  if (typeof rpcClient.rpc !== "function") {
     return {
       ok: false,
-      status: 500,
-      code: "SETTINGS_SAVE_FAILED",
-      message: "Unable to save plan limits.",
+      status: 503,
+      code: "MIGRATION_PENDING",
+      message: "Atomic save_admin_plan_limits RPC is unavailable. Apply 20261229000000_create_admin_remediation_rpcs.sql before saving plan limits.",
     };
   }
 
-  if (!data) {
+  const { data: rpcData, error: rpcError } = await rpcClient.rpc("save_admin_plan_limits", {
+    p_actor_id: actor.id,
+    p_actor_name: getActorDisplayName(actor),
+    p_quotas: input.quotas,
+    p_expected_updated_at: input.updatedAt ?? null,
+  });
+
+  if (!rpcError) {
+    const updatedAt =
+      rpcData && typeof rpcData === "object" && typeof (rpcData as Record<string, unknown>).updated_at === "string"
+        ? ((rpcData as Record<string, unknown>).updated_at as string)
+        : new Date().toISOString();
+    return { ok: true, updatedAt, audit: { ok: true } };
+  }
+
+  if (isMissingFunctionError(rpcError)) {
+    return {
+      ok: false,
+      status: 503,
+      code: "MIGRATION_PENDING",
+      message: "Atomic save_admin_plan_limits RPC is not installed. Apply 20261229000000_create_admin_remediation_rpcs.sql before saving plan limits.",
+    };
+  }
+
+  const msg = (rpcError.message || "").toUpperCase();
+  if (msg.includes("STALE_RECORD") || rpcError.code === "23505") {
     return {
       ok: false,
       status: 409,
@@ -521,16 +450,20 @@ export async function savePlanLimits(
       message: "Plan limits were updated by another administrator. Reload and retry.",
     };
   }
-
-  const audit = await recordAuditLog(adminSupabase, {
-    actor,
-    area: "system",
-    action: "Updated Stage 4 plan limits",
-    targetId: "admin_plan_limits",
-    metadata: { quotaCount: input.quotas.length },
-  });
-
-  return { ok: true, updatedAt: data.updated_at || nowIso, audit };
+  if (msg.includes("AUDIT") || isMissingRelationError(rpcError)) {
+    return {
+      ok: false,
+      status: 503,
+      code: "AUDIT_LOG_UNAVAILABLE",
+      message: "Mandatory audit logging failed. Plan limits update was rolled back.",
+    };
+  }
+  return {
+    ok: false,
+    status: 500,
+    code: "SETTINGS_SAVE_FAILED",
+    message: "Unable to save plan limits.",
+  };
 }
 
 export async function previewTurnBackTime(

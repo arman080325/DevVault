@@ -98,8 +98,8 @@ function AppShellContent({
     const onSystemThemeChange = (event: MediaQueryListEvent) => {
       try {
         const currentUrlTheme = new URLSearchParams(window.location.search).get("theme");
-        if (currentUrlTheme) return;
-        if (localStorage.getItem("devvault-theme") !== "system") return;
+        const effectivePref = currentUrlTheme || localStorage.getItem("devvault-theme");
+        if (effectivePref !== "system") return;
         applyResolvedTheme(event.matches ? "dark" : "light");
       } catch {}
     };

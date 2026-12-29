@@ -5,7 +5,7 @@ import { AlertCircle, CheckCircle2, Clock, Database, HardDrive, Info, ShieldAler
 
 export type Stage4SectionStatus = "configured" | "not_configured" | "error";
 export type Stage4StorageStatus = "ready" | "truncated" | "error";
-export type Stage4MetricStatus = "ready" | "migration_pending" | "error";
+export type Stage4MetricStatus = "ready" | "migration_pending" | "truncated" | "error";
 
 export interface Stage4PlanLimitItem {
   id: string;
@@ -262,7 +262,9 @@ export function Stage4Panels({
                     {item.used === null
                       ? item.usedStatus === "migration_pending"
                         ? "migration pending"
-                        : "unavailable"
+                        : item.usedStatus === "truncated"
+                          ? "partial (scan limit)"
+                          : "unavailable"
                       : `used ${item.used}`}
                   </span>
                   <input
@@ -315,11 +317,13 @@ export function Stage4Panels({
                       {item.by}
                       {item.usedStatus === "migration_pending"
                         ? " · migration pending"
-                        : item.usedStatus === "error"
-                          ? " · measurement error"
-                          : item.id === "storage_mb" && stage4.storageStatus === "truncated"
-                            ? " · scan limit reached (partial)"
-                            : ""}
+                        : item.usedStatus === "truncated"
+                          ? " · scan limit reached (partial)"
+                          : item.usedStatus === "error"
+                            ? " · measurement error"
+                            : item.id === "storage_mb" && stage4.storageStatus === "truncated"
+                              ? " · scan limit reached (partial)"
+                              : ""}
                     </div>
                   </div>
                   <div
@@ -336,7 +340,9 @@ export function Stage4Panels({
                       ? usedVal.toLocaleString()
                       : item.usedStatus === "migration_pending"
                         ? "migration pending"
-                        : "unavailable"}{" "}
+                        : item.usedStatus === "truncated"
+                          ? "partial (scan limit)"
+                          : "unavailable"}{" "}
                     /{" "}
                     {item.max !== null ? `${item.max.toLocaleString()} ${item.unit}` : "unconfigured"}
                     {item.projected !== null && (

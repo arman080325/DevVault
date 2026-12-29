@@ -18,7 +18,7 @@ Before running any migration:
 3. Confirm **only** the following three PR #49 migrations are pending:
    1. `20261227000000_create_admin_history_rpc.sql` (Stage 2)
    2. `20261227010000_create_admin_stage3_telemetry.sql` (Stage 3)
-   3. `20261229000000_create_admin_remediation_rpcs.sql` (Remediation: `beta_feedback_status_history` + baseline seed + trigger, updated `admin_history`, atomic `save_admin_plan_limits`)
+   3. `20261229000000_create_admin_remediation_rpcs.sql` — **must execute as one single transaction** so the baseline seeding lock (`beta_feedback_status_history` initial insert) remains held until `trg_beta_feedback_status_history` is installed. Supabase's migration runner wraps each file in `BEGIN ... COMMIT` automatically; if applying manually via `psql` or SQL Editor, wrap the entire script in one explicit `BEGIN; ... COMMIT;` block (do not add nested transaction statements inside the migration file itself). (Remediation: `beta_feedback_status_history` + baseline seed + trigger, updated `admin_history`, atomic `save_admin_plan_limits`)
 
 ### 1.2 Required Migration Order
 Apply strictly in chronological order:
@@ -103,7 +103,7 @@ Verify presence (never log values) in Vercel Production:
 2. **Apply the 3 PR #49 migrations strictly in order:**
    1. `20261227000000_create_admin_history_rpc.sql` (optionally creating `idx_resources_created_at_global` `CONCURRENTLY` outside a transaction first to avoid write locks on `public.resources`)
    2. `20261227010000_create_admin_stage3_telemetry.sql`
-   3. `20261229000000_create_admin_remediation_rpcs.sql`
+   3. `20261229000000_create_admin_remediation_rpcs.sql` — **must execute as one single transaction** so the baseline seeding lock (`beta_feedback_status_history` initial insert) remains held until `trg_beta_feedback_status_history` is installed. Supabase's migration runner wraps each file in `BEGIN ... COMMIT` automatically; if applying manually via `psql` or SQL Editor, wrap the entire script in one explicit `BEGIN; ... COMMIT;` block (do not add nested transaction statements inside the migration file itself).
 3. **Merge PR #49 to `main`** to trigger Vercel Production deployment and verify `READY`.
 
 ### 3.5 Post-Deployment Health & Route Checks

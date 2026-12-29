@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { usePathname } from "next/navigation";
+import { onCLS, onFCP, onINP, onLCP, type Metric } from "web-vitals";
 
 const ALLOWED_ROUTES = new Set([
   "/",
@@ -13,28 +13,32 @@ const ALLOWED_ROUTES = new Set([
 ]);
 
 export function WebVitalsReporter() {
-  const pathname = usePathname();
-
   useEffect(() => {
-    if (!pathname || !ALLOWED_ROUTES.has(pathname)) return;
-    if (typeof window === "undefined" || typeof PerformanceObserver === "undefined") return;
+    if (typeof window === "undefined") return;
+    // Attribute document-level vitals strictly to the initial navigation route
+    const initialRoute = window.location.pathname;
+    if (!ALLOWED_ROUTES.has(initialRoute)) return;
 
+    let active = true;
     const device: "phone" | "desktop" = window.innerWidth < 768 ? "phone" : "desktop";
-    const metrics: Partial<Record<"FCP" | "LCP" | "CLS" | "INP", number>> = {};
     const sent = new Set<string>();
-    const observers: PerformanceObserver[] = [];
 
-    const sendMetric = (metric: "FCP" | "LCP" | "CLS" | "INP", value: number) => {
-      if (sent.has(metric) || !Number.isFinite(value) || value < 0) return;
-      if (metric === "CLS" && value > 25) return;
-      if (value > 60000) return;
-      sent.add(metric);
+    const sendMetric = (metric: Metric) => {
+      if (!active) return;
+      const name = metric.name;
+      if (name !== "FCP" && name !== "LCP" && name !== "CLS" && name !== "INP") return;
+      if (sent.has(name) || !Number.isFinite(metric.value) || metric.value < 0) return;
+      if (name === "CLS" && metric.value > 25) return;
+      if (name !== "CLS" && metric.value > 60000) return;
+      sent.add(name);
+
       const payload = JSON.stringify({
-        route: pathname,
+        route: initialRoute,
         device,
-        metric,
-        value: metric === "CLS" ? Number(value.toFixed(4)) : Math.round(value),
+        metric: name,
+        value: name === "CLS" ? Number(metric.value.toFixed(4)) : Math.round(metric.value),
       });
+
       try {
         if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
           const blob = new Blob([payload], { type: "application/json" });
@@ -51,76 +55,15 @@ export function WebVitalsReporter() {
       }
     };
 
-    const flushAll = () => {
-      if (typeof metrics.FCP === "number") sendMetric("FCP", metrics.FCP);
-      if (typeof metrics.LCP === "number") sendMetric("LCP", metrics.LCP);
-      if (typeof metrics.CLS === "number") sendMetric("CLS", metrics.CLS);
-      if (typeof metrics.INP === "number") sendMetric("INP", metrics.INP);
-    };
-
-    try {
-      const fcpObs = new PerformanceObserver((list) => {
-        for (const entry of list.getEntries()) {
-          if (entry.name === "first-contentful-paint") {
-            metrics.FCP = entry.startTime;
-          }
-        }
-      });
-      fcpObs.observe({ type: "paint", buffered: true });
-      observers.push(fcpObs);
-    } catch {}
-
-    try {
-      const lcpObs = new PerformanceObserver((list) => {
-        const entries = list.getEntries();
-        const last = entries[entries.length - 1];
-        if (last) metrics.LCP = last.startTime;
-      });
-      lcpObs.observe({ type: "largest-contentful-paint", buffered: true });
-      observers.push(lcpObs);
-    } catch {}
-
-    try {
-      let clsTotal = 0;
-      const clsObs = new PerformanceObserver((list) => {
-        for (const entry of list.getEntries() as Array<PerformanceEntry & { value?: number; hadRecentInput?: boolean }>) {
-          if (!entry.hadRecentInput && typeof entry.value === "number") {
-            clsTotal += entry.value;
-            metrics.CLS = clsTotal;
-          }
-        }
-      });
-      clsObs.observe({ type: "layout-shift", buffered: true });
-      observers.push(clsObs);
-    } catch {}
-
-    try {
-      let maxInp = 0;
-      const inpObs = new PerformanceObserver((list) => {
-        for (const entry of list.getEntries() as Array<PerformanceEntry & { duration?: number }>) {
-          if (typeof entry.duration === "number" && entry.duration > maxInp) {
-            maxInp = entry.duration;
-            metrics.INP = maxInp;
-          }
-        }
-      });
-      inpObs.observe({ type: "event", buffered: true });
-      observers.push(inpObs);
-    } catch {}
-
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "hidden") flushAll();
-    };
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    window.addEventListener("pagehide", flushAll);
+    onFCP(sendMetric);
+    onLCP(sendMetric);
+    onCLS(sendMetric);
+    onINP(sendMetric);
 
     return () => {
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-      window.removeEventListener("pagehide", flushAll);
-      flushAll();
-      for (const obs of observers) obs.disconnect();
+      active = false;
     };
-  }, [pathname]);
+  }, []);
 
   return null;
 }

@@ -183,6 +183,13 @@ export function FeedbackTriageDeck({
     });
   };
 
+  const handlePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const ptr = pointerRef.current;
+    if (ptr && ptr.pointerId !== e.pointerId) return;
+    pointerRef.current = null;
+    setDrag({ dx: 0, dy: 0, active: false, flying: null });
+  };
+
   const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
     const ptr = pointerRef.current;
     if (!ptr || ptr.pointerId !== e.pointerId) return;
@@ -290,7 +297,7 @@ export function FeedbackTriageDeck({
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerEnd}
-            onPointerCancel={handlePointerEnd}
+            onPointerCancel={handlePointerCancel}
             style={{
               transform: `translate3d(${drag.dx}px, ${drag.dy}px, 0) rotate(${drag.dx * 0.04}deg)`,
               transition: drag.active

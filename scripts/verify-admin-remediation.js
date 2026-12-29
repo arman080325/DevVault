@@ -133,11 +133,19 @@ function run() {
 
   const pageSrc = read("src/app/page.tsx");
   const appShellSrc = read("src/components/layout/app-shell.tsx");
+  const vitalsSrc = read("src/components/shared/web-vitals-reporter.tsx");
+  const authServiceSrc = read("src/services/auth-service.ts");
   assert.match(pageSrc, /matchMedia\("\(prefers-color-scheme: dark\)"\)/);
-  assert.match(pageSrc, /addEventListener\("change"/);
+  assert.match(pageSrc, /effectivePref\s*!==\s*"system"/);
   assert.match(appShellSrc, /matchMedia\("\(prefers-color-scheme: dark\)"\)/);
-  assert.match(appShellSrc, /addEventListener\("change"/);
-  console.log("  ✓ [4] Replay Other grouping, coverage caveat, System OS listener, Orbit UTC day, and ProjectMap scroll verified\n");
+  assert.match(appShellSrc, /effectivePref\s*!==\s*"system"/);
+  assert.match(deckSrc, /onPointerCancel=\{handlePointerCancel\}/);
+  assert.match(vitalsSrc, /from "web-vitals"/);
+  assert.match(vitalsSrc, /onCLS\(sendMetric\)/);
+  assert.match(vitalsSrc, /onINP\(sendMetric\)/);
+  assert.match(authServiceSrc, /emailRedirectTo/);
+  assert.match(authServiceSrc, /http:\/\/localhost:3000/);
+  console.log("  ✓ [4] Replay Other grouping, coverage caveat, System OS listener, web-vitals, pointerCancel, and auth redirect verified\n");
 }
 
 run();

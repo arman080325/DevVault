@@ -202,8 +202,8 @@ function DashboardContent() {
     const mql = window.matchMedia("(prefers-color-scheme: dark)");
     const onSystemThemeChange = (event: MediaQueryListEvent) => {
       try {
-        if (urlTheme) return;
-        if (localStorage.getItem("devvault-theme") !== "system") return;
+        const effectivePref = urlTheme || localStorage.getItem("devvault-theme");
+        if (effectivePref !== "system") return;
         const resolved: "light" | "dark" = event.matches ? "dark" : "light";
         setTheme(resolved);
         if (resolved === "dark") {

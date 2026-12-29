@@ -158,6 +158,29 @@ function createMockSupabase(opts = {}) {
   return {
     auditInserts,
     settingsStore,
+    async rpc(name, args) {
+      if (name !== "save_admin_plan_limits") {
+        return { data: null, error: { code: "42883", message: `function public.${name} does not exist` } };
+      }
+      if (auditInsertError) {
+        return { data: null, error: auditInsertError };
+      }
+      const existing = settingsStore.get("admin_plan_limits");
+      const expected = args?.p_expected_updated_at ?? null;
+      if (!expected && existing) {
+        return { data: null, error: { code: "23505", message: "STALE_RECORD: already initialized" } };
+      }
+      if (expected && (!existing || existing.updated_at !== expected)) {
+        return { data: null, error: { code: "P0001", message: "STALE_RECORD: concurrent update" } };
+      }
+      const nextIso = new Date().toISOString();
+      settingsStore.set("admin_plan_limits", {
+        value: { quotas: args.p_quotas },
+        updated_at: nextIso,
+      });
+      auditInserts.push({ area: "system", action: "Updated Stage 4 plan limits", target_id: "admin_plan_limits" });
+      return { data: { updated_at: nextIso }, error: null };
+    },
     from(table) {
       return makeChain(table);
     },
@@ -251,6 +274,22 @@ async function run() {
   assert.equal(failedCountView.limits.find((l) => l.id === "users").projected, null);
   assert.equal(failedCountView.limits.find((l) => l.id === "emails_30d").used, null);
   assert.equal(failedCountView.limits.find((l) => l.id === "emails_30d").usedStatus, "migration_pending");
+
+  // 50,001-row email_events scan must return usedStatus: "truncated" and projected: null (never a partial "ready" count)
+  const overflowEmailDb = createMockSupabase({
+    settingsByKey: {
+      admin_plan_limits: {
+        updated_at: "2026-12-27T10:00:00+00:00",
+        value: { quotas: [{ id: "emails_30d", max: 1000 }] },
+      },
+    },
+    emailEventRows: Array.from({ length: 50001 }, (_, i) => ({ message_id: `msg-${i}` })),
+  });
+  const overflowEmailView = await stage4.getStage4Overview(overflowEmailDb);
+  const emailItem = overflowEmailView.limits.find((l) => l.id === "emails_30d");
+  assert.equal(emailItem.used, null);
+  assert.equal(emailItem.usedStatus, "truncated");
+  assert.equal(emailItem.projected, null);
 
   assert.equal(
     stage4.PlanLimitInputSchema.safeParse({
@@ -365,6 +404,28 @@ async function run() {
     });
     assert.equal(atomicFailRes.ok, false);
     assert.equal(atomicFailRes.status, 503);
+
+    // Missing RPC must return 503 MIGRATION_PENDING and NEVER fall back to app_settings writes
+    let fallbackWrites = 0;
+    const missingRpcDb = {
+      rpc: async () => ({
+        data: null,
+        error: { code: "42883", message: "function public.save_admin_plan_limits does not exist" },
+      }),
+      from() {
+        fallbackWrites += 1;
+        return this;
+      },
+    };
+    const missingRpcRes = await stage4.savePlanLimits(missingRpcDb, ADMIN_ACTOR, {
+      kind: "plan_limits",
+      updatedAt: null,
+      quotas: [{ id: "users", max: 500 }],
+    });
+    assert.equal(missingRpcRes.ok, false);
+    assert.equal(missingRpcRes.status, 503);
+    assert.equal(missingRpcRes.code, "MIGRATION_PENDING");
+    assert.equal(fallbackWrites, 0, "must never fall back to non-atomic app_settings writes");
   } finally {
     global.Date = RealDate;
     Date.now = realDateNow;
