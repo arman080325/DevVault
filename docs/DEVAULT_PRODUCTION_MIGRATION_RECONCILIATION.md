@@ -40,7 +40,7 @@ Catalog introspection confirms the following PR #49 objects do **not** exist in 
 
 1. **`20261227000000_create_admin_history_rpc.sql`** — `public.admin_history(integer)` and `idx_resources_created_at_global`. (**Confirmed missing**)
 2. **`20261227010000_create_admin_stage3_telemetry.sql`** — `public.email_events`, `public.page_vitals`, `public.service_checks`, their 4 indexes, and `public.prune_admin_telemetry(integer)`. (**Confirmed missing**)
-3. **`20261229000000_create_admin_remediation_rpcs.sql`** — `public.beta_feedback_status_history`, `public.record_beta_feedback_status_transition()`, `public.save_admin_plan_limits(...)`, and updated `public.admin_history(integer)`. (**Confirmed missing**)
+3. **`20261229000000_create_admin_remediation_rpcs.sql`** — `public.beta_feedback_status_history`, baseline seeding of existing `beta_feedback` rows at `admin_feedback_history_coverage.startedAt`, `public.record_beta_feedback_status_transition()` trigger, `public.save_admin_plan_limits(...)`, and updated `public.admin_history(integer)` (verified locally against PostgreSQL 17.12). (**Confirmed missing in production**)
 
 ---
 

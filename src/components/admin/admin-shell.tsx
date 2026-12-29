@@ -114,6 +114,8 @@ function AdminShellInner({
   const paletteInputRef = useRef<HTMLInputElement>(null);
   const meTriggerRef = useRef<HTMLButtonElement>(null);
   const meMenuRef = useRef<HTMLDivElement>(null);
+  const meOpenRef = useRef(false);
+  meOpenRef.current = meOpen;
 
   const resolveIsDark = useCallback((mode: "light" | "dark" | "system") => {
     if (mode === "system") {
@@ -166,17 +168,8 @@ function AdminShellInner({
       const firstControl = meMenuRef.current?.querySelector<HTMLElement>("button, a");
       firstControl?.focus();
     });
-    const onMenuKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setMeOpen(false);
-        meTriggerRef.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", onMenuKeyDown);
     return () => {
       cancelAnimationFrame(frame);
-      window.removeEventListener("keydown", onMenuKeyDown);
     };
   }, [meOpen]);
 
@@ -246,10 +239,14 @@ function AdminShellInner({
         return;
       }
       if (e.key === "Escape") {
+        const wasMeOpen = meOpenRef.current;
         setPaletteOpen(false);
         setBellOpen(false);
         setMeOpen(false);
         setMobileOpen(false);
+        if (wasMeOpen) {
+          requestAnimationFrame(() => meTriggerRef.current?.focus());
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);

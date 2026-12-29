@@ -19,13 +19,35 @@ REVOKE ALL ON TABLE public.beta_feedback_status_history FROM PUBLIC, anon, authe
 GRANT ALL ON TABLE public.beta_feedback_status_history TO service_role;
 GRANT USAGE, SELECT ON SEQUENCE public.beta_feedback_status_history_id_seq TO service_role;
 
-INSERT INTO public.app_settings (key, value, updated_at)
-VALUES (
-  'admin_feedback_history_coverage',
-  pg_catalog.jsonb_build_object('startedAt', pg_catalog.now()),
-  pg_catalog.now()
-)
-ON CONFLICT (key) DO NOTHING;
+DO $$
+DECLARE
+  v_coverage_ts timestamptz;
+BEGIN
+  LOCK TABLE public.beta_feedback IN SHARE MODE;
+
+  INSERT INTO public.app_settings (key, value, updated_at)
+  VALUES (
+    'admin_feedback_history_coverage',
+    pg_catalog.jsonb_build_object('startedAt', pg_catalog.now()),
+    pg_catalog.now()
+  )
+  ON CONFLICT (key) DO NOTHING;
+
+  SELECT NULLIF(s.value->>'startedAt', '')::timestamptz
+  INTO v_coverage_ts
+  FROM public.app_settings s
+  WHERE s.key = 'admin_feedback_history_coverage';
+
+  INSERT INTO public.beta_feedback_status_history (feedback_id, from_status, to_status, changed_at)
+  SELECT f.id, NULL, f.status::text, COALESCE(v_coverage_ts, pg_catalog.now())
+  FROM public.beta_feedback f
+  WHERE NOT EXISTS (
+    SELECT 1
+    FROM public.beta_feedback_status_history h
+    WHERE h.feedback_id = f.id
+  );
+END;
+$$;
 
 CREATE OR REPLACE FUNCTION public.record_beta_feedback_status_transition()
 RETURNS trigger
@@ -36,7 +58,7 @@ AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
     INSERT INTO public.beta_feedback_status_history (feedback_id, from_status, to_status, changed_at)
-    VALUES (NEW.id, NULL, NEW.status::text, COALESCE(NEW.created_at, pg_catalog.now()));
+    VALUES (NEW.id, NULL, NEW.status::text, pg_catalog.now());
     RETURN NEW;
   ELSIF TG_OP = 'UPDATE' AND NEW.status IS DISTINCT FROM OLD.status THEN
     INSERT INTO public.beta_feedback_status_history (feedback_id, from_status, to_status, changed_at)

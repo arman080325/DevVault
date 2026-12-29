@@ -2,36 +2,39 @@
 
 - **Repository:** `arman080325/DevVault`
 - **Worktree:** `D:\Projects\DevVault-admin-console-v2`
-- **Source Branch:** `feat/admin-console-v2` (HEAD `d9580f963f50cb9ca6c0b09670646188a2394ff0`)
+- **Source Branch:** `feat/admin-console-v2` (PR #49: https://github.com/arman080325/DevVault/pull/49)
 - **Target Branch / Production URL:** `main` -> `https://devvault.site`
 - **Target Supabase Project:** `jjzwpydspnhpoxhckeko` (verify before any action)
-- **Status:** Prepared locally; **not** pushed, merged, migrated, or deployed.
+- **Status:** Pushed to `origin/feat/admin-console-v2` (PR #49 open); **not** merged, migrated in production, or deployed to production.
 
 ---
 
 ## 1. Production Database Preflight
 
-### 1.1 Target Verification
-Before running any read-only check or migration:
+### 1.1 Target Verification & History Reconciliation
+Before running any migration:
 1. Confirm the active Supabase project ref is `jjzwpydspnhpoxhckeko` and environment is production (not local `127.0.0.1:54322` and not a staging branch).
-2. Inspect `supabase migration list --linked` (or `supabase_migrations.schema_migrations`) to verify that all 24 prior production migrations (`001` through `20261225000000`) are already recorded as applied.
-3. Confirm **only** the following two migrations are pending:
+2. Follow [DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md](DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md): **do not run `supabase db push` blindly** because the 24 existing `main` migrations are present in the live schema (7 recorded under MCP timestamps + 17 pre-tracking), not under repo filename prefixes.
+3. Confirm **only** the following three PR #49 migrations are pending:
    1. `20261227000000_create_admin_history_rpc.sql` (Stage 2)
    2. `20261227010000_create_admin_stage3_telemetry.sql` (Stage 3)
-   *(Stage 4 introduces no database migration; it reuses `public.app_settings` from `20261223010000`.)*
+   3. `20261229000000_create_admin_remediation_rpcs.sql` (Remediation: `beta_feedback_status_history` + baseline seed + trigger, updated `admin_history`, atomic `save_admin_plan_limits`)
 
 ### 1.2 Required Migration Order
 Apply strictly in chronological order:
 1. **`20261227000000_create_admin_history_rpc.sql`**
 2. **`20261227010000_create_admin_stage3_telemetry.sql`**
+3. **`20261229000000_create_admin_remediation_rpcs.sql`**
 
 ### 1.3 Post-Migration Verification Checks (Read-Only SQL)
-After applying both migrations, verify in production SQL:
-- **Stage 2 (`20261227000000`):**
+After applying all three migrations, verify in production SQL:
+- **Stage 2 (`20261227000000`) & Remediation (`20261229000000`):**
   - Function `public.admin_history(integer)` exists with `SECURITY INVOKER` (`prosecdef = false`) and empty `search_path`.
   - Execute privileges revoked from `PUBLIC`, `anon`, and `authenticated`; `EXECUTE` granted to `service_role`.
   - Index `idx_resources_created_at_global` exists on `public.resources`.
-  - Calling `SELECT public.admin_history(30)` as `service_role` succeeds and returns valid JSONB.
+  - Table `public.beta_feedback_status_history` exists with RLS enabled, revoked from `PUBLIC`/`anon`/`authenticated`, `service_role`-only access, trigger `trg_beta_feedback_status_history`, baseline rows seeded for existing `beta_feedback` rows, and `admin_feedback_history_coverage` in `public.app_settings`.
+  - Function `public.save_admin_plan_limits(uuid, text, jsonb, timestamptz)` exists (`SECURITY INVOKER`, `search_path = ''`, `service_role` only).
+  - Calling `SELECT public.admin_history(30)` as `service_role` succeeds and returns valid JSONB including `openReportsCoverageStart` and `openReportsPartial`.
 - **Stage 3 (`20261227010000`):**
   - Tables `public.email_events`, `public.page_vitals`, and `public.service_checks` exist with `rowsecurity = true` (`ENABLE ROW LEVEL SECURITY`).
   - All privileges revoked from `PUBLIC`, `anon`, and `authenticated`; `ALL` granted to `service_role`.
@@ -140,26 +143,25 @@ Verify presence (never log values) in Vercel Production:
 
 ## 5. Acceptance Checklist
 
-### Prepared and Documented (Complete)
-- [x] Stages 1–4 implemented and verified locally (`d9580f963f50cb9ca6c0b09670646188a2394ff0` on `feat/admin-console-v2`).
+### Prepared and Verified
+- [x] Stages 1–4 implemented, remediated, and pushed to `origin/feat/admin-console-v2` (PR #49).
 - [x] `npm run type-check`, `npm run lint`, `npm run build` passed.
-- [x] All 6 verification suites passed (`verify-admin-phase4`, `verify-admin-stage2`, `verify-admin-stage3`, `verify-admin-stage4`, `verify-resend-emails`, `verify-auth-review-regressions`).
-- [x] Authenticated 10-route browser smoke test + responsive/theme/reduced-motion QA passed.
-- [x] Operational limitations and Stage 4 disclosures documented and rendered in UI.
+- [x] All 27 CI & Admin verification suites passed.
+- [x] Read-only production schema & migration reconciliation documented in [DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md](DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md).
+- [x] Private R2 backup (`backups/2026-12-27/2026-12-27.7z`) checksummed and restore-tested in isolated local Supabase.
+- [x] Local PostgreSQL verification of all 3 PR #49 migrations (`20261227000000`, `20261227010000`, `20261229000000`) and authenticated browser QA passed.
+- [x] Operational limitations (including `admin_feedback_history_coverage` pre-tracking partial history) documented and rendered in UI.
 
 ### Must Be Verified Against Production (Pending)
-- [ ] Production Supabase project ref (`jjzwpydspnhpoxhckeko`) and migration list (`001`–`20261225000000` applied; only `20261227000000` and `20261227010000` pending).
-- [ ] Production database backup status, latest verified timestamp, retention, and isolated restore test (**Release Blocker**).
-- [ ] Vercel Production environment variables present and Resend webhook URL (`https://devvault.site/api/webhooks/resend`) verified.
+- [ ] Vercel Production environment variables present (`RESEND_*`, `EMAIL_HASH_SECRET` if configured) and Resend webhook URL (`https://devvault.site/api/webhooks/resend`) verified.
 
 ### Requires Explicit Owner Approval (Pending)
-- [ ] Approval to push `feat/admin-console-v2` and open PR against `main`.
-- [ ] Approval to apply `20261227000000_create_admin_history_rpc.sql` and `20261227010000_create_admin_stage3_telemetry.sql` to production Supabase.
-- [ ] Approval to merge PR into `main` and deploy to Vercel Production.
+- [ ] Approval to apply `20261227000000_create_admin_history_rpc.sql`, `20261227010000_create_admin_stage3_telemetry.sql`, and `20261229000000_create_admin_remediation_rpcs.sql` to production Supabase (`jjzwpydspnhpoxhckeko`).
+- [ ] Approval to merge PR #49 into `main` and deploy to Vercel Production.
 
 ### Completed After Deployment (Pending)
-- [ ] Post-migration RLS, grants, indexes, and RPC checks passed on production.
-- [ ] `401`/`403` auth checks and `/api/admin/health` verified on `https://devvault.site`.
+- [ ] Post-migration RLS, grants, indexes, baseline seeding, and RPC checks passed on production.
+- [ ] `401`/`403` auth checks, `/api/admin/health`, and independent Web Vitals + Resend webhook producer smoke tests verified on `https://devvault.site`.
 - [ ] All 10 `/admin/*` routes smoke-tested in production with zero console/runtime errors.
 - [ ] Optional: schedule `public.prune_admin_telemetry(90)` and configure `admin_plan_limits` in `/admin/health`.
 
@@ -168,10 +170,10 @@ Verify presence (never log values) in Vercel Production:
 ## 6. Go / No-Go Decision Criteria
 
 **GO** is granted **only** when all of the following are true:
-1. Production backup is verified in Supabase Dashboard (`jjzwpydspnhpoxhckeko`) and an isolated restore test has succeeded.
-2. Owner explicitly approves pushing `feat/admin-console-v2`, applying Stage 2 + Stage 3 migrations, and merging to `main`.
-3. CI and Vercel Preview checks pass on the PR with zero regressions.
+1. R2 backup evidence (`backups/2026-12-27/2026-12-27.7z`) and migration reconciliation are reviewed and accepted by the owner.
+2. Owner explicitly approves applying all three PR #49 migrations (`20261227000000`, `20261227010000`, `20261229000000`) and merging PR #49 to `main`.
+3. CI and Vercel Preview checks pass on the latest PR #49 head with zero regressions.
 4. Production environment variables and Resend webhook URL are confirmed configured.
-5. Stage 2 and Stage 3 migrations apply cleanly in production and pass all Section 1.3 SQL checks.
+5. All three migrations apply cleanly in production and pass all Section 1.3 SQL checks.
 
-**NO-GO** (halt release) if any item above is unverified or fails, especially missing backup verification (**hard blocker** for database changes).
+**NO-GO** (halt release) if any item above is unverified or fails.

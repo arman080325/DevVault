@@ -2,10 +2,9 @@
 
 - **Repository:** `arman080325/DevVault`
 - **Worktree:** `D:\Projects\DevVault-admin-console-v2`
-- **Branch:** `feat/admin-console-v2`
+- **Branch:** `feat/admin-console-v2` (PR #49: https://github.com/arman080325/DevVault/pull/49)
 - **Base Commit (`main`):** `f9fe14819fbeebc35b92933e7f9dbbf9c548d3e0`
-- **Latest Implementation Commit:** `2791cfdecb1704cd01e4ea441fc1541249ff09f0`
-- **Final Release Readiness Verdict:** **Ready for overall acceptance** (pending production Supabase migrations & release checklist)
+- **Final Release Readiness Verdict:** **Ready for overall acceptance** (pending owner-approved production migrations & PR #49 merge)
 
 ---
 
@@ -60,6 +59,7 @@ Verified via `npx supabase migration list --local`: **all 26 migrations** are ap
 5. **Rate Limiting:** `/api/ops/vitals` rate limiting (`rateBuckets` Map, max 2,000 entries) is process-local, not distributed across serverless instances.
 6. **Audit Transaction Boundary:** `savePlanLimits` uses the atomic `save_admin_plan_limits` RPC once `20261229000000` is applied (and falls back to separate calls only if the RPC is absent). Other admin mutations (feedback updates, feature flags, announcements, incidents, testers, access) execute their business write and `admin_audit_log` insert in separate PostgREST calls; an audit failure returning HTTP `503` does not roll back the preceding write.
 7. **Pagination Scan Limits:** Stage 4 storage aggregation paginates up to 50 pages (50,000 rows) and surfaces explicit `truncated` / `error` states if the scan limit is reached or a query fails.
+8. **Feedback Status History Coverage:** `20261229000000_create_admin_remediation_rpcs.sql` seeds baseline `beta_feedback_status_history` rows for all existing `beta_feedback` rows at `admin_feedback_history_coverage.startedAt` (`v_coverage_ts`) and tracks all subsequent inserts/transitions via trigger. Dates before `openReportsCoverageStart` fall back to `resolved_at` and are flagged with `openReportsPartial: true`.
 
 ---
 
