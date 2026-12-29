@@ -132,10 +132,7 @@ export function Stage4Panels({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const shouldRefresh =
-          res.status === 409 ||
-          res.status === 503 ||
-          json?.code === "AUDIT_PERSISTENCE_FAILED";
+        const shouldRefresh = res.status === 409;
         setQuotaMessage({
           kind: "err",
           text:

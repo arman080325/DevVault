@@ -1,7 +1,7 @@
 # DevVault Admin Console V2 — Stage 2 SQL Migration Review
 
 **Migration File:** `supabase/migrations/20261227000000_create_admin_history_rpc.sql`
-**Status:** Prepared (NOT executed on local or production Supabase pending Arman's approval)
+**Status:** Verified and applied on **local PostgreSQL (`127.0.0.1:54322`)**; **pending owner approval for production Supabase (`jjzwpydspnhpoxhckeko`)**
 
 ---
 

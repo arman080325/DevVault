@@ -103,6 +103,36 @@ async function run() {
   });
   assert.equal(okVitalsRes.status, 201);
   assert.equal(mockVitalsRows.length, 1);
+
+  // Verify sampleKey upserts late CLS updates on the same page load without duplicating rows
+  const upsertedByKey = new Map();
+  const upsertDb = {
+    getAdminSupabase: () => ({
+      from: () => ({
+        upsert: async (row, opts) => {
+          assert.equal(opts.onConflict, "sample_key");
+          upsertedByKey.set(row.sample_key, row);
+          return { error: null };
+        },
+      }),
+    }),
+  };
+  for (const val of [0, 0.14]) {
+    const req = new NextRequest("http://127.0.0.1/api/ops/vitals", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-real-ip": "10.0.0.100" },
+      body: JSON.stringify({ route: "/", device: "desktop", metric: "CLS", value: val, sampleKey: "load-1:CLS" }),
+    });
+    assert.equal((await vitalsLib.handleVitalsPost(req, upsertDb)).status, 201);
+  }
+  const separateLoadReq = new NextRequest("http://127.0.0.1/api/ops/vitals", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-real-ip": "10.0.0.100" },
+    body: JSON.stringify({ route: "/", device: "desktop", metric: "CLS", value: 0, sampleKey: "load-2:CLS" }),
+  });
+  assert.equal((await vitalsLib.handleVitalsPost(separateLoadReq, upsertDb)).status, 201);
+  assert.equal(upsertedByKey.size, 2, "separate page loads must create separate sample keys");
+  assert.equal(upsertedByKey.get("load-1:CLS").value, 0.14, "late CLS callback must update existing page-load sample");
   vitalsLib.resetVitalsRateLimitForTests();
   console.log("  ✓ [2] /api/ops/vitals enforces CLS <= 25, trusted IP, isolated persistence, and bounded rateBuckets eviction");
 

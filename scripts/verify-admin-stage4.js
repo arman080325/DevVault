@@ -291,6 +291,23 @@ async function run() {
   assert.equal(emailItem.usedStatus, "truncated");
   assert.equal(emailItem.projected, null);
 
+  // 50,001-row attachment scan must return storage_mb.used: null, usedStatus: "truncated", projected: null
+  const overflowStorageDb = createMockSupabase({
+    settingsByKey: {
+      admin_plan_limits: {
+        updated_at: "2026-12-27T10:00:00+00:00",
+        value: { quotas: [{ id: "storage_mb", max: 500 }] },
+      },
+    },
+    attachmentRows: Array.from({ length: 50001 }, () => ({ size_bytes: 1024 })),
+  });
+  const overflowStorageView = await stage4.getStage4Overview(overflowStorageDb);
+  const storageItem = overflowStorageView.limits.find((l) => l.id === "storage_mb");
+  assert.equal(overflowStorageView.storageStatus, "truncated");
+  assert.equal(storageItem.used, null);
+  assert.equal(storageItem.usedStatus, "truncated");
+  assert.equal(storageItem.projected, null);
+
   assert.equal(
     stage4.PlanLimitInputSchema.safeParse({
       kind: "plan_limits",

@@ -140,8 +140,14 @@ function run() {
   assert.match(appShellSrc, /matchMedia\("\(prefers-color-scheme: dark\)"\)/);
   assert.match(appShellSrc, /effectivePref\s*!==\s*"system"/);
   assert.match(deckSrc, /onPointerCancel=\{handlePointerCancel\}/);
+  assert.match(deckSrc, /handlePointerCancel[\s\S]*resetPointerDrag\(\)/);
+  assert.ok(!/handlePointerCancel[\s\S]*?commitAction/.test(deckSrc.split("const handlePointerEnd")[0]), "handlePointerCancel must never call commitAction");
+  assert.equal(triageState.resolveTriageSwipe(200, 0, 0), "triaged", "qualifying pointerup drag must resolve to triaged");
+  assert.equal(triageState.resolveTriageSwipe(-200, 0, 0), "wont_fix", "qualifying left drag must resolve to wont_fix");
+  assert.deepEqual(triageState.resetPointerDrag(), { dx: 0, dy: 0, active: false, flying: null });
   assert.match(vitalsSrc, /from "web-vitals"/);
-  assert.match(vitalsSrc, /onCLS\(sendMetric\)/);
+  assert.match(vitalsSrc, /onCLS\(sendMetric/);
+  assert.match(vitalsSrc, /sampleKey:/);
   assert.match(vitalsSrc, /onINP\(sendMetric\)/);
   assert.match(authServiceSrc, /emailRedirectTo/);
   assert.match(authServiceSrc, /http:\/\/localhost:3000/);

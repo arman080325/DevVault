@@ -693,6 +693,7 @@ export interface Database {
           device: "phone" | "desktop";
           metric: "FCP" | "LCP" | "INP" | "CLS";
           value: number;
+          sample_key: string | null;
           created_at: string;
         };
         Insert: {
@@ -700,10 +701,12 @@ export interface Database {
           device: "phone" | "desktop";
           metric: "FCP" | "LCP" | "INP" | "CLS";
           value: number;
+          sample_key?: string | null;
           created_at?: string;
         };
         Update: {
           value?: number;
+          sample_key?: string | null;
         };
         Relationships: [];
       };

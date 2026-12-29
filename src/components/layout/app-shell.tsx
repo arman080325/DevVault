@@ -121,6 +121,11 @@ function AppShellContent({
           setInternalTheme(next);
           try {
             localStorage.setItem("devvault-theme", next);
+            const url = new URL(window.location.href);
+            if (url.searchParams.has("theme")) {
+              url.searchParams.delete("theme");
+              window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+            }
             if (next === "dark") {
               document.documentElement.classList.add("dark");
               document.documentElement.classList.remove("light");

@@ -50,6 +50,33 @@ export function applyTriageSuccess(
   };
 }
 
+export type TriageSwipeAction = "triaged" | "in_progress" | "wont_fix" | "later";
+
+export interface PointerDragState {
+  dx: number;
+  dy: number;
+  active: boolean;
+  flying: TriageSwipeAction | null;
+}
+
+export function resetPointerDrag(): PointerDragState {
+  return { dx: 0, dy: 0, active: false, flying: null };
+}
+
+export function resolveTriageSwipe(
+  dx: number,
+  dy: number,
+  vx: number
+): TriageSwipeAction | null {
+  if (Math.abs(vx) > 0.35 || Math.abs(dx) > 110 || Math.abs(dy) > 95) {
+    if (dx < -110 || vx < -0.35) return "wont_fix";
+    if (dx > 110 || vx > 0.35) return "triaged";
+    if (dy < -95) return "in_progress";
+    if (dy > 95) return "later";
+  }
+  return null;
+}
+
 export function applyUndoResult(
   triagedInPass: string[],
   undoStack: TriageUndoEntry[],

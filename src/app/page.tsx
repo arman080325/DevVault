@@ -133,12 +133,14 @@ function resolveProfileDisplayName(
 function DashboardContent() {
   const searchParams = useSearchParams();
   const urlTab = searchParams.get("tab") as NavPage | null;
-  const urlTheme = searchParams.get("theme") as "light" | "dark" | null;
+  const urlTheme = searchParams.get("theme");
   const urlResourceId = searchParams.get("resource");
   const isModalParam = searchParams.get("modal") === "capture";
 
   const [page, setPage] = React.useState<NavPage>(urlTab || "home");
-  const [theme, setTheme] = React.useState<"light" | "dark">(urlTheme || "light");
+  const [theme, setTheme] = React.useState<"light" | "dark">(
+    urlTheme === "dark" ? "dark" : "light"
+  );
   const [resources, setResources] = React.useState<FigmaResource[]>([]);
   const [collections, setCollections] = React.useState<CollectionItem[]>([]);
   const [selectedResource, setSelectedResource] = React.useState<FigmaResource | null>(null);
@@ -202,7 +204,8 @@ function DashboardContent() {
     const mql = window.matchMedia("(prefers-color-scheme: dark)");
     const onSystemThemeChange = (event: MediaQueryListEvent) => {
       try {
-        const effectivePref = urlTheme || localStorage.getItem("devvault-theme");
+        const activeUrlTheme = new URLSearchParams(window.location.search).get("theme");
+        const effectivePref = activeUrlTheme || localStorage.getItem("devvault-theme");
         if (effectivePref !== "system") return;
         const resolved: "light" | "dark" = event.matches ? "dark" : "light";
         setTheme(resolved);
@@ -984,6 +987,11 @@ function DashboardContent() {
           setTheme(next);
           try {
             localStorage.setItem("devvault-theme", next);
+            const url = new URL(window.location.href);
+            if (url.searchParams.has("theme")) {
+              url.searchParams.delete("theme");
+              window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+            }
             if (next === "dark") {
               document.documentElement.classList.add("dark");
               document.documentElement.classList.remove("light");
@@ -1008,6 +1016,11 @@ function DashboardContent() {
     document.documentElement.classList.toggle("light", next === "light");
     try {
       localStorage.setItem("devvault-theme", next);
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("theme")) {
+        url.searchParams.delete("theme");
+        window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+      }
     } catch {}
   }, []);
 

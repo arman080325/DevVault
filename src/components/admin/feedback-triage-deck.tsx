@@ -6,6 +6,9 @@ import {
   applyTriageSuccess,
   applyUndoResult,
   buildOrderedTriageDeck,
+  resetPointerDrag,
+  resolveTriageSwipe,
+  type PointerDragState,
   type TriageUndoEntry,
 } from "@/components/admin/feedback-triage-state";
 
@@ -63,12 +66,7 @@ export function FeedbackTriageDeck({
   const [laterOrder, setLaterOrder] = useState<string[]>([]);
   const [triagedInPass, setTriagedInPass] = useState<string[]>([]);
   const [undoStack, setUndoStack] = useState<TriageUndoEntry[]>([]);
-  const [drag, setDrag] = useState<{
-    dx: number;
-    dy: number;
-    active: boolean;
-    flying: TriageAction | null;
-  }>({ dx: 0, dy: 0, active: false, flying: null });
+  const [drag, setDrag] = useState<PointerDragState>(resetPointerDrag);
 
   const pointerRef = useRef<{
     pointerId: number;
@@ -187,7 +185,7 @@ export function FeedbackTriageDeck({
     const ptr = pointerRef.current;
     if (ptr && ptr.pointerId !== e.pointerId) return;
     pointerRef.current = null;
-    setDrag({ dx: 0, dy: 0, active: false, flying: null });
+    setDrag(resetPointerDrag());
   };
 
   const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -198,25 +196,12 @@ export function FeedbackTriageDeck({
     const vx = ptr.vx;
     pointerRef.current = null;
 
-    if (Math.abs(vx) > 0.35 || Math.abs(dx) > 110 || Math.abs(dy) > 95) {
-      if (dx < -110 || vx < -0.35) {
-        void commitAction("wont_fix");
-        return;
-      }
-      if (dx > 110 || vx > 0.35) {
-        void commitAction("triaged");
-        return;
-      }
-      if (dy < -95) {
-        void commitAction("in_progress");
-        return;
-      }
-      if (dy > 95) {
-        void commitAction("later");
-        return;
-      }
+    const action = resolveTriageSwipe(dx, dy, vx);
+    if (action) {
+      void commitAction(action);
+      return;
     }
-    setDrag({ dx: 0, dy: 0, active: false, flying: null });
+    setDrag(resetPointerDrag());
   };
 
   const handleUndo = async () => {

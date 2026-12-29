@@ -266,7 +266,9 @@ export async function getStage4Overview(
     storage_mb:
       attachAgg.status === "error"
         ? { used: null, usedStatus: "error" }
-        : { used: Number((attachAgg.bytes / (1024 * 1024)).toFixed(2)), usedStatus: "ready" },
+        : attachAgg.status === "truncated"
+          ? { used: null, usedStatus: "truncated" }
+          : { used: Number((attachAgg.bytes / (1024 * 1024)).toFixed(2)), usedStatus: "ready" },
     audit_rows: resolveCountMetric(auditCountRes),
   };
 

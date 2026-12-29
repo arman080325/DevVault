@@ -19,6 +19,13 @@ export const VitalsSchema = z
     device: z.enum(["phone", "desktop"]),
     metric: z.enum(["FCP", "LCP", "INP", "CLS"]),
     value: z.number().finite().min(0).max(60000),
+    sampleKey: z
+      .string()
+      .trim()
+      .min(8)
+      .max(128)
+      .regex(/^[a-zA-Z0-9:_-]+$/)
+      .optional(),
   })
   .superRefine((data, ctx) => {
     if (data.metric === "CLS" && data.value > 25) {
@@ -118,12 +125,17 @@ export async function handleVitalsPost(
   }
 
   try {
-    const { error } = await adminSupabase.from("page_vitals").insert({
+    const row = {
       route: parsed.data.route,
       device: parsed.data.device,
       metric: parsed.data.metric,
       value: parsed.data.value,
-    });
+      ...(parsed.data.sampleKey ? { sample_key: parsed.data.sampleKey } : {}),
+    };
+    const query = parsed.data.sampleKey
+      ? adminSupabase.from("page_vitals").upsert(row, { onConflict: "sample_key" })
+      : adminSupabase.from("page_vitals").insert(row);
+    const { error } = await query;
     if (error) {
       if (isMissingRelationError(error)) {
         return NextResponse.json(
