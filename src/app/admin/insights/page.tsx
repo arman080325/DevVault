@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import type { AdminInsightsData } from "@/lib/admin/queries";
+import { CountUp } from "@/components/admin/admin-effects";
 import { DailyBarChart, DistributionBars } from "@/components/admin/admin-charts";
 import { LibraryHoursCalendar } from "@/components/admin/library-hours-calendar";
 
@@ -74,15 +75,15 @@ export default function AdminInsightsPage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="v2-glass-card">
               <p className="text-xs text-[var(--muted)]">Total resources</p>
-              <p className="mt-1 font-mono text-2xl font-medium">{data.totalResources}</p>
+              <p className="mt-1 font-mono text-2xl font-medium"><CountUp value={data.totalResources} /></p>
             </div>
             <div className="v2-glass-card">
               <p className="text-xs text-[var(--muted)]">Saved in last {range}d</p>
-              <p className="mt-1 font-mono text-2xl font-medium">{data.resourcesInRange}</p>
+              <p className="mt-1 font-mono text-2xl font-medium"><CountUp value={data.resourcesInRange} /></p>
             </div>
             <div className="v2-glass-card">
               <p className="text-xs text-[var(--muted)]">Total collections</p>
-              <p className="mt-1 font-mono text-2xl font-medium">{data.totalCollections}</p>
+              <p className="mt-1 font-mono text-2xl font-medium"><CountUp value={data.totalCollections} /></p>
             </div>
           </div>
 

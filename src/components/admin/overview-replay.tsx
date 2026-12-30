@@ -49,6 +49,19 @@ interface StageGeometry {
 
 const DAY_MS = 300; // 30 days * 300ms = 9.0 seconds at 1x
 const FLY_DAYS = 2.8;
+const SEEN_KEY = "devvault-admin-replay-seen";
+const AUTOPLAY_DELAY_MS = 400;
+
+/** True once per browser session, so the replay starts by itself only on the first visit. */
+function claimFirstVisit(): boolean {
+  try {
+    if (sessionStorage.getItem(SEEN_KEY)) return false;
+    sessionStorage.setItem(SEEN_KEY, "1");
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function easeInOutQuad(k: number): number {
   if (k <= 0) return 0;
@@ -561,7 +574,7 @@ export function OverviewReplay({
     };
   }, [drawFrame, measureStage, startLoop, stopLoop]);
 
-  const togglePlay = () => {
+  const togglePlay = useCallback(() => {
     if (!compiled || shouldPause) return;
     if (playingRef.current) {
       playingRef.current = false;
@@ -575,7 +588,42 @@ export function OverviewReplay({
     flyRef.current = FLY_DAYS;
     setIsPlaying(true);
     startLoop();
-  };
+  }, [compiled, shouldPause, startLoop]);
+
+  // Starts by itself once per session, when there is something to show.
+  useEffect(() => {
+    if (!compiled || shouldPause || compiled.cumLinks[compiled.n - 1] === 0) return;
+    const timer = setTimeout(() => {
+      if (!playingRef.current && claimFirstVisit()) togglePlay();
+    }, AUTOPLAY_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [compiled, shouldPause, togglePlay]);
+
+  // Space plays or pauses while the replay is on screen and no control has focus.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== " " || e.repeat || offscreenRef.current) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("button, a, input, select, textarea, dialog, [contenteditable]")) return;
+      if (document.querySelector("dialog[open], [aria-modal='true']")) return;
+      e.preventDefault();
+      togglePlay();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [togglePlay]);
+
+  // A shelf's count lifts when links land on it during playback.
+  useEffect(() => {
+    if (!compiled || !playingRef.current) return;
+    compiled.catCum.forEach((totals, i) => {
+      if ((totals[activeDay] ?? 0) <= (totals[activeDay - 1] ?? 0)) return;
+      shelfListRef.current?.children[i]?.querySelector("b")?.animate(
+        [{ color: "var(--accent)", transform: "translateY(-5px)" }, {}],
+        { duration: 1000, easing: "ease-out" }
+      );
+    });
+  }, [activeDay, compiled]);
 
   const scrubToDay = (dayIdx: number) => {
     if (!compiled) return;

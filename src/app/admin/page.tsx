@@ -5,6 +5,8 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowRight } from "lucide-react";
+import { CountUp } from "@/components/admin/admin-effects";
+import { FindingPicture } from "@/components/admin/finding-picture";
 import type { AdminOverviewData } from "@/lib/admin/queries";
 import {
   BetaFunnelRiver,
@@ -110,7 +112,7 @@ export default function AdminOverviewPage() {
             <div className="v2-glass-card">
               <p className="text-xs font-medium text-[var(--muted)]">Registered users</p>
               <p className="mt-1 font-mono text-2xl font-medium text-[var(--ink)]">
-                {data.kpis.registeredUsers}
+                <CountUp value={data.kpis.registeredUsers} />
               </p>
               <p className="mt-1 text-xs text-[var(--muted)]">
                 {data.kpis.totalCollections} collections total
@@ -119,7 +121,7 @@ export default function AdminOverviewPage() {
             <div className="v2-glass-card">
               <p className="text-xs font-medium text-[var(--muted)]">Active beta testers</p>
               <p className="mt-1 font-mono text-2xl font-medium text-[var(--ink)]">
-                {data.kpis.activeTesters}
+                <CountUp value={data.kpis.activeTesters} />
               </p>
               <p className="mt-1 text-xs text-[var(--muted)]">
                 {data.kpis.invitedTesters} awaiting activation
@@ -130,14 +132,14 @@ export default function AdminOverviewPage() {
                 Resources saved ({range}d)
               </p>
               <p className="mt-1 font-mono text-2xl font-medium text-[var(--ink)]">
-                {data.kpis.resourcesInRange}
+                <CountUp value={data.kpis.resourcesInRange} />
               </p>
               <Sparkline points={data.dailyCaptures} />
             </div>
             <div className="v2-glass-card">
               <p className="text-xs font-medium text-[var(--muted)]">Open feedback</p>
               <p className="mt-1 font-mono text-2xl font-medium text-[var(--ink)]">
-                {data.kpis.openFeedback}
+                <CountUp value={data.kpis.openFeedback} />
               </p>
               <p className="mt-1 text-xs text-[var(--muted)]">
                 {data.kpis.criticalOpen} critical · {data.kpis.highOpen} high ·{" "}
@@ -224,21 +226,14 @@ export default function AdminOverviewPage() {
                         type="button"
                         onClick={() => router.push(finding.href)}
                       >
-                        <div>
+                        <span aria-hidden="true">
+                          <FindingPicture finding={finding} />
+                        </span>
+                        <span>
                           <b>{finding.title}</b>
                           <small>{finding.detail}</small>
-                        </div>
-                        <span
-                          className="v2-dots"
-                          aria-label={`${finding.hotDots} of ${finding.totalDots}`}
-                        >
-                          {Array.from({ length: finding.totalDots }).map((_, idx) => (
-                            <i
-                              key={idx}
-                              className={idx < finding.hotDots ? "hot" : undefined}
-                            />
-                          ))}
                         </span>
+                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
                       </button>
                     </li>
                   ))}

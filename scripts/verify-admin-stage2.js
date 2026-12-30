@@ -152,6 +152,34 @@ async function run() {
   const overviewErr = await queries.getAdminOverview(mockErrorRpc, 30);
   assert.equal(overviewErr.historyStatus, "error", "RPC timeout must report error, not migration_pending");
   assert.equal(overviewErr.history, null);
+  // Saving hours describe people, so they are sent only with at least 5 savers behind them.
+  const eveningFinding = async (savers) => {
+    const todayAt20 = new Date();
+    todayAt20.setUTCDate(todayAt20.getUTCDate() - 2);
+    todayAt20.setUTCHours(20, 0, 0, 0);
+    const overview = await queries.getAdminOverview(
+      makeMockSupabase({
+        profiles: [],
+        resources: Array.from({ length: 20 }, (_, i) => ({
+          id: `r${i}`,
+          user_id: `u${i % savers}`,
+          created_at: todayAt20.toISOString(),
+        })),
+        collections: [],
+        beta_testers: [],
+        beta_feedback: [],
+      }),
+      30
+    );
+    return overview.whatStandsOut.find((f) => f.id === "evening-utc");
+  };
+  const fourSavers = await eveningFinding(4);
+  assert.ok(fourSavers, "the evening finding must exist for this data");
+  assert.equal(fourSavers.hours, undefined, "4 savers: hourly counts must not leave the server");
+  const fiveSavers = await eveningFinding(5);
+  assert.equal(fiveSavers.hours.length, 24);
+  assert.equal(fiveSavers.hours[20], 20);
+
   console.log("  ✓ [2] parseAdminHistoryPayload validates JSONB and distinguishes migration_pending vs error");
 
   // [3] fetchAllPages 1,000-row pagination protection & truncation metadata

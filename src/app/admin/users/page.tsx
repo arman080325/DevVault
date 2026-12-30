@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { AlertCircle } from "lucide-react";
+import { FlipGroup } from "@/components/admin/admin-effects";
 import { UsersOrbit, type OrbitUserItem } from "@/components/admin/users-orbit";
 
 type UserRow = OrbitUserItem;
@@ -13,10 +14,10 @@ export default function AdminUsersPage() {
   const [roleFilter, setRoleFilter] = useState("");
   const [q, setQ] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Only the first load shows a placeholder: filtering keeps the orbit and rows in place.
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(() => {
-    setLoading(true);
     setError(null);
     const params = new URLSearchParams();
     if (roleFilter) params.set("role", roleFilter);
@@ -105,7 +106,7 @@ export default function AdminUsersPage() {
               <th className="px-4 py-2.5 font-medium">Joined</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[var(--rule)]">
+          <FlipGroup as="tbody" className="divide-y divide-[var(--rule)]">
             {loading ? (
               <tr>
                 <td colSpan={6} className="px-4 py-6 text-center text-[var(--muted)]">
@@ -122,6 +123,7 @@ export default function AdminUsersPage() {
               items.map((u) => (
                 <tr
                   key={u.id}
+                  data-flip={u.id}
                   className={`hover:bg-[var(--sunken)]/30 ${
                     selectedUserId === u.id ? "bg-[var(--accent-soft)]/45" : ""
                   }`}
@@ -169,7 +171,7 @@ export default function AdminUsersPage() {
                 </tr>
               ))
             )}
-          </tbody>
+          </FlipGroup>
         </table>
       </div>
     </div>

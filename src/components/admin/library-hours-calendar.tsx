@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { DailySeriesPoint } from "@/lib/admin/queries";
+import { PlayOnce } from "@/components/admin/admin-effects";
 
 interface LibraryHoursCalendarProps {
   rangeDays: 7 | 30 | 90;
@@ -115,7 +116,7 @@ export function LibraryHoursCalendar({
             No resources saved in the last {rangeDays} days (UTC).
           </p>
         ) : (
-          <>
+          <PlayOnce>
             <div
               className="v2-hours"
               role="img"
@@ -133,7 +134,7 @@ export function LibraryHoursCalendar({
                     return (
                       <i
                         key={`${dIdx}-${hIdx}`}
-                        style={{ "--k": `${k}%` } as React.CSSProperties}
+                        style={{ "--k": `${k}%`, "--i": hIdx } as React.CSSProperties}
                         title={`${FULL_DAYS[dIdx]} at ${formatUtcHour(hIdx)} UTC: ${val} ${
                           val === 1 ? "link" : "links"
                         }`}
@@ -154,7 +155,7 @@ export function LibraryHoursCalendar({
                   busiestUtcSlot.hour
                 )} UTC (${busiestUtcSlot.count}).`}
             </p>
-          </>
+          </PlayOnce>
         )}
       </section>
 
@@ -196,7 +197,7 @@ export function LibraryHoursCalendar({
             No daily captures recorded in the last 11 weeks (UTC).
           </p>
         ) : (
-          <>
+          <PlayOnce>
             <div
               className="v2-cal"
               style={{
@@ -221,7 +222,7 @@ export function LibraryHoursCalendar({
                     return (
                       <i
                         key={cell.date}
-                        style={{ "--k": `${k}%` } as React.CSSProperties}
+                        style={{ "--k": `${k}%`, "--i": wIdx } as React.CSSProperties}
                         title={`${cell.date} (UTC): ${cell.count} ${
                           cell.count === 1 ? "link" : "links"
                         }`}
@@ -238,7 +239,7 @@ export function LibraryHoursCalendar({
                   busiestCalDay.count === 1 ? "link" : "links"
                 }).`}
             </p>
-          </>
+          </PlayOnce>
         )}
       </section>
     </div>

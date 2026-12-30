@@ -116,6 +116,10 @@ export interface AdminOverviewData {
     href: string;
     totalDots: number;
     hotDots: number;
+    /** Links per UTC hour, sent only when enough people are behind them. */
+    hours?: number[];
+    /** How far a share is from its goal, both in percent. */
+    goal?: { pct: number; target: number };
   }>;
   historyStatus: "ready" | "migration_pending" | "error";
   history: AdminHistoryData | null;
@@ -500,15 +504,20 @@ export async function getAdminOverview(
         href: "/admin/testers",
         totalDots: Math.min(24, activeTesterRows.length),
         hotDots: Math.min(24, underTen),
+        goal: { pct: engagedPct, target: 70 },
       });
     }
   }
   if (resourcesInRange > 0) {
-    const eveningCount = resources.filter((r) => {
+    const hours = Array<number>(24).fill(0);
+    const savers = new Set<string>();
+    for (const r of resources) {
       const createdMs = new Date(r.created_at).getTime();
-      if (createdMs < Date.now() - rangeDays * 86400 * 1000) return false;
-      return new Date(createdMs).getUTCHours() >= 18;
-    }).length;
+      if (createdMs < Date.now() - rangeDays * 86400 * 1000) continue;
+      hours[new Date(createdMs).getUTCHours()]++;
+      savers.add(r.user_id);
+    }
+    const eveningCount = hours.slice(18).reduce((sum, count) => sum + count, 0);
     const evePct = Math.round((eveningCount / resourcesInRange) * 100);
     whatStandsOut.push({
       id: "evening-utc",
@@ -517,6 +526,8 @@ export async function getAdminOverview(
       href: "/admin/insights",
       totalDots: 20,
       hotDots: Math.max(1, Math.round((evePct / 100) * 20)),
+      // An hourly pattern from a handful of people would describe those people.
+      ...(savers.size >= 5 ? { hours } : {}),
     });
   }
 
