@@ -86,11 +86,13 @@ Verified locally against PostgreSQL `17.12`: **all 29 migrations** are applied l
 
 ## 6. Outstanding Production Dependencies & Release Checklist
 
-1. **Verify Backup & Reconciliation Prerequisites First:** Confirm production backup evidence (`backups/2026-12-27/2026-12-27.7z` in R2 + isolated restore test) and follow [DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md](DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md) before applying any production migration.
-2. **Apply Production Migrations (strictly in order, with owner approval):**
+1. **Verify Backup & Reconciliation Prerequisites First:** Confirm production backup evidence (`backups/2026-12-27/2026-12-27.7z` in R2), complete the isolated restore rehearsal with all five PR #49 migrations, and follow [DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md](DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md) before applying any production migration. The backup checksum/restore was previously verified, but the all-five-migration rehearsal remains a release gate.
+2. **Apply all five Production Migrations (strictly in order, with owner approval):**
    - `20261227000000_create_admin_history_rpc.sql` (Stage 2)
    - `20261227010000_create_admin_stage3_telemetry.sql` (Stage 3)
-   - `20261229000000_create_admin_remediation_rpcs.sql` (Feedback status transition history, atomic `save_admin_plan_limits` RPC, updated `admin_history`)
+   - `20261229000000_create_admin_remediation_rpcs.sql` (Feedback status transition history, atomic `save_admin_plan_limits` RPC, updated `admin_history`; execute as one transaction)
+   - `20261229010000_add_page_vitals_sample_key.sql` (`page_vitals.sample_key` and unique index)
+   - `20261229020000_upsert_page_vitals_atomic.sql` (atomic maximum-CLS persistence RPC)
 3. **Verify Production Environment Variables:** Ensure `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_WEBHOOK_SECRET`, `ADMIN_NOTIFICATION_EMAILS`, and optional `EMAIL_HASH_SECRET` (preferred HMAC key for `recipient_hash`, falling back to `RESEND_WEBHOOK_SECRET` when unset) are configured as intended.
 4. **Optional Post-Release Operations:**
    - Schedule `public.prune_admin_telemetry(90)` if automated 90-day telemetry pruning is desired.
