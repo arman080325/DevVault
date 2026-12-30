@@ -140,11 +140,24 @@ function run() {
   assert.match(appShellSrc, /matchMedia\("\(prefers-color-scheme: dark\)"\)/);
   assert.match(appShellSrc, /effectivePref\s*!==\s*"system"/);
   assert.match(deckSrc, /onPointerCancel=\{handlePointerCancel\}/);
-  assert.match(deckSrc, /handlePointerCancel[\s\S]*resetPointerDrag\(\)/);
+  assert.match(deckSrc, /onPointerUp=\{handlePointerEnd\}/);
+  assert.match(deckSrc, /handlePointerCancel[\s\S]*applyPointerCancel/);
+  assert.match(deckSrc, /handlePointerEnd[\s\S]*applyPointerRelease/);
   assert.ok(!/handlePointerCancel[\s\S]*?commitAction/.test(deckSrc.split("const handlePointerEnd")[0]), "handlePointerCancel must never call commitAction");
-  assert.equal(triageState.resolveTriageSwipe(200, 0, 0), "triaged", "qualifying pointerup drag must resolve to triaged");
-  assert.equal(triageState.resolveTriageSwipe(-200, 0, 0), "wont_fix", "qualifying left drag must resolve to wont_fix");
-  assert.deepEqual(triageState.resetPointerDrag(), { dx: 0, dy: 0, active: false, flying: null });
+
+  // Behavioral test: active qualifying drag (dx = 220 > 110) on pointercancel vs pointerup
+  const activeSession = { pointerId: 1, startX: 100, startY: 100, lastX: 320, lastT: 1000, vx: 0 };
+  let cancelTriageCalls = 0;
+  const cancelOutcome = triageState.applyPointerCancel(activeSession, 1);
+  if (cancelOutcome.action) cancelTriageCalls += 1;
+  assert.equal(cancelOutcome.pointer, null, "pointercancel must clear active pointer state");
+  assert.deepEqual(cancelOutcome.drag, triageState.resetPointerDrag(), "pointercancel must reset drag state");
+  assert.equal(cancelOutcome.action ?? null, null, "pointercancel must not produce an action");
+  assert.equal(cancelTriageCalls, 0, "pointercancel must never invoke triage callback");
+
+  const releaseOutcome = triageState.applyPointerRelease(activeSession, 1, 320, 100);
+  assert.equal(releaseOutcome.pointer, null, "pointerup must clear active pointer state");
+  assert.equal(releaseOutcome.action, "triaged", "qualifying pointerup drag must invoke expected triage action");
   assert.match(vitalsSrc, /from "web-vitals"/);
   assert.match(vitalsSrc, /onCLS\(sendMetric/);
   assert.match(vitalsSrc, /sampleKey:/);

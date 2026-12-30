@@ -15,19 +15,23 @@
 Before running any migration:
 1. Confirm the active Supabase project ref is `jjzwpydspnhpoxhckeko` and environment is production (not local `127.0.0.1:54322` and not a staging branch).
 2. Follow [DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md](DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md): **do not run `supabase db push` blindly** because the 24 existing `main` migrations are already present in the live schema (7 recorded under MCP timestamps + 17 pre-tracking core migrations), not under repo filename prefixes. Under the **owner-reviewed schema-parity exception** in that reconciliation plan, those 17 pre-tracking core migrations are verified by read-only catalog inspection in `jjzwpydspnhpoxhckeko` and are **not** treated as unapplied pending migrations once schema parity is confirmed.
-3. Confirm **only** the following three PR #49 migrations are pending:
+3. Confirm **only** the following five PR #49 migrations are pending owner approval:
    1. `20261227000000_create_admin_history_rpc.sql` (Stage 2)
    2. `20261227010000_create_admin_stage3_telemetry.sql` (Stage 3)
    3. `20261229000000_create_admin_remediation_rpcs.sql` — **must execute as one single transaction** so the baseline seeding lock (`beta_feedback_status_history` initial insert) remains held until `trg_beta_feedback_status_history` is installed. Supabase's migration runner wraps each file in `BEGIN ... COMMIT` automatically; if applying manually via `psql` or SQL Editor, wrap the entire script in one explicit `BEGIN; ... COMMIT;` block (do not add nested transaction statements inside the migration file itself). (Remediation: `beta_feedback_status_history` + baseline seed + trigger, updated `admin_history`, atomic `save_admin_plan_limits`)
+   4. `20261229010000_add_page_vitals_sample_key.sql` (`page_vitals.sample_key` + `uq_page_vitals_sample_key`)
+   5. `20261229020000_upsert_page_vitals_atomic.sql` (`public.upsert_page_vital` atomic max-CLS RPC)
 
 ### 1.2 Required Migration Order
-Apply strictly in chronological order:
+Apply strictly in chronological order **before** deploying application code that depends on `sample_key` / `upsert_page_vital`:
 1. **`20261227000000_create_admin_history_rpc.sql`**
 2. **`20261227010000_create_admin_stage3_telemetry.sql`**
 3. **`20261229000000_create_admin_remediation_rpcs.sql`**
+4. **`20261229010000_add_page_vitals_sample_key.sql`**
+5. **`20261229020000_upsert_page_vitals_atomic.sql`**
 
 ### 1.3 Post-Migration Verification Checks (Read-Only SQL)
-After applying all three migrations, verify in production SQL:
+After applying all five migrations, verify in production SQL:
 - **Stage 2 (`20261227000000`) & Remediation (`20261229000000`):**
   - Function `public.admin_history(integer)` exists with `SECURITY INVOKER` (`prosecdef = false`) and empty `search_path`.
   - Execute privileges revoked from `PUBLIC`, `anon`, and `authenticated`; `EXECUTE` granted to `service_role`.
@@ -40,6 +44,9 @@ After applying all three migrations, verify in production SQL:
   - All privileges revoked from `PUBLIC`, `anon`, and `authenticated`; `ALL` granted to `service_role`.
   - Indexes exist: `idx_email_events_created_at`, `idx_page_vitals_created_at`, `idx_page_vitals_route_device_metric_created`, `idx_service_checks_service_created`.
   - Function `public.prune_admin_telemetry(integer)` exists, revoked from `PUBLIC`, `anon`, and `authenticated`, with `EXECUTE` granted to `service_role`.
+- **Web Vitals Upsert (`20261229010000` & `20261229020000`):**
+  - Column `public.page_vitals.sample_key` (`text`) and unique index `uq_page_vitals_sample_key` exist.
+  - Function `public.upsert_page_vital(text, text, text, double precision, text)` exists (`SECURITY INVOKER`, `search_path = ''`, revoked from `PUBLIC`/`anon`/`authenticated`, `EXECUTE` granted to `service_role`).
 
 ### 1.4 Database Stop Conditions
 **STOP immediately without applying or proceeding** if:
@@ -95,15 +102,17 @@ Verify presence (never log values) in Vercel Production:
   `https://devvault.site/api/webhooks/resend`
 - Confirm Svix signing secret matches `RESEND_WEBHOOK_SECRET` and subscribed events include `email.sent`, `email.delivered`, `email.bounced`, `email.complained`, and `email.failed` (Stage 3 persists these into `public.email_events` after signature verification).
 - **Important:** Telemetry table readiness (`ready` in `/api/admin/health`) alone does **not** prove that producers are actively persisting events. Run an independent producer smoke test after deploy:
-  1. **Web Vitals producer:** Load `/library` in a browser session and confirm `POST /api/ops/vitals` returns `201` and increments `page_vitals` samples in `/admin/health`.
+  1. **Web Vitals producer:** Load `/library` in a browser session and confirm `POST /api/ops/vitals` returns `201`, stores `sample_key` in `page_vitals` (with coalesced/upserted CLS), and increments `page_vitals` samples in `/admin/health`.
   2. **Resend webhook producer:** Trigger a controlled test email (or Resend webhook test event) and confirm `POST /api/webhooks/resend` returns `200` and increments `email_events` counts in `/admin/health`.
 
 ### 3.4 Migration Timing & Application Rollout Order
 1. **Reconcile migration history first** following [DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md](DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md) (do not run `supabase db push` blindly while the 24 `main` migrations are untracked/mismatched in `schema_migrations`).
-2. **Apply the 3 PR #49 migrations strictly in order:**
+2. **Apply all 5 PR #49 migrations strictly in order (before merging/deploying the updated `WebVitalsReporter`):**
    1. `20261227000000_create_admin_history_rpc.sql` (optionally creating `idx_resources_created_at_global` `CONCURRENTLY` outside a transaction first to avoid write locks on `public.resources`)
    2. `20261227010000_create_admin_stage3_telemetry.sql`
    3. `20261229000000_create_admin_remediation_rpcs.sql` — **must execute as one single transaction** so the baseline seeding lock (`beta_feedback_status_history` initial insert) remains held until `trg_beta_feedback_status_history` is installed. Supabase's migration runner wraps each file in `BEGIN ... COMMIT` automatically; if applying manually via `psql` or SQL Editor, wrap the entire script in one explicit `BEGIN; ... COMMIT;` block (do not add nested transaction statements inside the migration file itself).
+   4. `20261229010000_add_page_vitals_sample_key.sql`
+   5. `20261229020000_upsert_page_vitals_atomic.sql`
 3. **Merge PR #49 to `main`** to trigger Vercel Production deployment and verify `READY`.
 
 ### 3.5 Post-Deployment Health & Route Checks

@@ -198,34 +198,8 @@ function DashboardContent() {
     role: "Personal vault",
   });
 
-  // Respond to OS theme changes when preference is "system" and no explicit URL override is active
+  // Synchronize theme from URL or localStorage and respond to OS changes when preference is "system"
   React.useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return;
-    const mql = window.matchMedia("(prefers-color-scheme: dark)");
-    const onSystemThemeChange = (event: MediaQueryListEvent) => {
-      try {
-        const activeUrlTheme = new URLSearchParams(window.location.search).get("theme");
-        const effectivePref = activeUrlTheme || localStorage.getItem("devvault-theme");
-        if (effectivePref !== "system") return;
-        const resolved: "light" | "dark" = event.matches ? "dark" : "light";
-        setTheme(resolved);
-        if (resolved === "dark") {
-          document.documentElement.classList.add("dark");
-          document.documentElement.classList.remove("light");
-        } else {
-          document.documentElement.classList.remove("dark");
-          document.documentElement.classList.add("light");
-        }
-      } catch {}
-    };
-    mql.addEventListener("change", onSystemThemeChange);
-    return () => mql.removeEventListener("change", onSystemThemeChange);
-  }, [urlTheme]);
-
-  // Synchronize profile & theme from localStorage and Supabase session
-  React.useEffect(() => {
-    isMountedRef.current = true;
-
     const applyResolvedTheme = (resolved: "light" | "dark") => {
       setTheme(resolved);
       if (resolved === "dark") {
@@ -251,7 +225,27 @@ function DashboardContent() {
               : "light";
         applyResolvedTheme(resolved);
       }
+    } catch {}
 
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mql = window.matchMedia("(prefers-color-scheme: dark)");
+    const onSystemThemeChange = (event: MediaQueryListEvent) => {
+      try {
+        const activeUrlTheme = new URLSearchParams(window.location.search).get("theme");
+        const effectivePref = activeUrlTheme || localStorage.getItem("devvault-theme");
+        if (effectivePref !== "system") return;
+        applyResolvedTheme(event.matches ? "dark" : "light");
+      } catch {}
+    };
+    mql.addEventListener("change", onSystemThemeChange);
+    return () => mql.removeEventListener("change", onSystemThemeChange);
+  }, [urlTheme]);
+
+  // Synchronize profile, preferences, guest vault, and Supabase auth session once on mount
+  React.useEffect(() => {
+    isMountedRef.current = true;
+
+    try {
       // Initialize font typography preference and display density
       const savedFont = localStorage.getItem("devvault-font-preference") || "newsreader";
       document.documentElement.setAttribute("data-font-pref", savedFont);
@@ -620,7 +614,7 @@ function DashboardContent() {
       isMountedRef.current = false;
       unsubscribe();
     };
-  }, [urlTheme]);
+  }, []);
 
   const showToast = React.useCallback((message: string) => {
     setShowReplayHint(false);

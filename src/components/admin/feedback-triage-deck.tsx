@@ -3,12 +3,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RotateCcw, Eye, Paperclip } from "lucide-react";
 import {
+  applyPointerCancel,
+  applyPointerRelease,
   applyTriageSuccess,
   applyUndoResult,
   buildOrderedTriageDeck,
   resetPointerDrag,
-  resolveTriageSwipe,
   type PointerDragState,
+  type PointerSession,
   type TriageUndoEntry,
 } from "@/components/admin/feedback-triage-state";
 
@@ -68,14 +70,7 @@ export function FeedbackTriageDeck({
   const [undoStack, setUndoStack] = useState<TriageUndoEntry[]>([]);
   const [drag, setDrag] = useState<PointerDragState>(resetPointerDrag);
 
-  const pointerRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    lastX: number;
-    lastT: number;
-    vx: number;
-  } | null>(null);
+  const pointerRef = useRef<PointerSession | null>(null);
 
   const orderedDeck = useMemo(
     () => buildOrderedTriageDeck(items, laterOrder, triagedInPass),
@@ -182,26 +177,19 @@ export function FeedbackTriageDeck({
   };
 
   const handlePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
-    const ptr = pointerRef.current;
-    if (ptr && ptr.pointerId !== e.pointerId) return;
-    pointerRef.current = null;
-    setDrag(resetPointerDrag());
+    const res = applyPointerCancel(pointerRef.current, e.pointerId);
+    pointerRef.current = res.pointer;
+    if (res.drag) setDrag(res.drag);
   };
 
   const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
-    const ptr = pointerRef.current;
-    if (!ptr || ptr.pointerId !== e.pointerId) return;
-    const dx = e.clientX - ptr.startX;
-    const dy = e.clientY - ptr.startY;
-    const vx = ptr.vx;
-    pointerRef.current = null;
-
-    const action = resolveTriageSwipe(dx, dy, vx);
-    if (action) {
-      void commitAction(action);
+    const res = applyPointerRelease(pointerRef.current, e.pointerId, e.clientX, e.clientY);
+    pointerRef.current = res.pointer;
+    if (res.action) {
+      void commitAction(res.action);
       return;
     }
-    setDrag(resetPointerDrag());
+    if (res.drag) setDrag(res.drag);
   };
 
   const handleUndo = async () => {

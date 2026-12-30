@@ -34,10 +34,12 @@
 *(Unrelated pre-existing working-tree items left untouched: `M docs/PHASE_ADMIN_CONSOLE_V2_STAGE_1_REPORT.md`, `M docs/PHASE_ADMIN_CONSOLE_V2_STAGE_2_REPORT.md`, `?? supabase/.temp/`.)*
 
 ### Local Migration Status (`127.0.0.1:54322`)
-Verified via `npx supabase migration list --local`: **all 26 migrations** are applied locally, including:
+Verified locally against PostgreSQL `17.12`: **all 29 migrations** are applied locally, including all 5 PR #49 migrations:
 - `20261227000000_create_admin_history_rpc.sql` (Stage 2)
 - `20261227010000_create_admin_stage3_telemetry.sql` (Stage 3)
 - `20261229000000_create_admin_remediation_rpcs.sql` (Feedback status transition history, atomic `save_admin_plan_limits` RPC, updated `admin_history`)
+- `20261229010000_add_page_vitals_sample_key.sql` (`page_vitals.sample_key` column + `uq_page_vitals_sample_key` unique index)
+- `20261229020000_upsert_page_vitals_atomic.sql` (`public.upsert_page_vital` RPC preserving maximum CLS per `sample_key`)
 
 ---
 

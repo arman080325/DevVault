@@ -812,6 +812,16 @@ export interface Database {
         };
         Returns: Json;
       };
+      upsert_page_vital: {
+        Args: {
+          p_route: string;
+          p_device: string;
+          p_metric: string;
+          p_value: number;
+          p_sample_key?: string | null;
+        };
+        Returns: undefined;
+      };
     };
     Enums: {
       [_ in never]: never;

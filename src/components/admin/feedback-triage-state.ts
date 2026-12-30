@@ -77,6 +77,44 @@ export function resolveTriageSwipe(
   return null;
 }
 
+export interface PointerSession {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  lastX: number;
+  lastT: number;
+  vx: number;
+}
+
+export function applyPointerCancel(
+  activePointer: PointerSession | null,
+  eventPointerId: number
+): { pointer: PointerSession | null; drag: PointerDragState | null } {
+  if (activePointer && activePointer.pointerId !== eventPointerId) {
+    return { pointer: activePointer, drag: null };
+  }
+  return { pointer: null, drag: resetPointerDrag() };
+}
+
+export function applyPointerRelease(
+  activePointer: PointerSession | null,
+  eventPointerId: number,
+  clientX: number,
+  clientY: number
+): { pointer: PointerSession | null; drag: PointerDragState | null; action: TriageSwipeAction | null } {
+  if (!activePointer || activePointer.pointerId !== eventPointerId) {
+    return { pointer: activePointer, drag: null, action: null };
+  }
+  const dx = clientX - activePointer.startX;
+  const dy = clientY - activePointer.startY;
+  const action = resolveTriageSwipe(dx, dy, activePointer.vx);
+  return {
+    pointer: null,
+    drag: action ? null : resetPointerDrag(),
+    action,
+  };
+}
+
 export function applyUndoResult(
   triagedInPass: string[],
   undoStack: TriageUndoEntry[],

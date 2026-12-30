@@ -2,7 +2,7 @@
 
 - **Production Supabase Project:** `jjzwpydspnhpoxhckeko` (`ap-south-1`, PostgreSQL `17.12`, `ACTIVE_HEALTHY`)
 - **Inspection Mode:** Strictly read-only (`list_migrations` + `execute_sql` catalog introspection; zero DDL/DML executed)
-- **Repository Branch:** `feat/admin-console-v2` (27 total migration files: 24 on `main`, 3 added in PR #49)
+- **Repository Branch:** `feat/admin-console-v2` (29 total migration files: 24 on `main`, 5 added in PR #49)
 
 ---
 
@@ -61,6 +61,8 @@ Catalog introspection confirms the following PR #49 objects do **not** exist in 
 1. **`20261227000000_create_admin_history_rpc.sql`** — `public.admin_history(integer)` and `idx_resources_created_at_global`. (**Confirmed missing**)
 2. **`20261227010000_create_admin_stage3_telemetry.sql`** — `public.email_events`, `public.page_vitals`, `public.service_checks`, their 4 indexes, and `public.prune_admin_telemetry(integer)`. (**Confirmed missing**)
 3. **`20261229000000_create_admin_remediation_rpcs.sql`** — `public.beta_feedback_status_history`, baseline seeding of existing `beta_feedback` rows at `admin_feedback_history_coverage.startedAt`, `public.record_beta_feedback_status_transition()` trigger, `public.save_admin_plan_limits(...)`, and updated `public.admin_history(integer)` (verified locally against PostgreSQL 17.12). (**Confirmed missing in production**)
+4. **`20261229010000_add_page_vitals_sample_key.sql`** — `public.page_vitals.sample_key` column and unique index `uq_page_vitals_sample_key`. (**Confirmed missing in production**)
+5. **`20261229020000_upsert_page_vitals_atomic.sql`** — `public.upsert_page_vital(...)` RPC preserving maximum CLS per `sample_key`. (**Confirmed missing in production**)
 
 ---
 
@@ -77,8 +79,10 @@ Catalog introspection confirms the following PR #49 objects do **not** exist in 
 1. **Do NOT run `supabase db push` directly** against production while the 24 existing `main` migrations are untracked/mismatched in `schema_migrations` — `supabase db push` would attempt to re-run `001`–`20261225000000` and fail or conflict.
 2. **Verify backup & isolated restore** (R2 snapshot `backups/2026-12-27/2026-12-27.7z` already verified; see release plan).
 3. **Create index concurrently (optional zero-lock step):** Run `CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_resources_created_at_global ON public.resources (created_at DESC);` outside a transaction.
-4. **Apply the 3 new PR #49 migrations strictly in order** via Supabase MCP `apply_migration` or controlled SQL execution:
+4. **Apply all 5 new PR #49 migrations strictly in order** (before deploying code that depends on `sample_key` / `upsert_page_vital`) via Supabase MCP `apply_migration` or controlled SQL execution:
    1. `20261227000000_create_admin_history_rpc`
    2. `20261227010000_create_admin_stage3_telemetry`
    3. `20261229000000_create_admin_remediation_rpcs`
+   4. `20261229010000_add_page_vitals_sample_key`
+   5. `20261229020000_upsert_page_vitals_atomic`
 5. **Re-run read-only verification SQL** (functions, RLS, grants, indexes) before merging PR #49.

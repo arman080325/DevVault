@@ -1,7 +1,7 @@
 import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { isMissingRelationError } from "@/lib/admin/queries";
+import { isMissingFunctionError, isMissingRelationError } from "@/lib/admin/queries";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 
 export const ALLOWED_VITALS_ROUTES = [
@@ -125,19 +125,22 @@ export async function handleVitalsPost(
   }
 
   try {
-    const row = {
-      route: parsed.data.route,
-      device: parsed.data.device,
-      metric: parsed.data.metric,
-      value: parsed.data.value,
-      ...(parsed.data.sampleKey ? { sample_key: parsed.data.sampleKey } : {}),
-    };
-    const query = parsed.data.sampleKey
-      ? adminSupabase.from("page_vitals").upsert(row, { onConflict: "sample_key" })
-      : adminSupabase.from("page_vitals").insert(row);
-    const { error } = await query;
+    const { error } = parsed.data.sampleKey
+      ? await adminSupabase.rpc("upsert_page_vital", {
+          p_route: parsed.data.route,
+          p_device: parsed.data.device,
+          p_metric: parsed.data.metric,
+          p_value: parsed.data.value,
+          p_sample_key: parsed.data.sampleKey,
+        })
+      : await adminSupabase.from("page_vitals").insert({
+          route: parsed.data.route,
+          device: parsed.data.device,
+          metric: parsed.data.metric,
+          value: parsed.data.value,
+        });
     if (error) {
-      if (isMissingRelationError(error)) {
+      if (isMissingRelationError(error) || isMissingFunctionError(error)) {
         return NextResponse.json(
           { ok: false, migrationPending: true },
           { status: 202, headers: { "Cache-Control": "no-store" } }

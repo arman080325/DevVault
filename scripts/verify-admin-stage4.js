@@ -308,6 +308,11 @@ async function run() {
   assert.equal(storageItem.usedStatus, "truncated");
   assert.equal(storageItem.projected, null);
 
+  const panelsSrc = fs.readFileSync(path.join(ROOT, "src/components/admin/stage4-panels.tsx"), "utf8");
+  assert.match(panelsSrc, /item\.usedStatus === "truncated"[\s\S]*partial \(scan limit\)/);
+  assert.match(panelsSrc, /hasUsed && projPct > usedPct/);
+  assert.match(panelsSrc, /hasMax && hasUsed \? usedPct : 0/);
+
   assert.equal(
     stage4.PlanLimitInputSchema.safeParse({
       kind: "plan_limits",
