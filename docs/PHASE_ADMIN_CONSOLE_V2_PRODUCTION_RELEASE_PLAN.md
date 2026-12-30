@@ -78,7 +78,7 @@ Before approving any production migration:
 
 ### 2.3 Isolated Restore-Test Procedure
 Do **not** test restoration against production:
-1. Restore the latest verified production backup into an **isolated temporary Supabase project or branch**.
+1. Restore the latest verified production backup into a **separate isolated temporary Supabase project**. A Supabase development branch does not carry production data and is not a restore rehearsal.
 2. Confirm schema integrity, row counts (`profiles`, `resources`, `admin_audit_log`, `beta_feedback`), and RLS policies in the restored environment.
 3. Run all five PR #49 migrations strictly in order (`20261227000000`, `20261227010000`, `20261229000000`, `20261229010000`, `20261229020000`, with `20261229000000` in one single transaction) against that restored copy to confirm clean migration execution before touching production.
 
@@ -157,7 +157,7 @@ Verify presence (never log values) in Vercel Production:
 - [x] `npm run type-check`, `npm run lint`, `npm run build` passed.
 - [x] All 27 CI & Admin verification suites passed.
 - [x] Read-only production schema & migration reconciliation documented in [DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md](DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md).
-- [x] Private R2 backup (`backups/2026-12-27/2026-12-27.7z`) checksummed and restore-tested in isolated local Supabase.
+- [x] Private R2 backup (`backups/2026-12-27/2026-12-27.7z`) checksummed and the database/storage snapshot restored into isolated local Supabase. **The combined rehearsal of all five PR #49 migrations against that restored copy is still pending.**
 - [x] Local PostgreSQL verification of all 5 PR #49 migrations (`20261227000000`, `20261227010000`, `20261229000000`, `20261229010000`, `20261229020000`) and authenticated browser QA passed.
 - [x] Operational limitations (including `admin_feedback_history_coverage` pre-tracking partial history) documented and rendered in UI.
 
