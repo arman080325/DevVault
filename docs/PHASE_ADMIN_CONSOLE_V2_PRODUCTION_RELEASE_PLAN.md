@@ -76,6 +76,16 @@ Before approving any production migration:
    - Retention window (days) and earliest/latest recovery point.
 3. Verify storage backup/export policy if storage objects are critical to recovery.
 
+### 2.4 Schema-Only Migration Rehearsal (2026-12-30)
+
+- A separate empty Supabase project, `DevVault-admin-v2-restore-rehearsal` (`wgursxwixwfrelohmivv`, ap-south-1, PostgreSQL 17.12), was created for a schema-only rehearsal.
+- Replayed the 24 existing repository migrations to construct the baseline, then applied all five PR #49 migrations in chronological order. The five migration calls completed successfully; `20261229000000_create_admin_remediation_rpcs` was applied as a single Supabase migration transaction.
+- Read-only verification confirmed the Stage 2/3/remediation/Web Vitals functions, telemetry and feedback-history tables, RLS enablement, service-role-only grants, required indexes, `page_vitals.sample_key`, and `trg_beta_feedback_status_history`.
+- Behavior checks passed: `admin_history(90)` returned 90 UTC day buckets; the CLS upsert stored `0.14` and retained `0.14` after a subsequent `0.00` update for the same sample key.
+- Supabase linter reported warnings from the reconstructed baseline, including `handle_new_user()` SECURITY DEFINER execute grants, mutable `handle_updated_at()` search path, RLS init-plan performance notices, and duplicate collection-resource indexes. No additional remediation cycle was started; review these baseline findings separately if desired.
+- **This was not a production-data restore.** The rehearsal project started empty and has no copied production data. The encrypted R2 archive was not imported into it; the archive password was unavailable during this session. Therefore the full restore-based rehearsal in Section 2.3 remains a release gate.
+- After verification, the rehearsal project was paused (`INACTIVE`). The development project `armans-devspace-final` has been unpaused, but its last observed Supabase status was `COMING_UP`; confirm it reaches `ACTIVE_HEALTHY` before relying on it.
+
 ### 2.3 Isolated Restore-Test Procedure
 Do **not** test restoration against production:
 1. Restore the latest verified production backup into a **separate isolated temporary Supabase project**. A Supabase development branch does not carry production data and is not a restore rehearsal.
