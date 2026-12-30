@@ -80,7 +80,7 @@ Before approving any production migration:
 Do **not** test restoration against production:
 1. Restore the latest verified production backup into an **isolated temporary Supabase project or branch**.
 2. Confirm schema integrity, row counts (`profiles`, `resources`, `admin_audit_log`, `beta_feedback`), and RLS policies in the restored environment.
-3. Run `20261227000000` and `20261227010000` against that restored copy to confirm clean migration execution before touching production.
+3. Run all five PR #49 migrations strictly in order (`20261227000000`, `20261227010000`, `20261229000000`, `20261229010000`, `20261229020000`, with `20261229000000` in one single transaction) against that restored copy to confirm clean migration execution before touching production.
 
 ---
 
@@ -158,14 +158,14 @@ Verify presence (never log values) in Vercel Production:
 - [x] All 27 CI & Admin verification suites passed.
 - [x] Read-only production schema & migration reconciliation documented in [DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md](DEVAULT_PRODUCTION_MIGRATION_RECONCILIATION.md).
 - [x] Private R2 backup (`backups/2026-12-27/2026-12-27.7z`) checksummed and restore-tested in isolated local Supabase.
-- [x] Local PostgreSQL verification of all 3 PR #49 migrations (`20261227000000`, `20261227010000`, `20261229000000`) and authenticated browser QA passed.
+- [x] Local PostgreSQL verification of all 5 PR #49 migrations (`20261227000000`, `20261227010000`, `20261229000000`, `20261229010000`, `20261229020000`) and authenticated browser QA passed.
 - [x] Operational limitations (including `admin_feedback_history_coverage` pre-tracking partial history) documented and rendered in UI.
 
 ### Must Be Verified Against Production (Pending)
 - [ ] Vercel Production environment variables present (`RESEND_*`, `EMAIL_HASH_SECRET` if configured) and Resend webhook URL (`https://devvault.site/api/webhooks/resend`) verified.
 
 ### Requires Explicit Owner Approval (Pending)
-- [ ] Approval to apply `20261227000000_create_admin_history_rpc.sql`, `20261227010000_create_admin_stage3_telemetry.sql`, and `20261229000000_create_admin_remediation_rpcs.sql` to production Supabase (`jjzwpydspnhpoxhckeko`).
+- [ ] Approval to apply all five PR #49 migrations (`20261227000000_create_admin_history_rpc.sql`, `20261227010000_create_admin_stage3_telemetry.sql`, `20261229000000_create_admin_remediation_rpcs.sql`, `20261229010000_add_page_vitals_sample_key.sql`, `20261229020000_upsert_page_vitals_atomic.sql`) to production Supabase (`jjzwpydspnhpoxhckeko`) before merging/deploying the updated `WebVitalsReporter`.
 - [ ] Approval to merge PR #49 into `main` and deploy to Vercel Production.
 
 ### Completed After Deployment (Pending)
@@ -180,9 +180,9 @@ Verify presence (never log values) in Vercel Production:
 
 **GO** is granted **only** when all of the following are true:
 1. R2 backup evidence (`backups/2026-12-27/2026-12-27.7z`) and migration reconciliation are reviewed and accepted by the owner.
-2. Owner explicitly approves applying all three PR #49 migrations (`20261227000000`, `20261227010000`, `20261229000000`) and merging PR #49 to `main`.
+2. Owner explicitly approves applying all five PR #49 migrations (`20261227000000`, `20261227010000`, `20261229000000`, `20261229010000`, `20261229020000`) in strict order and merging PR #49 to `main`.
 3. CI and Vercel Preview checks pass on the latest PR #49 head with zero regressions.
 4. Production environment variables and Resend webhook URL are confirmed configured.
-5. All three migrations apply cleanly in production and pass all Section 1.3 SQL checks.
+5. All five migrations apply cleanly in production (before deploying code depending on `sample_key` / `upsert_page_vital`) and pass all Section 1.3 SQL checks.
 
 **NO-GO** (halt release) if any item above is unverified or fails.

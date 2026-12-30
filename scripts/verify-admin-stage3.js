@@ -31,6 +31,7 @@ const jiti = jitiFactory(__filename, {
 
 const vitalsRoute = jiti(path.join(ROOT, "src/app/api/ops/vitals/route.ts"));
 const vitalsLib = jiti(path.join(ROOT, "src/lib/admin/vitals.ts"));
+const clsCoalescerMod = jiti(path.join(ROOT, "src/components/shared/web-vitals-coalescer.ts"));
 const ops = jiti(path.join(ROOT, "src/lib/admin/operations.ts"));
 const webhook = jiti(path.join(ROOT, "src/lib/email/webhook.ts"));
 
@@ -135,6 +136,76 @@ async function run() {
   assert.equal((await vitalsLib.handleVitalsPost(separateLoadReq, rpcDb)).status, 201);
   assert.equal(upsertedByKey.size, 2, "separate page loads must create separate sample keys");
   assert.equal(upsertedByKey.get("load-1:CLS").value, 0.14, "out-of-order CLS=0 must not overwrite CLS=0.14");
+
+  // Deterministic CLS coalescer tests (timers + in-flight + pagehide + bounded retries)
+  const scheduled = [];
+  let timerSeq = 1;
+  const setMockTimer = (fn, ms) => {
+    const id = timerSeq++;
+    scheduled.push({ id, fn, ms, cleared: false });
+    return id;
+  };
+  const clearMockTimer = (id) => {
+    const t = scheduled.find((x) => x.id === id);
+    if (t) t.cleared = true;
+  };
+
+  // Case 1 & 2 & 3: CLS=0 -> in-flight -> newer CLS=0.14 arrives -> pagehide flushes 0.14 once in-flight finishes
+  const sentValues = [];
+  let resolveInFlight = null;
+  const coalescer1 = clsCoalescerMod.createClsCoalescer({
+    coalesceMs: 2500,
+    maxRetries: 3,
+    setTimer: setMockTimer,
+    clearTimer: clearMockTimer,
+    send: (val) => {
+      sentValues.push(val);
+      if (sentValues.length === 1) {
+        return new Promise((r) => {
+          resolveInFlight = r;
+        });
+      }
+      return Promise.resolve(true);
+    },
+  });
+  coalescer1.record(0);
+  assert.equal(scheduled.filter((t) => !t.cleared).length, 1);
+  // Fire coalesced timer -> sends CLS=0 (in flight)
+  scheduled[0].fn();
+  assert.deepEqual(sentValues, [0]);
+  // Newer CLS=0.14 arrives while CLS=0 is in flight, followed by pagehide + duplicate pagehide
+  coalescer1.record(0.14);
+  const p1 = coalescer1.flushFinal();
+  const p2 = coalescer1.flushFinal();
+  // Resolve in-flight CLS=0 -> final flush must deliver 0.14 without dropping it
+  resolveInFlight(true);
+  await Promise.all([p1, p2]);
+  assert.deepEqual(sentValues, [0, 0.14], "final flush must deliver newer pending CLS after in-flight request completes");
+
+  // Case 4: Failed request retries at most maxRetries=3 times (bounded)
+  const retrySends = [];
+  const retryTimers = [];
+  const coalescer2 = clsCoalescerMod.createClsCoalescer({
+    coalesceMs: 100,
+    maxRetries: 3,
+    setTimer: (fn) => {
+      const id = retryTimers.length + 1;
+      retryTimers.push(fn);
+      return id;
+    },
+    clearTimer: () => {},
+    send: async (val) => {
+      retrySends.push(val);
+      return false;
+    },
+  });
+  coalescer2.record(0.05);
+  for (let i = 0; i < 6 && i < retryTimers.length; i++) {
+    await retryTimers[i]();
+    await Promise.resolve();
+  }
+  assert.equal(retrySends.length, 4, "1 initial + 3 bounded retries = 4 total attempts");
+  assert.equal(coalescer2.getState().pendingCls, null, "pendingCls must drop after maxRetries");
   vitalsLib.resetVitalsRateLimitForTests();
   console.log("  ✓ [2] /api/ops/vitals enforces CLS <= 25, trusted IP, isolated persistence, and bounded rateBuckets eviction");
 

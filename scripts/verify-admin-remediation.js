@@ -158,6 +158,12 @@ function run() {
   const releaseOutcome = triageState.applyPointerRelease(activeSession, 1, 320, 100);
   assert.equal(releaseOutcome.pointer, null, "pointerup must clear active pointer state");
   assert.equal(releaseOutcome.action, "triaged", "qualifying pointerup drag must invoke expected triage action");
+  assert.match(deckSrc, /actionInFlightRef/);
+  assert.match(deckSrc, /laterTimerRef/);
+  assert.match(deckSrc, /clearTimeout\(laterTimerRef\.current\)/);
+  assert.match(deckSrc, /if \(saving \|\| !topCard \|\| actionInFlightRef\.current\) return;/);
+  assert.match(deckSrc, /if \(!topCard \|\| saving \|\| actionInFlightRef\.current\) return;/);
+  assert.match(deckSrc, /finally \{[\s\S]*actionInFlightRef\.current = false;/);
   assert.match(vitalsSrc, /from "web-vitals"/);
   assert.match(vitalsSrc, /onCLS\(sendMetric/);
   assert.match(vitalsSrc, /sampleKey:/);

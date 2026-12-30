@@ -71,6 +71,17 @@ export function FeedbackTriageDeck({
   const [drag, setDrag] = useState<PointerDragState>(resetPointerDrag);
 
   const pointerRef = useRef<PointerSession | null>(null);
+  const actionInFlightRef = useRef(false);
+  const laterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (laterTimerRef.current !== null) {
+        clearTimeout(laterTimerRef.current);
+        laterTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const orderedDeck = useMemo(
     () => buildOrderedTriageDeck(items, laterOrder, triagedInPass),
@@ -91,12 +102,15 @@ export function FeedbackTriageDeck({
 
   const commitAction = useCallback(
     async (action: TriageAction) => {
-      if (!topCard || saving) return;
+      if (!topCard || saving || actionInFlightRef.current) return;
+      actionInFlightRef.current = true;
       if (action === "later") {
         setDrag({ dx: 0, dy: 180, active: false, flying: "later" });
-        window.setTimeout(() => {
+        laterTimerRef.current = setTimeout(() => {
+          laterTimerRef.current = null;
           setLaterOrder((prev) => [...prev.filter((id) => id !== topCard.id), topCard.id]);
-          setDrag({ dx: 0, dy: 0, active: false, flying: null });
+          setDrag(resetPointerDrag());
+          actionInFlightRef.current = false;
         }, 220);
         return;
       }
@@ -105,19 +119,23 @@ export function FeedbackTriageDeck({
       const flyY = action === "in_progress" ? -180 : 0;
       setDrag({ dx: flyX, dy: flyY, active: false, flying: action });
 
-      const result = await onTriage(topCard, action);
-      if (result.ok && result.updatedAt) {
-        const nextState = applyTriageSuccess(
-          triagedInPass,
-          undoStack,
-          topCard,
-          action,
-          result.updatedAt
-        );
-        setTriagedInPass(nextState.triagedInPass);
-        setUndoStack(nextState.undoStack);
+      try {
+        const result = await onTriage(topCard, action);
+        if (result.ok && result.updatedAt) {
+          const nextState = applyTriageSuccess(
+            triagedInPass,
+            undoStack,
+            topCard,
+            action,
+            result.updatedAt
+          );
+          setTriagedInPass(nextState.triagedInPass);
+          setUndoStack(nextState.undoStack);
+        }
+      } finally {
+        setDrag(resetPointerDrag());
+        actionInFlightRef.current = false;
       }
-      setDrag({ dx: 0, dy: 0, active: false, flying: null });
     },
     [onTriage, saving, topCard, triagedInPass, undoStack]
   );
@@ -126,7 +144,7 @@ export function FeedbackTriageDeck({
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (!topCard || saving) return;
+      if (!topCard || saving || actionInFlightRef.current) return;
       if (e.key === "1") {
         e.preventDefault();
         void commitAction("triaged");
@@ -146,7 +164,7 @@ export function FeedbackTriageDeck({
   }, [commitAction, saving, topCard]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (saving || !topCard) return;
+    if (saving || !topCard || actionInFlightRef.current) return;
     if ((e.target as HTMLElement).closest("button")) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     pointerRef.current = {
@@ -194,16 +212,21 @@ export function FeedbackTriageDeck({
 
   const handleUndo = async () => {
     const last = undoStack[0];
-    if (!last || saving) return;
-    const res = await onUndo({
-      id: last.id,
-      previousStatus: last.previousStatus,
-      updatedAt: last.updatedAt,
-    });
-    const nextState = applyUndoResult(triagedInPass, undoStack, last.id, res);
-    if (res.ok) {
-      setTriagedInPass(nextState.triagedInPass);
-      setUndoStack(nextState.undoStack);
+    if (!last || saving || actionInFlightRef.current) return;
+    actionInFlightRef.current = true;
+    try {
+      const res = await onUndo({
+        id: last.id,
+        previousStatus: last.previousStatus,
+        updatedAt: last.updatedAt,
+      });
+      const nextState = applyUndoResult(triagedInPass, undoStack, last.id, res);
+      if (res.ok) {
+        setTriagedInPass(nextState.triagedInPass);
+        setUndoStack(nextState.undoStack);
+      }
+    } finally {
+      actionInFlightRef.current = false;
     }
   };
 

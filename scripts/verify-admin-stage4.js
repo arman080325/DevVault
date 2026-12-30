@@ -15,6 +15,10 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const React = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
+const ts = require("typescript");
+const Module = require("node:module");
 const { NextRequest } = require("next/server");
 const jitiFactory = require("jiti");
 
@@ -29,10 +33,32 @@ require.cache[serverOnlyPath] = {
 const ROOT = path.resolve(__dirname, "..");
 const jiti = jitiFactory(__filename, {
   alias: { "@": path.join(ROOT, "src") },
+  jsx: true,
 });
 
 const stage4 = jiti(path.join(ROOT, "src/lib/admin/stage4.ts"));
 const ops = jiti(path.join(ROOT, "src/lib/admin/operations.ts"));
+
+function loadTsxComponent(relPath) {
+  const fullPath = path.join(ROOT, relPath);
+  const src = fs.readFileSync(fullPath, "utf8");
+  const { outputText } = ts.transpileModule(src, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      jsx: ts.JsxEmit.ReactJSX,
+      target: ts.ScriptTarget.ES2020,
+      esModuleInterop: true,
+    },
+    fileName: fullPath,
+  });
+  const mod = new Module(fullPath, module);
+  mod.filename = fullPath;
+  mod.paths = Module._nodeModulePaths(path.dirname(fullPath));
+  mod._compile(outputText, fullPath);
+  return mod.exports;
+}
+
+const { Stage4Panels } = loadTsxComponent("src/components/admin/stage4-panels.tsx");
 
 function createMockSupabase(opts = {}) {
   const auditInserts = [];
@@ -308,10 +334,27 @@ async function run() {
   assert.equal(storageItem.usedStatus, "truncated");
   assert.equal(storageItem.projected, null);
 
-  const panelsSrc = fs.readFileSync(path.join(ROOT, "src/components/admin/stage4-panels.tsx"), "utf8");
-  assert.match(panelsSrc, /item\.usedStatus === "truncated"[\s\S]*partial \(scan limit\)/);
-  assert.match(panelsSrc, /hasUsed && projPct > usedPct/);
-  assert.match(panelsSrc, /hasMax && hasUsed \? usedPct : 0/);
+  // Render actual default Stage4Panels overview (not quota editor) and verify truncated storage rendering
+  const defaultHtml = renderToStaticMarkup(
+    React.createElement(Stage4Panels, { stage4: overflowStorageView, onRefresh: () => {} })
+  );
+  assert.ok(!defaultHtml.includes("<form"), "must render default overview, not quota editor form");
+  assert.match(defaultHtml, /Feedback attachments[\s\S]*scan limit reached \(partial\)/);
+  assert.match(defaultHtml, /Feedback attachments[\s\S]*partial \(scan limit\)/);
+  assert.ok(!/Feedback attachments[\s\S]*est\. \(\+15%\)/.test(defaultHtml), "must suppress projection on truncated storage");
+  assert.ok(!/v2-tank near" aria-label="Feedback attachments/.test(defaultHtml), "must suppress near-limit warning on truncated storage");
+
+  // Mutation-resistance check: changing storage_mb to ready must fail the truncated default-overview check
+  const mutatedReadyView = {
+    ...overflowStorageView,
+    limits: overflowStorageView.limits.map((l) =>
+      l.id === "storage_mb" ? { ...l, used: 499, usedStatus: "ready", projected: 574 } : l
+    ),
+  };
+  const mutatedHtml = renderToStaticMarkup(
+    React.createElement(Stage4Panels, { stage4: mutatedReadyView, onRefresh: () => {} })
+  );
+  assert.ok(!mutatedHtml.includes("partial (scan limit)"), "mutation check: ready state must not pass truncated check");
 
   assert.equal(
     stage4.PlanLimitInputSchema.safeParse({
