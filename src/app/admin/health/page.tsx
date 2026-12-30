@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, XCircle } from "lucide-react";
+import { CountUp, PlayOnce } from "@/components/admin/admin-effects";
+import { HeartbeatLines } from "@/components/admin/heartbeat-line";
 import { Stage4Panels, type Stage4Payload } from "@/components/admin/stage4-panels";
 
 interface HealthPayload {
@@ -180,20 +182,25 @@ export default function AdminHealthPage() {
                     <dl className="grid grid-cols-2 gap-2 text-xs">
                       <div>
                         <dt className="text-[var(--muted)]">Delivered</dt>
-                        <dd className="font-mono font-medium">{data.stage3.emailEvents.counts.delivered}</dd>
+                        <dd className="font-mono font-medium"><CountUp value={data.stage3.emailEvents.counts.delivered} /></dd>
                       </div>
                       <div>
                         <dt className="text-[var(--muted)]">Accepted</dt>
-                        <dd className="font-mono font-medium">{data.stage3.emailEvents.counts.accepted}</dd>
+                        <dd className="font-mono font-medium"><CountUp value={data.stage3.emailEvents.counts.accepted} /></dd>
                       </div>
                       <div>
                         <dt className="text-[var(--muted)]">Bounced</dt>
-                        <dd className="font-mono font-medium">{data.stage3.emailEvents.counts.bounced}</dd>
+                        <dd className="font-mono font-medium"><CountUp value={data.stage3.emailEvents.counts.bounced} /></dd>
                       </div>
                       <div>
                         <dt className="text-[var(--muted)]">Failed / Complained</dt>
                         <dd className="font-mono font-medium">
-                          {data.stage3.emailEvents.counts.failed + data.stage3.emailEvents.counts.complained}
+                          <CountUp
+                            value={
+                              data.stage3.emailEvents.counts.failed +
+                              data.stage3.emailEvents.counts.complained
+                            }
+                          />
                         </dd>
                       </div>
                     </dl>
@@ -239,16 +246,7 @@ export default function AdminHealthPage() {
                 ) : data.stage3.heartbeats.recent.length === 0 ? (
                   <p className="text-xs text-[var(--muted)]">No heartbeats recorded yet.</p>
                 ) : (
-                  <ul className="space-y-1.5 text-xs">
-                    {data.stage3.heartbeats.recent.slice(0, 6).map((hb, idx) => (
-                      <li key={`${hb.service}-${idx}`} className="flex items-center justify-between">
-                        <span className="font-mono text-[var(--ink)]">{hb.service}</span>
-                        <span className="font-mono text-[var(--muted)]">
-                          {hb.ok ? "ok" : "err"} · {hb.duration_ms} ms
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+                  <HeartbeatLines checks={data.stage3.heartbeats.recent} />
                 )}
               </section>
 
@@ -309,7 +307,11 @@ export default function AdminHealthPage() {
             </div>
           )}
 
-          {data.stage4 && <Stage4Panels stage4={data.stage4} onRefresh={() => void loadHealth()} />}
+          {data.stage4 && (
+            <PlayOnce>
+              <Stage4Panels stage4={data.stage4} onRefresh={() => void loadHealth()} />
+            </PlayOnce>
+          )}
 
           <section className="v2-glass-card overflow-hidden p-0">
             <div className="border-b border-[var(--rule)] px-4 py-3">

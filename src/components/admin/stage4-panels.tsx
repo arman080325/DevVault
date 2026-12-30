@@ -52,6 +52,61 @@ interface TurnBackTimePreviewResult {
   dryRunOnly: true;
 }
 
+const plural = new Intl.PluralRules("en");
+const noun = (count: number, one: string) => (plural.select(count) === "one" ? one : `${one}s`);
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const LINE_DAYS = 14;
+
+/** Time as a line. Turning back slides "now" to the recovery point and shades what is lost. */
+function RecoveryLine({
+  records,
+  point,
+  turnedBack,
+}: {
+  records: Stage4BackupRecord[];
+  point: string | null;
+  turnedBack: boolean;
+}) {
+  const [now] = useState(() => Date.now());
+  const pointMs = point ? Date.parse(point) : now;
+  const span = Math.max(LINE_DAYS * DAY_MS, (now - pointMs) * 1.1);
+  const at = (ms: number) => Math.min(100, Math.max(0, 100 - ((now - ms) / span) * 100));
+  const lost = 100 - at(pointMs);
+  const shown = records.filter((r) => {
+    const ms = Date.parse(r.timestamp);
+    return ms <= now && ms >= now - span;
+  });
+
+  return (
+    <div
+      className={`v2-bk${turnedBack ? " on" : ""}`}
+      role="img"
+      aria-label={
+        turnedBack && point
+          ? `Timeline turned back to ${new Date(point).toLocaleString()}. Everything after that point is shaded as lost.`
+          : "Timeline ending now"
+      }
+    >
+      <span className="v2-bk-risk" style={{ width: `${lost}%` }} />
+      {shown.map((r, i) => (
+        <span
+          key={r.id}
+          className={`v2-bk-dot ${r.status}`}
+          style={{ left: `${at(Date.parse(r.timestamp))}%`, ["--i" as string]: i }}
+          title={`${r.label}: ${r.status}`}
+        />
+      ))}
+      <span
+        className="v2-bk-rail"
+        style={{ transform: `translateX(-${turnedBack ? lost : 0}%)` }}
+      />
+      <small className="start">{new Date(now - span).toLocaleDateString()}</small>
+      <small className="end">Now</small>
+    </div>
+  );
+}
+
 function defaultRecoveryPointLocal(): string {
   const d = new Date(Date.now() - 24 * 60 * 60 * 1000);
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -87,6 +142,9 @@ export function Stage4Panels({
   const [runningPreview, setRunningPreview] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewResult, setPreviewResult] = useState<TurnBackTimePreviewResult | null>(null);
+
+  // Kept after "Back to now", so the shaded part can shrink from where it was.
+  const [linePoint, setLinePoint] = useState<string | null>(null);
 
   useEffect(() => {
     const next: Record<string, string> = {};
@@ -178,6 +236,7 @@ export function Stage4Panels({
         return;
       }
       setPreviewResult(json.preview);
+      setLinePoint(json.preview.recoveryPoint);
       setConfirmPreview(false);
     } catch {
       setPreviewError("Network error while running dry-run preview.");
@@ -438,6 +497,12 @@ export function Stage4Panels({
               </div>
             )}
 
+            <RecoveryLine
+              records={stage4.backups.records}
+              point={linePoint}
+              turnedBack={previewResult !== null}
+            />
+
             <div className="flex flex-wrap items-end gap-3">
               <label className="flex-1 space-y-1 text-xs">
                 <span className="font-medium text-[var(--ink)]">Recovery point (local time)</span>
@@ -452,6 +517,16 @@ export function Stage4Panels({
                 />
               </label>
 
+              {previewResult && !confirmPreview && (
+                <button
+                  type="button"
+                  onClick={() => setPreviewResult(null)}
+                  className="admin-btn admin-btn-ghost text-xs"
+                >
+                  Back to now
+                </button>
+              )}
+
               {!confirmPreview ? (
                 <button
                   type="button"
@@ -461,7 +536,7 @@ export function Stage4Panels({
                   }}
                   className="admin-btn admin-btn-ghost text-xs"
                 >
-                  Preview impact
+                  Turn back time
                 </button>
               ) : (
                 <div className="flex items-center gap-2">
@@ -494,17 +569,17 @@ export function Stage4Panels({
                   </span>
                 </div>
                 <ul>
-                  <li>
+                  <li style={{ ["--i" as string]: 0 }}>
                     <strong>{previewResult.links}</strong>
-                    <span className="text-xs text-[var(--muted)]">links</span>
+                    <span className="text-xs text-[var(--muted)]">{noun(previewResult.links, "link")}</span>
                   </li>
-                  <li>
+                  <li style={{ ["--i" as string]: 1 }}>
                     <strong>{previewResult.reports}</strong>
-                    <span className="text-xs text-[var(--muted)]">reports</span>
+                    <span className="text-xs text-[var(--muted)]">{noun(previewResult.reports, "report")}</span>
                   </li>
-                  <li>
+                  <li style={{ ["--i" as string]: 2 }}>
                     <strong>{previewResult.accounts}</strong>
-                    <span className="text-xs text-[var(--muted)]">accounts</span>
+                    <span className="text-xs text-[var(--muted)]">{noun(previewResult.accounts, "account")}</span>
                   </li>
                 </ul>
               </div>

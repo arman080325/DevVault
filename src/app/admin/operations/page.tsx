@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import { AlertCircle, Trash2 } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { AlertCircle, Check, Trash2 } from "lucide-react";
+import { useAdminToast } from "@/components/admin/admin-toast";
 
 interface OpsState {
   migrationPending: boolean;
@@ -48,11 +49,51 @@ interface OpsState {
 
 const PHASES = ["detected", "contained", "fixed", "reviewed"] as const;
 
+type Flag = OpsState["flags"][number];
+
+/** Only what the server accepts: rows also carry columns that it would refuse. */
+const flagPayload = ({ id, enabled, percent, audience }: Flag) => ({
+  kind: "flag",
+  id,
+  enabled,
+  percent,
+  audience,
+});
+
+/** Four phases on a line. The current one pulses until the incident is reviewed. */
+function IncidentPhases({ phase }: { phase: (typeof PHASES)[number] }) {
+  const current = PHASES.indexOf(phase);
+  const finished = current === PHASES.length - 1;
+  return (
+    <ol
+      className="v2-phases"
+      style={{ ["--p" as string]: current / (PHASES.length - 1) }}
+      aria-label="Incident phase timeline"
+    >
+      {PHASES.map((name, i) => {
+        const done = i < current || finished;
+        return (
+          <li
+            key={name}
+            className={done ? "done" : i === current ? "cur" : undefined}
+            aria-current={i === current ? "step" : undefined}
+          >
+            <i>{done && <Check className="h-3.5 w-3.5" aria-hidden="true" />}</i>
+            {name}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export default function AdminOperationsPage() {
   const [data, setData] = useState<OpsState | null>(null);
   const [tab, setTab] = useState<"flags" | "announcements" | "incidents" | "release">("flags");
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const toast = useAdminToast();
+  const dataRef = useRef(data);
+  dataRef.current = data;
 
   const [flagId, setFlagId] = useState("");
   const [flagAudience, setFlagAudience] = useState<"admins" | "beta" | "everyone">("beta");
@@ -87,9 +128,12 @@ export default function AdminOperationsPage() {
     load();
   }, [load]);
 
-  const post = async (payload: Record<string, unknown>, okMsg: string) => {
+  const post = async (
+    payload: Record<string, unknown>,
+    okMsg: string,
+    undo?: () => void
+  ) => {
     setError(null);
-    setNotice(null);
     const res = await fetch("/api/admin/operations", {
       method: "POST",
       credentials: "same-origin",
@@ -101,9 +145,30 @@ export default function AdminOperationsPage() {
       setError(json?.message || "Operation failed.");
       return false;
     }
-    setNotice(okMsg);
+    toast(okMsg, undo);
     load();
     return true;
+  };
+
+  /** Changes part of a flag. Undo puts back only that part, on top of any later change. */
+  const saveFlag = (flag: Flag, change: Partial<Flag>, okMsg: string, isUndo = false) => {
+    const previous = Object.fromEntries(
+      Object.keys(change).map((key) => [key, flag[key as keyof Flag]])
+    ) as Partial<Flag>;
+    return post(
+      flagPayload({ ...flag, ...change }),
+      okMsg,
+      isUndo
+        ? undefined
+        : () => {
+            const latest = dataRef.current?.flags.find((f) => f.id === flag.id);
+            if (!latest) {
+              toast(`${flag.id} no longer exists`);
+              return;
+            }
+            void saveFlag(latest, previous, `${flag.id} put back`, true);
+          }
+    );
   };
 
   return (
@@ -127,11 +192,6 @@ export default function AdminOperationsPage() {
         <div role="alert" className="flex items-start gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>{error}</span>
-        </div>
-      )}
-      {notice && (
-        <div role="status" className="rounded-lg border border-[var(--good)]/30 bg-[var(--good-bg)] px-3 py-2 text-xs text-[var(--good)]">
-          {notice}
         </div>
       )}
 
@@ -218,15 +278,10 @@ export default function AdminOperationsPage() {
                         value={f.audience}
                         aria-label={`Audience for ${f.id}`}
                         onChange={(e) =>
-                          post(
-                            {
-                              kind: "flag",
-                              id: f.id,
-                              enabled: f.enabled,
-                              percent: f.percent,
-                              audience: e.target.value,
-                            },
-                            `Updated ${f.id} audience.`
+                          saveFlag(
+                            f,
+                            { audience: e.target.value as Flag["audience"] },
+                            `${f.id} now goes to ${e.target.value}`
                           )
                         }
                         className="h-7 rounded border border-[var(--rule)] bg-[var(--canvas)] px-2 text-[11px]"
@@ -239,15 +294,10 @@ export default function AdminOperationsPage() {
                         value={f.percent}
                         aria-label={`Rollout percent for ${f.id}`}
                         onChange={(e) =>
-                          post(
-                            {
-                              kind: "flag",
-                              id: f.id,
-                              enabled: f.enabled,
-                              percent: Number(e.target.value),
-                              audience: f.audience,
-                            },
-                            `Updated ${f.id} rollout.`
+                          saveFlag(
+                            f,
+                            { percent: Number(e.target.value) },
+                            `Set ${f.id} to ${e.target.value}%`
                           )
                         }
                         className="h-7 rounded border border-[var(--rule)] bg-[var(--canvas)] px-2 text-[11px]"
@@ -264,9 +314,10 @@ export default function AdminOperationsPage() {
                       <button
                         type="button"
                         onClick={() =>
-                          post(
-                            { kind: "flag", id: f.id, enabled: !f.enabled, percent: f.percent, audience: f.audience },
-                            `${f.id} ${f.enabled ? "disabled" : "enabled"}.`
+                          saveFlag(
+                            f,
+                            { enabled: !f.enabled },
+                            `Turned ${f.enabled ? "off" : "on"} ${f.id}`
                           )
                         }
                         className={`admin-badge ${f.enabled ? "admin-badge-good" : "admin-badge-neutral"}`}
@@ -276,7 +327,11 @@ export default function AdminOperationsPage() {
                       <button
                         type="button"
                         aria-label={`Delete flag ${f.id}`}
-                        onClick={() => post({ kind: "flag_delete", id: f.id }, `Deleted ${f.id}.`)}
+                        onClick={() =>
+                          post({ kind: "flag_delete", id: f.id }, `Deleted ${f.id}`, () =>
+                            void post(flagPayload(f), `${f.id} put back`)
+                          )
+                        }
                         className="rounded border border-[var(--rule)] p-1 text-[var(--muted)] hover:text-[var(--bad)]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -317,7 +372,7 @@ export default function AdminOperationsPage() {
                       audience: annAudience,
                       state: annState,
                     },
-                    annState === "live" ? "Announcement published." : "Announcement draft created."
+                    annState === "live" ? "Announcement published" : "Announcement draft created."
                   );
               if (ok) {
                 setEditingAnnId(null);
@@ -446,7 +501,7 @@ export default function AdminOperationsPage() {
                           <button
                             type="button"
                             onClick={() =>
-                              post({ kind: "announcement_state", id: a.id, state: "live" }, "Announcement published.")
+                              post({ kind: "announcement_state", id: a.id, state: "live" }, "Announcement published")
                             }
                             className="rounded border border-[var(--rule)] px-2 py-0.5 hover:bg-[var(--sunken)]"
                           >
@@ -456,7 +511,7 @@ export default function AdminOperationsPage() {
                             type="button"
                             aria-label={`Delete draft ${a.title}`}
                             onClick={() =>
-                              post({ kind: "announcement_delete", id: a.id }, "Draft deleted.")
+                              post({ kind: "announcement_delete", id: a.id }, "Draft deleted")
                             }
                             className="rounded border border-[var(--rule)] p-1 text-[var(--muted)] hover:text-[var(--bad)]"
                           >
@@ -468,7 +523,7 @@ export default function AdminOperationsPage() {
                         <button
                           type="button"
                           onClick={() =>
-                            post({ kind: "announcement_state", id: a.id, state: "ended" }, "Announcement ended.")
+                            post({ kind: "announcement_state", id: a.id, state: "ended" }, "Announcement ended")
                           }
                           className="rounded border border-[var(--rule)] px-2 py-0.5 hover:bg-[var(--sunken)]"
                         >
@@ -508,7 +563,7 @@ export default function AdminOperationsPage() {
               if (!incTitle.trim() || !incImpact.trim()) return;
               const ok = await post(
                 { kind: "incident", title: incTitle.trim(), impact: incImpact.trim(), severity: incSeverity },
-                `SEV-${incSeverity} incident opened.`
+                `SEV-${incSeverity} incident opened`
               );
               if (ok) {
                 setIncTitle("");
@@ -567,44 +622,24 @@ export default function AdminOperationsPage() {
                         <p className="text-[var(--muted)]">{inc.impact}</p>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="admin-badge admin-badge-warn">{inc.phase}</span>
                         {nextPhase && (
                           <button
                             type="button"
                             onClick={() =>
                               post(
                                 { kind: "incident_phase", id: inc.id, phase: nextPhase },
-                                `Moved to ${nextPhase}.`
+                                `Moved to ${nextPhase}`
                               )
                             }
                             className="v2-btn ghost"
                           >
-                            → {nextPhase}
+                            Mark as {nextPhase}
                           </button>
                         )}
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5" aria-label="Incident phase timeline">
-                      {PHASES.map((phase, idx) => {
-                        const currentIdx = PHASES.indexOf(inc.phase);
-                        const done = idx <= currentIdx;
-                        return (
-                          <span
-                            key={phase}
-                            className={`rounded-full px-2 py-0.5 font-mono text-[10px] ${
-                              idx === currentIdx
-                                ? "bg-[var(--accent)] text-[var(--on-accent)]"
-                                : done
-                                  ? "bg-[var(--good-bg)] text-[var(--good)]"
-                                  : "bg-[var(--sunken)] text-[var(--muted)]"
-                            }`}
-                          >
-                            {phase}
-                          </span>
-                        );
-                      })}
-                    </div>
+                    <IncidentPhases phase={inc.phase} />
 
                     {updates.length > 0 && (
                       <ul className="space-y-1 border-l-2 border-[var(--rule)] pl-3 text-[11px] text-[var(--muted)]">
@@ -681,7 +716,7 @@ export default function AdminOperationsPage() {
               if (!checkId.trim()) return;
               const ok = await post(
                 { kind: "release_check", id: checkId.trim(), state: checkState },
-                `Release check recorded as ${checkState}.`
+                `Release check recorded as ${checkState}`
               );
               if (ok) setCheckId("");
             }}
@@ -726,7 +761,15 @@ export default function AdminOperationsPage() {
                           key={s}
                           type="button"
                           onClick={() =>
-                            post({ kind: "release_check", id: rc.id, state: s }, `${rc.id} marked ${s}.`)
+                            post(
+                              { kind: "release_check", id: rc.id, state: s },
+                              `${rc.id} marked ${s}`,
+                              () =>
+                                void post(
+                                  { kind: "release_check", id: rc.id, state: rc.state },
+                                  `${rc.id} put back to ${rc.state}`
+                                )
+                            )
                           }
                           className="rounded border border-[var(--rule)] px-2 py-0.5 capitalize hover:bg-[var(--sunken)]"
                         >
