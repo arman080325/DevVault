@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, Download, UserPlus } from "lucide-react";
+import { CountUp, FlipGroup } from "@/components/admin/admin-effects";
+import { useAdminToast } from "@/components/admin/admin-toast";
 
 interface TesterRow {
   id: string;
@@ -24,7 +26,8 @@ export default function AdminTestersPage() {
   const [cohort, setCohort] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const toast = useAdminToast();
 
   const load = useCallback(() => {
     const params = new URLSearchParams();
@@ -39,19 +42,23 @@ export default function AdminTestersPage() {
         return res.json();
       })
       .then((json) => setItems(json.items || []))
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load."));
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load."))
+      .finally(() => setLoaded(true));
   }, [statusFilter, q]);
 
   useEffect(() => {
     load();
   }, [load]);
 
+  // Undo can run after the filters changed, so it always reloads with the latest ones.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
   const inviteTester = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim()) return;
     setSaving(true);
     setError(null);
-    setNotice(null);
     try {
       const res = await fetch("/api/admin/testers", {
         method: "POST",
@@ -69,16 +76,19 @@ export default function AdminTestersPage() {
       }
       setEmail("");
       setCohort("");
-      setNotice(json?.notice || "Invitation recorded.");
+      toast(json?.notice || "Invitation recorded");
       load();
     } finally {
       setSaving(false);
     }
   };
 
-  const actOnTester = async (id: string, action: "revoke" | "restore") => {
+  const actOnTester = async (
+    id: string,
+    action: "revoke" | "restore",
+    isUndo = false
+  ): Promise<void> => {
     setError(null);
-    setNotice(null);
     const res = await fetch(`/api/admin/testers/${id}`, {
       method: "PATCH",
       credentials: "same-origin",
@@ -88,14 +98,16 @@ export default function AdminTestersPage() {
     const json = await res.json().catch(() => null);
     if (!res.ok) {
       setError(json?.message || "Action failed.");
+      if (isUndo) toast("Undo did not go through");
       return;
     }
-    setNotice(
-      action === "revoke"
-        ? "Beta access revoked and logged."
-        : "Beta access restored and logged."
+    toast(
+      action === "revoke" ? "Beta access revoked" : "Beta access restored",
+      isUndo
+        ? undefined
+        : () => actOnTester(id, action === "revoke" ? "restore" : "revoke", true)
     );
-    load();
+    loadRef.current();
   };
 
   const invitedCount = items.filter((t) => t.status === "invited").length;
@@ -124,19 +136,27 @@ export default function AdminTestersPage() {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="v2-glass-card">
           <p className="text-[11px] font-medium text-[var(--muted)]">Invited</p>
-          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">{invitedCount}</p>
+          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">
+            {loaded ? <CountUp value={invitedCount} /> : "–"}
+          </p>
         </div>
         <div className="v2-glass-card">
           <p className="text-[11px] font-medium text-[var(--muted)]">Active</p>
-          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">{activeCount}</p>
+          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">
+            {loaded ? <CountUp value={activeCount} /> : "–"}
+          </p>
         </div>
         <div className="v2-glass-card">
           <p className="text-[11px] font-medium text-[var(--muted)]">Saved 1+ links</p>
-          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">{engagedCount}</p>
+          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">
+            {loaded ? <CountUp value={engagedCount} /> : "–"}
+          </p>
         </div>
         <div className="v2-glass-card">
           <p className="text-[11px] font-medium text-[var(--muted)]">Revoked</p>
-          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">{revokedCount}</p>
+          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">
+            {loaded ? <CountUp value={revokedCount} /> : "–"}
+          </p>
         </div>
       </div>
 
@@ -181,11 +201,6 @@ export default function AdminTestersPage() {
           <span>{error}</span>
         </div>
       )}
-      {notice && (
-        <div role="status" className="rounded-lg border border-[var(--good)]/30 bg-[var(--good-bg)] px-3 py-2 text-xs text-[var(--good)]">
-          {notice}
-        </div>
-      )}
 
       <div className="flex flex-wrap gap-2">
         <input
@@ -221,7 +236,7 @@ export default function AdminTestersPage() {
               <th className="px-4 py-2.5 font-medium text-right">Action</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[var(--rule)]">
+          <FlipGroup as="tbody" className="divide-y divide-[var(--rule)]">
             {items.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-4 py-6 text-center text-[var(--muted)]">
@@ -230,7 +245,7 @@ export default function AdminTestersPage() {
               </tr>
             ) : (
               items.map((t) => (
-                <tr key={t.id} className="hover:bg-[var(--sunken)]/30">
+                <tr key={t.id} data-flip={t.id} className="hover:bg-[var(--sunken)]/30">
                   <td className="px-4 py-2.5 font-medium text-[var(--ink)]">{t.email}</td>
                   <td className="px-4 py-2.5">
                     <span
@@ -273,7 +288,7 @@ export default function AdminTestersPage() {
                 </tr>
               ))
             )}
-          </tbody>
+          </FlipGroup>
         </table>
       </div>
     </div>

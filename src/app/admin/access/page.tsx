@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { AlertCircle, ShieldCheck } from "lucide-react";
+import { FlipGroup } from "@/components/admin/admin-effects";
+import { useAdminToast } from "@/components/admin/admin-toast";
 
 interface UserRow {
   id: string;
@@ -13,7 +15,7 @@ interface UserRow {
 export default function AdminAccessPage() {
   const [users, setUsers] = useState<UserRow[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const toast = useAdminToast();
 
   const load = useCallback(() => {
     fetch("/api/admin/users", { credentials: "same-origin", cache: "no-store" })
@@ -29,9 +31,12 @@ export default function AdminAccessPage() {
     load();
   }, [load]);
 
-  const changeRole = async (userId: string, action: "grant" | "revoke") => {
+  const changeRole = async (
+    userId: string,
+    action: "grant" | "revoke",
+    isUndo = false
+  ): Promise<void> => {
     setError(null);
-    setNotice(null);
     const res = await fetch("/api/admin/access", {
       method: "POST",
       credentials: "same-origin",
@@ -41,12 +46,14 @@ export default function AdminAccessPage() {
     const json = await res.json().catch(() => null);
     if (!res.ok) {
       setError(json?.message || "Unable to update role.");
+      if (isUndo) toast("Undo did not go through");
       return;
     }
-    setNotice(
-      action === "grant"
-        ? "Administrator role granted and logged."
-        : "Administrator role revoked and logged."
+    toast(
+      action === "grant" ? "Admin access given" : "Admin access removed",
+      isUndo
+        ? undefined
+        : () => changeRole(userId, action === "grant" ? "revoke" : "grant", true)
     );
     load();
   };
@@ -71,12 +78,7 @@ export default function AdminAccessPage() {
           <span>{error}</span>
         </div>
       )}
-      {notice && (
-        <div role="status" className="rounded-lg border border-[var(--good)]/30 bg-[var(--good-bg)] px-3 py-2 text-xs text-[var(--good)]">
-          {notice}
-        </div>
-      )}
-
+      <FlipGroup className="space-y-5">
       <section className="v2-glass-card overflow-hidden p-0">
         <div className="flex items-center gap-2 border-b border-[var(--rule)] px-4 py-3">
           <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
@@ -84,7 +86,7 @@ export default function AdminAccessPage() {
         </div>
         <ul className="divide-y divide-[var(--rule)]">
           {admins.map((u) => (
-            <li key={u.id} className="flex items-center justify-between gap-3 px-4 py-3 text-xs">
+            <li key={u.id} data-flip={u.id} className="flex items-center justify-between gap-3 px-4 py-3 text-xs">
               <div>
                 <p className="font-medium text-[var(--ink)]">{u.full_name || "Admin"}</p>
                 <p className="text-[var(--muted)]">{u.email || u.id}</p>
@@ -110,7 +112,7 @@ export default function AdminAccessPage() {
             <li className="px-4 py-4 text-xs text-[var(--muted)]">No non-admin accounts found.</li>
           ) : (
             members.map((u) => (
-              <li key={u.id} className="flex items-center justify-between gap-3 px-4 py-3 text-xs">
+              <li key={u.id} data-flip={u.id} className="flex items-center justify-between gap-3 px-4 py-3 text-xs">
                 <div>
                   <p className="font-medium text-[var(--ink)]">{u.full_name || "Member"}</p>
                   <p className="text-[var(--muted)]">{u.email || u.id}</p>
@@ -127,6 +129,7 @@ export default function AdminAccessPage() {
           )}
         </ul>
       </section>
+      </FlipGroup>
     </div>
   );
 }

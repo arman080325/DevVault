@@ -8,6 +8,8 @@ import {
   type TriageCardItem,
 } from "@/components/admin/feedback-triage-deck";
 import { FeedbackHurtMap } from "@/components/admin/feedback-hurt-map";
+import { FlipGroup } from "@/components/admin/admin-effects";
+import { useAdminToast } from "@/components/admin/admin-toast";
 
 interface FeedbackRow {
   id: string;
@@ -57,6 +59,18 @@ interface FeedbackDetail {
 const STATUSES = ["new", "triaged", "in_progress", "resolved", "wont_fix"] as const;
 const SEVERITIES = ["low", "medium", "high", "critical"] as const;
 
+/** Fields that one press of Undo can put back, with what to call them. */
+const UNDOABLE = {
+  status: { column: "status", label: "Status" },
+  severity: { column: "severity", label: "Severity" },
+  category: { column: "category", label: "Category" },
+  assigneeId: { column: "assignee_id", label: "Assignee" },
+  duplicateOf: { column: "duplicate_of", label: "Duplicate link" },
+  adminNotes: { column: "admin_notes", label: "Notes" },
+} as const;
+
+type FeedbackPatch = Partial<Record<keyof typeof UNDOABLE, string | null>>;
+
 function severityBadge(sev: string) {
   if (sev === "critical") return "admin-badge admin-badge-bad";
   if (sev === "high") return "admin-badge admin-badge-warn";
@@ -84,7 +98,10 @@ export default function AdminFeedbackPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const toast = useAdminToast();
+  // The newest version of each report that this page wrote, so Undo after a second
+  // edit still passes the conflict check. A change by someone else does not update it.
+  const writtenVersionRef = useRef(new Map<string, string>());
   const isReplyingRef = useRef(false);
   const replyIdempotencyRef = useRef<{
     feedbackId: string;
@@ -92,8 +109,8 @@ export default function AdminFeedbackPage() {
     key: string;
   } | null>(null);
 
+  // Rows stay in place while a new list loads, so they can slide to where they belong.
   const loadList = useCallback(() => {
-    setLoading(true);
     setError(null);
     const params = new URLSearchParams();
     if (statusFilter !== "all") params.set("status", statusFilter);
@@ -116,6 +133,10 @@ export default function AdminFeedbackPage() {
   useEffect(() => {
     loadList();
   }, [loadList]);
+
+  // Undo can run after the filters changed, so it always reloads with the latest ones.
+  const loadListRef = useRef(loadList);
+  loadListRef.current = loadList;
 
   const detailReqSeqRef = useRef(0);
   const selectedIdRef = useRef<string | null>(null);
@@ -166,31 +187,62 @@ export default function AdminFeedbackPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [items, selectedId]);
 
-  const updateReport = async (patch: Record<string, unknown>) => {
-    if (!detail) return;
+  const patchReport = async (
+    id: string,
+    updatedAt: string,
+    patch: FeedbackPatch
+  ): Promise<boolean> => {
     setSaving(true);
     setError(null);
-    setNotice(null);
     try {
-      const res = await fetch(`/api/admin/feedback/${detail.feedback.id}`, {
+      const res = await fetch(`/api/admin/feedback/${id}`, {
         method: "PATCH",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ updatedAt: detail.feedback.updated_at, ...patch }),
+        body: JSON.stringify({ updatedAt, ...patch }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) {
         setError(json?.message || "Failed to update feedback.");
-        return;
+        return false;
+      }
+      if (json?.feedback?.updated_at) {
+        writtenVersionRef.current.set(id, json.feedback.updated_at);
       }
       setDetail((prev) =>
-        prev ? { ...prev, feedback: { ...prev.feedback, ...json.feedback } } : prev
+        prev?.feedback.id === id
+          ? { ...prev, feedback: { ...prev.feedback, ...json.feedback } }
+          : prev
       );
-      setNotice("Saved and logged to audit trail.");
-      loadList();
+      if (selectedIdRef.current === id && "adminNotes" in patch) {
+        setNotesDraft(patch.adminNotes ?? "");
+      }
+      loadListRef.current();
+      return true;
+    } catch {
+      setError("Network error while updating feedback.");
+      return false;
     } finally {
       setSaving(false);
     }
+  };
+
+  const updateReport = async (patch: FeedbackPatch) => {
+    if (!detail) return;
+    const before = detail.feedback;
+    const fields = Object.keys(patch) as Array<keyof FeedbackPatch>;
+    const previous: FeedbackPatch = {};
+    for (const field of fields) {
+      previous[field] = before[UNDOABLE[field].column] ?? null;
+    }
+    if (!(await patchReport(before.id, before.updated_at, patch))) return;
+
+    const label = fields.map((field) => UNDOABLE[field].label).join(", ");
+    toast(`${label} saved for “${before.title}”`, async () => {
+      const version = writtenVersionRef.current.get(before.id) ?? before.updated_at;
+      const undone = await patchReport(before.id, version, previous);
+      toast(undone ? `${label} put back` : "Undo did not go through. Reload the report and try again.");
+    });
   };
 
   const triageCardStatus = async (
@@ -199,7 +251,6 @@ export default function AdminFeedbackPage() {
   ): Promise<{ ok: boolean; updatedAt?: string; message?: string }> => {
     setSaving(true);
     setError(null);
-    setNotice(null);
     try {
       const res = await fetch(`/api/admin/feedback/${item.id}`, {
         method: "PATCH",
@@ -213,7 +264,6 @@ export default function AdminFeedbackPage() {
         setError(msg);
         return { ok: false, message: msg };
       }
-      setNotice(`Marked "${item.title}" as ${nextStatus.replace("_", " ")} and logged.`);
       loadList();
       if (selectedIdRef.current === item.id) {
         void loadDetailById(item.id);
@@ -235,7 +285,6 @@ export default function AdminFeedbackPage() {
   }): Promise<{ ok: boolean; updatedAt?: string }> => {
     setSaving(true);
     setError(null);
-    setNotice(null);
     try {
       const res = await fetch(`/api/admin/feedback/${entry.id}`, {
         method: "PATCH",
@@ -249,9 +298,10 @@ export default function AdminFeedbackPage() {
       const json = await res.json().catch(() => null);
       if (!res.ok) {
         setError(json?.message || "Undo failed.");
+        toast("Undo did not go through");
         return { ok: false };
       }
-      setNotice(`Reverted to ${entry.previousStatus.replace("_", " ")} (audited).`);
+      toast(`Put back to ${entry.previousStatus.replace("_", " ")}`);
       loadList();
       if (selectedIdRef.current === entry.id) {
         void loadDetailById(entry.id);
@@ -310,7 +360,7 @@ export default function AdminFeedbackPage() {
           ? prev
           : { ...prev, replies: [...prev.replies, json.reply] };
       });
-      setNotice("Reply recorded.");
+      toast("Reply recorded");
     } catch {
       setError("Network error while saving reply. Retry to reuse the same idempotency key.");
     } finally {
@@ -417,11 +467,6 @@ export default function AdminFeedbackPage() {
           <span>{error}</span>
         </div>
       )}
-      {notice && (
-        <div role="status" className="rounded-lg border border-[var(--good)]/30 bg-[var(--good-bg)] px-3 py-2 text-xs text-[var(--good)]">
-          {notice}
-        </div>
-      )}
 
       {view === "focus" ? (
         <FeedbackTriageDeck
@@ -450,9 +495,9 @@ export default function AdminFeedbackPage() {
             ) : items.length === 0 ? (
               <p className="p-6 text-xs text-[var(--muted)]">No feedback matches your filters.</p>
             ) : (
-              <ul className="divide-y divide-[var(--rule)]">
+              <FlipGroup as="ul" className="divide-y divide-[var(--rule)]">
                 {items.map((item) => (
-                  <li key={item.id}>
+                  <li key={item.id} data-flip={item.id}>
                     <button
                       type="button"
                       onClick={() => setSelectedId(item.id)}
@@ -488,7 +533,7 @@ export default function AdminFeedbackPage() {
                     </button>
                   </li>
                 ))}
-              </ul>
+              </FlipGroup>
             )}
           </div>
 
@@ -698,7 +743,7 @@ export default function AdminFeedbackPage() {
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-5">
+        <FlipGroup className="grid grid-cols-1 gap-3 md:grid-cols-5">
           {STATUSES.map((col) => {
             const colItems = items.filter((i) => i.status === col);
             return (
@@ -718,6 +763,7 @@ export default function AdminFeedbackPage() {
                   {colItems.map((item) => (
                     <button
                       key={item.id}
+                      data-flip={item.id}
                       type="button"
                       onClick={() => {
                         setSelectedId(item.id);
@@ -735,7 +781,7 @@ export default function AdminFeedbackPage() {
               </div>
             );
           })}
-        </div>
+        </FlipGroup>
       )}
     </div>
   );

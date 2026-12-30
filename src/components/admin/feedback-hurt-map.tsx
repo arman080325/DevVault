@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo } from "react";
+import { PlayOnce } from "@/components/admin/admin-effects";
 import type { TriageCardItem } from "./feedback-triage-deck";
 
 interface FeedbackHurtMapProps {
@@ -8,149 +9,187 @@ interface FeedbackHurtMapProps {
   onSelectFeedback: (id: string) => void;
 }
 
-interface RouteSurface {
+interface Screen {
   route: string;
   label: string;
   subtitle: string;
-  pinLeft: string;
-  pinTop: string;
+  art: React.ReactNode;
 }
 
-const KNOWN_SURFACES: RouteSurface[] = [
+const OTHER = "Other";
+
+/** Simple drawings of the real screens, all on the same 250 × 144 frame. */
+const SCREENS: Screen[] = [
   {
     route: "/",
     label: "Home",
     subtitle: "Vault landing & quick capture",
-    pinLeft: "50%",
-    pinTop: "48%",
+    art: (
+      <>
+        <rect x="52" y="14" width="150" height="9" rx="2" className="d" />
+        <rect x="52" y="30" width="188" height="34" rx="4" />
+        {[52, 117, 182].map((x) => (
+          <rect key={x} x={x} y="72" width="58" height="60" rx="3" />
+        ))}
+      </>
+    ),
   },
   {
     route: "/library",
     label: "Library",
     subtitle: "Saved links, search & filters",
-    pinLeft: "68%",
-    pinTop: "36%",
+    art: (
+      <>
+        <rect x="52" y="14" width="80" height="9" rx="2" className="d" />
+        <rect x="52" y="30" width="188" height="12" rx="3" />
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <rect
+            key={i}
+            x={52 + (i % 3) * 65}
+            y={50 + Math.floor(i / 3) * 44}
+            width="58"
+            height="38"
+            rx="3"
+          />
+        ))}
+      </>
+    ),
   },
   {
     route: "/collections",
     label: "Collections",
     subtitle: "Curated folders & sharing",
-    pinLeft: "42%",
-    pinTop: "58%",
+    art: (
+      <>
+        <rect x="52" y="14" width="96" height="9" rx="2" className="d" />
+        {[0, 1, 2, 3].map((i) => {
+          const x = 52 + (i % 2) * 97;
+          const y = 32 + Math.floor(i / 2) * 52;
+          return (
+            <React.Fragment key={i}>
+              <rect x={x} y={y} width="91" height="46" rx="3" />
+              <rect x={x} y={y} width="7" height="46" className="d" />
+            </React.Fragment>
+          );
+        })}
+      </>
+    ),
   },
   {
     route: "/explore",
     label: "Explore",
     subtitle: "Discovery & recommendations",
-    pinLeft: "60%",
-    pinTop: "52%",
+    art: (
+      <>
+        <rect x="52" y="14" width="70" height="9" rx="2" className="d" />
+        <rect x="52" y="32" width="120" height="100" rx="4" />
+        {[32, 60, 88].map((y) => (
+          <rect key={y} x="180" y={y} width="60" height="22" rx="3" />
+        ))}
+      </>
+    ),
   },
   {
     route: "/settings",
     label: "Settings",
     subtitle: "Account, theme & preferences",
-    pinLeft: "36%",
-    pinTop: "64%",
+    art: (
+      <>
+        <rect x="52" y="14" width="74" height="9" rx="2" className="d" />
+        <circle cx="68" cy="46" r="14" />
+        {[34, 59, 84, 109].map((y) => (
+          <rect key={y} x="92" y={y} width="148" height="17" rx="3" />
+        ))}
+      </>
+    ),
   },
 ];
 
-function severityRank(severity: string): number {
-  if (severity === "critical") return 4;
-  if (severity === "high") return 3;
-  if (severity === "medium") return 2;
-  return 1;
+const OTHER_SCREEN: Screen = {
+  route: OTHER,
+  label: "Other",
+  subtitle: "Unmapped or legacy route_context",
+  art: (
+    <>
+      <rect x="52" y="14" width="60" height="9" rx="2" className="d" />
+      <rect x="52" y="34" width="188" height="96" rx="4" />
+    </>
+  ),
+};
+
+const SEVERITIES = ["low", "medium", "high", "critical"];
+
+const isOpen = (item: TriageCardItem) =>
+  item.status === "new" || item.status === "triaged" || item.status === "in_progress";
+
+/** Spreads pins out. The same report always gets the same place. */
+function pinPosition(item: TriageCardItem, index: number): { left: string; top: string } {
+  let hash = 7;
+  for (const char of item.id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return {
+    left: `${28 + ((index * 29 + (hash % 17)) % 62)}%`,
+    top: `${26 + ((index * 23 + (hash % 13)) % 54)}%`,
+  };
 }
 
 export function FeedbackHurtMap({ items, onSelectFeedback }: FeedbackHurtMapProps) {
   const buckets = useMemo(() => {
-    const knownSet = new Set(KNOWN_SURFACES.map((s) => s.route));
     const map = new Map<string, TriageCardItem[]>();
-    for (const s of KNOWN_SURFACES) map.set(s.route, []);
-    map.set("Other", []);
-
     for (const item of items) {
       const raw = (item.route_context || "").trim();
-      const matched = KNOWN_SURFACES.find((s) =>
+      const screen = SCREENS.find((s) =>
         s.route === "/" ? raw === "/" : raw === s.route || raw.startsWith(`${s.route}/`)
       );
-      const key = matched ? matched.route : knownSet.has(raw) ? raw : "Other";
-      const list = map.get(key) ?? [];
-      list.push(item);
-      map.set(key, list);
+      const key = screen?.route ?? OTHER;
+      map.set(key, [...(map.get(key) ?? []), item]);
     }
     return map;
   }, [items]);
 
-  const surfaces: RouteSurface[] = [
-    ...KNOWN_SURFACES,
-    {
-      route: "Other",
-      label: "Other",
-      subtitle: "Unmapped or legacy route_context",
-      pinLeft: "50%",
-      pinTop: "50%",
-    },
-  ];
+  const screens = buckets.has(OTHER) ? [...SCREENS, OTHER_SCREEN] : SCREENS;
 
   return (
-    <div className="space-y-4">
+    <PlayOnce className="space-y-4">
       <div className="v2-pains">
-        {surfaces.map((surface) => {
-          const list = buckets.get(surface.route) ?? [];
-          const openList = list.filter(
-            (x) => x.status === "new" || x.status === "triaged" || x.status === "in_progress"
-          );
-          const activeList = openList.length > 0 ? openList : list;
-          const topItem = [...activeList].sort(
-            (a, b) => severityRank(b.severity) - severityRank(a.severity)
-          )[0];
-          const topSev = topItem?.severity || "low";
-          const pinClass =
-            topSev === "critical"
-              ? "critical"
-              : topSev === "high"
-                ? "high"
-                : topSev === "medium"
-                  ? "medium"
-                  : "";
+        {screens.map((screen) => {
+          const list = buckets.get(screen.route) ?? [];
+          const open = list
+            .filter(isOpen)
+            .sort((a, b) => SEVERITIES.indexOf(b.severity) - SEVERITIES.indexOf(a.severity));
 
           return (
-            <div key={surface.route} className="v2-glass-card flex flex-col justify-between gap-3">
+            <div key={screen.route} className="v2-glass-card flex flex-col gap-3">
+              <div className="v2-scr">
+                <svg viewBox="0 0 250 144" aria-hidden="true">
+                  <rect width="250" height="144" className="bg" />
+                  <rect width="40" height="144" className="sb" />
+                  {screen.art}
+                </svg>
+                {open.map((item, i) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`v2-pin ${item.severity}`}
+                    style={{ ...pinPosition(item, i), ["--i" as string]: i }}
+                    onClick={() => onSelectFeedback(item.id)}
+                    title={`${item.severity}: ${item.title}`}
+                    aria-label={`${item.severity}, ${item.title}`}
+                  />
+                ))}
+              </div>
               <div>
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-semibold text-[var(--ink)]">{surface.label}</p>
-                    <p className="font-mono text-[11px] text-[var(--muted)]">{surface.route}</p>
-                  </div>
-                  <span className="admin-badge">
-                    {openList.length} open / {list.length} total
-                  </span>
-                </div>
-
-                <div className="v2-scr mt-3">
-                  <div className="h-2 w-1/3 rounded bg-[var(--rule)]" />
-                  <div className="mt-2 grid grid-cols-3 gap-1.5">
-                    <div className="h-8 rounded bg-[var(--sunken)]" />
-                    <div className="h-8 rounded bg-[var(--sunken)]" />
-                    <div className="h-8 rounded bg-[var(--sunken)]" />
-                  </div>
-                  {list.length > 0 && (
-                    <span
-                      className={`v2-pin ${pinClass}`}
-                      style={{ left: surface.pinLeft, top: surface.pinTop }}
-                      title={`${list.length} report(s) — highest: ${topSev}`}
-                    >
-                      {list.length}
-                    </span>
-                  )}
-                </div>
+                <p className="text-sm font-semibold text-[var(--ink)]">{screen.label}</p>
+                <p className="font-mono text-[11px] text-[var(--muted)]">{screen.route}</p>
+                <p className="mt-1 text-xs text-[var(--muted)]">
+                  {list.length === 0
+                    ? `${screen.subtitle}. No reports.`
+                    : `${open.length} open, ${list.length} total`}
+                </p>
               </div>
 
-              {list.length === 0 ? (
-                <p className="text-xs text-[var(--muted)]">{surface.subtitle} — no reports</p>
-              ) : (
+              {open.length > 0 && (
                 <ul className="space-y-1.5">
-                  {activeList.slice(0, 3).map((item) => (
+                  {open.slice(0, 3).map((item) => (
                     <li key={item.id}>
                       <button
                         type="button"
@@ -172,6 +211,10 @@ export function FeedbackHurtMap({ items, onSelectFeedback }: FeedbackHurtMapProp
           );
         })}
       </div>
-    </div>
+      <p className="text-xs text-[var(--muted)]">
+        Reports are pinned to the screen they were sent from. Bigger pins are more serious.
+        The place inside a screen is only for spacing.
+      </p>
+    </PlayOnce>
   );
 }

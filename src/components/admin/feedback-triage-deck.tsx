@@ -13,6 +13,8 @@ import {
   type PointerSession,
   type TriageUndoEntry,
 } from "@/components/admin/feedback-triage-state";
+import { useAdminMotion } from "@/components/admin/admin-motion-context";
+import { useAdminToast } from "@/components/admin/admin-toast";
 
 export interface TriageCardItem {
   id: string;
@@ -58,6 +60,16 @@ const TRAY_OPTIONS: Array<{
   { action: "later", keyHint: "4", label: "Later", hint: "Flick down" },
 ];
 
+const FLY_MS = 380;
+const CARDS_BEHIND = 3;
+
+interface Flight {
+  cardId: string;
+  transform: string;
+}
+
+const statusLabel = (status: string) => status.replace("_", " ");
+
 export function FeedbackTriageDeck({
   items,
   saving,
@@ -70,6 +82,12 @@ export function FeedbackTriageDeck({
   const [undoStack, setUndoStack] = useState<TriageUndoEntry[]>([]);
   const [drag, setDrag] = useState<PointerDragState>(resetPointerDrag);
 
+  const [flight, setFlight] = useState<Flight | null>(null);
+  const { shouldPause } = useAdminMotion();
+  const toast = useAdminToast();
+
+  const cardRef = useRef<HTMLDivElement>(null);
+  const trayRefs = useRef<Partial<Record<TriageAction, HTMLButtonElement | null>>>({});
   const pointerRef = useRef<PointerSession | null>(null);
   const actionInFlightRef = useRef(false);
   const laterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -100,28 +118,73 @@ export function FeedbackTriageDeck({
     return null;
   }, [drag]);
 
+  // Always the latest undo, so a message that is still open never runs an old copy.
+  const undoRef = useRef<(id: string) => void>(() => {});
+
+  /** Where the card has to go to land in the middle of a tray. */
+  const trayTransform = useCallback((action: TriageAction): string => {
+    const card = cardRef.current;
+    const deck = card?.parentElement;
+    const tray = trayRefs.current[action];
+    if (!card || !deck || !tray) return "none";
+    const deckBox = deck.getBoundingClientRect();
+    const trayBox = tray.getBoundingClientRect();
+    const scale = 0.12;
+    // The card scales from the middle of its bottom edge.
+    const originX = deckBox.left + card.offsetLeft + card.offsetWidth / 2;
+    const originY = deckBox.top + card.offsetTop + card.offsetHeight;
+    const x = trayBox.left + trayBox.width / 2 - originX;
+    const y = trayBox.top + trayBox.height / 2 + (card.offsetHeight * scale) / 2 - originY;
+    const tilt = action === "wont_fix" ? 8 : -5;
+    return `translate3d(${x}px, ${y}px, 0) rotate(${tilt}deg) scale(${scale})`;
+  }, []);
+
+  const land = useCallback(
+    (action: TriageAction) => {
+      if (shouldPause) return;
+      trayRefs.current[action]?.animate(
+        [
+          { transform: "none" },
+          { transform: "translateY(5px)", offset: 0.4 },
+          { transform: "none" },
+        ],
+        { duration: 350, easing: "ease-out" }
+      );
+    },
+    [shouldPause]
+  );
+
   const commitAction = useCallback(
     async (action: TriageAction) => {
       if (!topCard || saving || actionInFlightRef.current) return;
       actionInFlightRef.current = true;
+      const flyMs = shouldPause ? 0 : FLY_MS;
+      setDrag((prev) => ({ ...prev, active: false, flying: action }));
+      if (!shouldPause) {
+        setFlight({ cardId: topCard.id, transform: trayTransform(action) });
+      }
       if (action === "later") {
-        setDrag({ dx: 0, dy: 180, active: false, flying: "later" });
         laterTimerRef.current = setTimeout(() => {
           laterTimerRef.current = null;
           setLaterOrder((prev) => [...prev.filter((id) => id !== topCard.id), topCard.id]);
           setDrag(resetPointerDrag());
+          setFlight(null);
+          land("later");
           actionInFlightRef.current = false;
-        }, 220);
+        }, flyMs);
         return;
       }
 
-      const flyX = action === "triaged" ? 260 : action === "wont_fix" ? -260 : 0;
-      const flyY = action === "in_progress" ? -180 : 0;
-      setDrag({ dx: flyX, dy: flyY, active: false, flying: action });
-
       try {
-        const result = await onTriage(topCard, action);
+        const [result] = await Promise.all([
+          onTriage(topCard, action),
+          new Promise((resolve) => setTimeout(resolve, flyMs)),
+        ]);
         if (result.ok && result.updatedAt) {
+          land(action);
+          toast(`Marked “${topCard.title}” as ${statusLabel(action)}`, () =>
+            undoRef.current(topCard.id)
+          );
           const nextState = applyTriageSuccess(
             triagedInPass,
             undoStack,
@@ -134,10 +197,11 @@ export function FeedbackTriageDeck({
         }
       } finally {
         setDrag(resetPointerDrag());
+        setFlight(null);
         actionInFlightRef.current = false;
       }
     },
-    [onTriage, saving, topCard, triagedInPass, undoStack]
+    [land, onTriage, saving, shouldPause, toast, topCard, trayTransform, triagedInPass, undoStack]
   );
 
   useEffect(() => {
@@ -210,8 +274,8 @@ export function FeedbackTriageDeck({
     if (res.drag) setDrag(res.drag);
   };
 
-  const handleUndo = async () => {
-    const last = undoStack[0];
+  const handleUndo = async (id?: string) => {
+    const last = id ? undoStack.find((entry) => entry.id === id) : undoStack[0];
     if (!last || saving || actionInFlightRef.current) return;
     actionInFlightRef.current = true;
     try {
@@ -220,7 +284,8 @@ export function FeedbackTriageDeck({
         previousStatus: last.previousStatus,
         updatedAt: last.updatedAt,
       });
-      const nextState = applyUndoResult(triagedInPass, undoStack, last.id, res);
+      const lastFirst = [last, ...undoStack.filter((entry) => entry !== last)];
+      const nextState = applyUndoResult(triagedInPass, lastFirst, last.id, res);
       if (res.ok) {
         setTriagedInPass(nextState.triagedInPass);
         setUndoStack(nextState.undoStack);
@@ -230,15 +295,33 @@ export function FeedbackTriageDeck({
     }
   };
 
+  undoRef.current = (id) => void handleUndo(id);
+
   if (!topCard) {
+    const finishedPass = triagedInPass.length > 0;
     return (
       <div className="v2-glass-card text-center py-10 space-y-3">
-        <div>
-          <p className="text-sm font-medium text-[var(--ink)]">Queue is clear</p>
-          <p className="mt-1 text-xs text-[var(--muted)]">
-            No feedback reports match the current filters.
-          </p>
-        </div>
+        {finishedPass ? (
+          <div className="v2-read">
+            <svg viewBox="0 0 100 100" aria-hidden="true">
+              <path pathLength={1} d="M30 8h40l22 22v40L70 92H30L8 70V30z" />
+              <path pathLength={1} d="M32 52l13 13 24-28" />
+            </svg>
+            <p className="mt-4 text-lg font-medium text-[var(--ink)]">
+              Every report here has been read
+            </p>
+            <p className="mt-1 text-sm text-[var(--muted)]">
+              New ones show up here as testers send them.
+            </p>
+          </div>
+        ) : (
+          <div>
+            <p className="text-sm font-medium text-[var(--ink)]">Queue is clear</p>
+            <p className="mt-1 text-xs text-[var(--muted)]">
+              No feedback reports match the current filters.
+            </p>
+          </div>
+        )}
         {undoStack.length > 0 && (
           <button
             type="button"
@@ -253,6 +336,12 @@ export function FeedbackTriageDeck({
       </div>
     );
   }
+
+  const flying = flight?.cardId === topCard.id ? flight : null;
+  const trayCount = (action: TriageAction) =>
+    action === "later"
+      ? laterOrder.length
+      : items.filter((item) => item.status === action).length;
 
   return (
     <div className="space-y-4">
@@ -274,32 +363,34 @@ export function FeedbackTriageDeck({
       </div>
 
       <div className="v2-deck">
-        <div className="v2-deck-s">
-          {orderedDeck.slice(1, 3).map((shadow, i) => (
+        <div className={`v2-deck-s ${flying ? "lift" : ""}`}>
+          {orderedDeck.slice(1, 1 + CARDS_BEHIND).map((behind, i) => (
             <div
-              key={shadow.id}
-              className="v2-deck-c pointer-events-none select-none"
-              style={{
-                zIndex: 2 - i,
-                transform: `translate3d(0, ${(i + 1) * 10}px, 0) scale(${1 - (i + 1) * 0.03})`,
-                opacity: 0.72 - i * 0.22,
-              }}
+              key={behind.id}
+              className={`v2-deck-c v2-deck-under ${i === CARDS_BEHIND - 1 ? "last" : ""}`}
+              style={{ zIndex: CARDS_BEHIND - i, ["--n" as string]: i + 1 }}
               aria-hidden="true"
             />
           ))}
 
           <div
-            className="v2-deck-c relative z-10 cursor-grab active:cursor-grabbing touch-none select-none"
+            key={topCard.id}
+            ref={cardRef}
+            className="v2-deck-c v2-deck-top relative cursor-grab active:cursor-grabbing touch-none select-none"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerEnd}
             onPointerCancel={handlePointerCancel}
             style={{
-              transform: `translate3d(${drag.dx}px, ${drag.dy}px, 0) rotate(${drag.dx * 0.04}deg)`,
+              transform: flying
+                ? flying.transform
+                : `translate3d(${drag.dx}px, ${drag.dy}px, 0) rotate(${drag.dx * 0.04}deg) scale(1)`,
               transition: drag.active
                 ? "none"
-                : "transform 380ms var(--ease-out), opacity 260ms var(--ease-out)",
-              opacity: drag.flying ? 0.3 : 1,
+                : flying
+                  ? `transform ${FLY_MS}ms var(--ease-out), opacity ${FLY_MS}ms var(--ease-out)`
+                  : "transform 240ms var(--ease-out), opacity 240ms var(--ease-out)",
+              opacity: flying ? 0.35 : 1,
             }}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -356,6 +447,9 @@ export function FeedbackTriageDeck({
         {TRAY_OPTIONS.map((opt) => (
           <button
             key={opt.action}
+            ref={(el) => {
+              trayRefs.current[opt.action] = el;
+            }}
             type="button"
             disabled={saving}
             className={aimedAction === opt.action ? "aim" : undefined}
@@ -365,6 +459,7 @@ export function FeedbackTriageDeck({
               <span className="text-xs font-semibold text-[var(--ink)]">{opt.label}</span>
               <kbd className="v2-kbd">{opt.keyHint}</kbd>
             </div>
+            <strong>{trayCount(opt.action)}</strong>
             <span className="mt-0.5 block text-[11px] text-[var(--muted)]">{opt.hint}</span>
           </button>
         ))}
