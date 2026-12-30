@@ -54,7 +54,7 @@ Because the 17 pre-tracking migrations (`001`–`010`, `20261118`–`20261201010
 
 ---
 
-## 3. Confirmed Missing in Production (PR #49 Migrations)
+## 3. Confirmed Missing in Production (All Five PR #49 Migrations)
 
 Catalog introspection confirms the following PR #49 objects do **not** exist in production yet:
 
