@@ -3,6 +3,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, Download, Paperclip, Search } from "lucide-react";
 
+import {
+  FeedbackTriageDeck,
+  type TriageCardItem,
+} from "@/components/admin/feedback-triage-deck";
+import { FeedbackHurtMap } from "@/components/admin/feedback-hurt-map";
+
 interface FeedbackRow {
   id: string;
   title: string;
@@ -16,6 +22,7 @@ interface FeedbackRow {
   created_at: string;
   updated_at: string;
   resolved_at: string | null;
+  route_context?: string | null;
 }
 
 interface FeedbackDetail {
@@ -69,7 +76,7 @@ export default function AdminFeedbackPage() {
   const [severityFilter, setSeverityFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [q, setQ] = useState("");
-  const [view, setView] = useState<"list" | "board">("list");
+  const [view, setView] = useState<"list" | "board" | "focus" | "map">("list");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<FeedbackDetail | null>(null);
   const [notesDraft, setNotesDraft] = useState("");
@@ -110,33 +117,37 @@ export default function AdminFeedbackPage() {
     loadList();
   }, [loadList]);
 
+  const detailReqSeqRef = useRef(0);
+  const selectedIdRef = useRef<string | null>(null);
+
+  const loadDetailById = useCallback(async (id: string) => {
+    const seq = ++detailReqSeqRef.current;
+    try {
+      const res = await fetch(`/api/admin/feedback/${id}`, {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error("Unable to load report details.");
+      const json = (await res.json()) as FeedbackDetail;
+      if (detailReqSeqRef.current !== seq || selectedIdRef.current !== id) return;
+      setDetail(json);
+      setNotesDraft(json.feedback.admin_notes || "");
+    } catch (err) {
+      if (detailReqSeqRef.current === seq && selectedIdRef.current === id) {
+        setError(err instanceof Error ? err.message : "Unable to load detail.");
+      }
+    }
+  }, []);
+
   useEffect(() => {
+    selectedIdRef.current = selectedId;
     if (!selectedId) {
+      detailReqSeqRef.current++;
       setDetail(null);
       return;
     }
-    let active = true;
-    fetch(`/api/admin/feedback/${selectedId}`, {
-      credentials: "same-origin",
-      cache: "no-store",
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error("Unable to load report details.");
-        return res.json() as Promise<FeedbackDetail>;
-      })
-      .then((json) => {
-        if (active) {
-          setDetail(json);
-          setNotesDraft(json.feedback.admin_notes || "");
-        }
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : "Unable to load detail.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [selectedId]);
+    void loadDetailById(selectedId);
+  }, [loadDetailById, selectedId]);
 
   // Keyboard shortcuts J / K to step through reports
   useEffect(() => {
@@ -177,6 +188,78 @@ export default function AdminFeedbackPage() {
       );
       setNotice("Saved and logged to audit trail.");
       loadList();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const triageCardStatus = async (
+    item: TriageCardItem,
+    nextStatus: "triaged" | "in_progress" | "wont_fix"
+  ): Promise<{ ok: boolean; updatedAt?: string; message?: string }> => {
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/admin/feedback/${item.id}`, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ updatedAt: item.updated_at, status: nextStatus }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        const msg = json?.message || "Failed to update feedback.";
+        setError(msg);
+        return { ok: false, message: msg };
+      }
+      setNotice(`Marked "${item.title}" as ${nextStatus.replace("_", " ")} and logged.`);
+      loadList();
+      if (selectedIdRef.current === item.id) {
+        void loadDetailById(item.id);
+      }
+      return { ok: true, updatedAt: json?.feedback?.updated_at };
+    } catch {
+      const msg = "Network error while updating feedback.";
+      setError(msg);
+      return { ok: false, message: msg };
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const undoCardStatus = async (entry: {
+    id: string;
+    previousStatus: string;
+    updatedAt: string;
+  }): Promise<{ ok: boolean; updatedAt?: string }> => {
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/admin/feedback/${entry.id}`, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          updatedAt: entry.updatedAt,
+          status: entry.previousStatus,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(json?.message || "Undo failed.");
+        return { ok: false };
+      }
+      setNotice(`Reverted to ${entry.previousStatus.replace("_", " ")} (audited).`);
+      loadList();
+      if (selectedIdRef.current === entry.id) {
+        void loadDetailById(entry.id);
+      }
+      return { ok: true, updatedAt: json?.feedback?.updated_at };
+    } catch {
+      setError("Network error while undoing triage.");
+      return { ok: false };
     } finally {
       setSaving(false);
     }
@@ -238,38 +321,36 @@ export default function AdminFeedbackPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="v2-head">
         <div>
-          <h1
-            className="text-3xl font-medium tracking-tight text-[var(--ink)]"
-            style={{ fontFamily: "var(--font-serif)" }}
-          >
-            Feedback
-          </h1>
-          <p className="mt-1 text-sm text-[var(--muted)]">
+          <h1>Feedback</h1>
+          <p>
             Triage beta reports and view private screenshots via short-lived signed URLs (120s).
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-lg border border-[var(--rule)] bg-[var(--surface)] p-0.5 text-xs">
-            {(["list", "board"] as const).map((m) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="v2-seg" role="group" aria-label="Feedback view">
+            {(
+              [
+                { id: "list", label: "List" },
+                { id: "board", label: "Board" },
+                { id: "focus", label: "One by one" },
+                { id: "map", label: "Where it hurts" },
+              ] as const
+            ).map((m) => (
               <button
-                key={m}
+                key={m.id}
                 type="button"
-                onClick={() => setView(m)}
-                className={`rounded-md px-3 py-1 font-medium capitalize ${
-                  view === m
-                    ? "bg-[var(--accent)] text-[var(--on-accent)]"
-                    : "text-[var(--muted)]"
-                }`}
+                onClick={() => setView(m.id)}
+                aria-pressed={view === m.id}
               >
-                {m}
+                {m.label}
               </button>
             ))}
           </div>
           <a
             href="/api/admin/export?entity=feedback"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--rule)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--sunken)]"
+            className="v2-btn ghost"
           >
             <Download className="h-3.5 w-3.5" />
             Export CSV
@@ -342,9 +423,28 @@ export default function AdminFeedbackPage() {
         </div>
       )}
 
-      {view === "list" ? (
+      {view === "focus" ? (
+        <FeedbackTriageDeck
+          items={items}
+          saving={saving}
+          onTriage={triageCardStatus}
+          onUndo={undoCardStatus}
+          onSelectDetail={(id) => {
+            setSelectedId(id);
+            setView("list");
+          }}
+        />
+      ) : view === "map" ? (
+        <FeedbackHurtMap
+          items={items}
+          onSelectFeedback={(id) => {
+            setSelectedId(id);
+            setView("list");
+          }}
+        />
+      ) : view === "list" ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
-          <div className="overflow-hidden rounded-xl border border-[var(--rule)] bg-[var(--surface)] lg:col-span-3">
+          <div className="v2-glass-card overflow-hidden p-0 lg:col-span-3">
             {loading ? (
               <p className="p-6 text-xs text-[var(--muted)]">Loading reports...</p>
             ) : items.length === 0 ? (
@@ -604,7 +704,7 @@ export default function AdminFeedbackPage() {
             return (
               <div
                 key={col}
-                className="rounded-xl border border-[var(--rule)] bg-[var(--sunken)]/50 p-2.5"
+                className="v2-glass-card p-3"
               >
                 <div className="mb-2 flex items-center justify-between px-1">
                   <span className="text-xs font-semibold capitalize text-[var(--ink)]">

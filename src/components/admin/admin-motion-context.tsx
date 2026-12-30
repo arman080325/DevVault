@@ -31,16 +31,20 @@ export function AdminMotionProvider({
 }: {
   children: React.ReactNode;
 }) {
-  const prefersReduced = Boolean(useReducedMotion());
+  const motionReduced = Boolean(useReducedMotion());
+  const [mounted, setMounted] = useState(false);
   const [stillMotion, setStillMotion] = useState(false);
 
   useEffect(() => {
+    setMounted(true);
     try {
       setStillMotion(localStorage.getItem(STORAGE_KEY) === "1");
     } catch {
       // Ignore storage access errors
     }
   }, []);
+
+  const prefersReduced = mounted && motionReduced;
 
   const toggleMotion = useCallback(() => {
     setStillMotion((prev) => {

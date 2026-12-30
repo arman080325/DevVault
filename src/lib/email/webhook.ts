@@ -34,7 +34,11 @@ export interface WebhookVerifyInput {
 
 export interface WebhookEventResult {
   type?: string;
-  data?: { email_id?: string };
+  data?: {
+    email_id?: string;
+    to?: string[];
+    tags?: Record<string, string> | Array<{ name?: string; value?: string }>;
+  };
 }
 
 export type WebhookVerifier = (input: WebhookVerifyInput) => WebhookEventResult;
@@ -112,9 +116,118 @@ async function claimWebhookEventOnce(
   }
 }
 
+function mapWebhookEventKind(
+  eventType: string
+): "accepted" | "delivered" | "bounced" | "complained" | "failed" | null {
+  if (eventType === "email.sent") return "accepted";
+  if (eventType === "email.delivered") return "delivered";
+  if (eventType === "email.bounced") return "bounced";
+  if (eventType === "email.complained") return "complained";
+  if (eventType === "email.failed" || eventType === "email.delivery_delayed") {
+    return "failed";
+  }
+  return null;
+}
+
+const ALLOWED_WORKFLOWS = new Set([
+  "beta_invitation",
+  "feedback_confirmation",
+  "feedback_admin_alert",
+  "feedback_status_update",
+  "feedback_admin_reply",
+  "resend_webhook",
+]);
+
+function resolveWebhookWorkflow(eventData: WebhookEventResult): string {
+  const tags = eventData.data?.tags;
+  let candidate: string | undefined;
+  if (Array.isArray(tags)) {
+    const match = tags.find((t) => t?.name === "workflow" && typeof t.value === "string");
+    candidate = match?.value;
+  } else if (tags && typeof tags === "object") {
+    const val = (tags as Record<string, unknown>).workflow;
+    if (typeof val === "string") candidate = val;
+  }
+  const normalized = (candidate || "").trim().toLowerCase();
+  return ALLOWED_WORKFLOWS.has(normalized) ? normalized : "resend_webhook";
+}
+
+function computeKeyedRecipientHash(
+  eventData: WebhookEventResult,
+  fallbackWebhookSecret: string | null | undefined,
+  explicitHashSecret?: string | null
+): string | null {
+  const key = (
+    explicitHashSecret ||
+    process.env.EMAIL_HASH_SECRET ||
+    fallbackWebhookSecret ||
+    process.env.RESEND_WEBHOOK_SECRET ||
+    ""
+  ).trim();
+  if (!key) return null;
+  const firstRecipient = Array.isArray(eventData.data?.to) ? eventData.data.to[0] : undefined;
+  if (typeof firstRecipient !== "string") return null;
+  const normalized = firstRecipient.trim().toLowerCase();
+  if (!normalized || !normalized.includes("@")) return null;
+  return `hmac_${crypto.createHmac("sha256", key).update(normalized).digest("hex").slice(0, 32)}`;
+}
+
+type TelemetryPersistResult =
+  | { status: "persisted" }
+  | { status: "duplicate" }
+  | { status: "migration_pending" }
+  | { status: "not_applicable" }
+  | { status: "failed" };
+
+async function persistEmailEventDurable(
+  svixId: string,
+  eventType: string,
+  emailId: string,
+  eventData: WebhookEventResult,
+  fallbackWebhookSecret: string | null | undefined,
+  deps: WebhookHandlerDeps & { emailHashSecret?: string | null }
+): Promise<TelemetryPersistResult> {
+  const mapped = mapWebhookEventKind(eventType);
+  if (!mapped) return { status: "not_applicable" };
+  let adminSupabase: SupabaseClient<Database> | null = null;
+  try {
+    adminSupabase = (deps.getAdminSupabase ?? (() => createAdminSupabase()))();
+  } catch {
+    return { status: "failed" };
+  }
+  if (!adminSupabase) return { status: "failed" };
+
+  try {
+    const db = adminSupabase as unknown as {
+      from: (table: string) => {
+        insert: (row: Record<string, unknown>) => Promise<{ error: { code?: string; message?: string } | null }>;
+      };
+    };
+    const { error } = await db.from("email_events").insert({
+      provider_event_id: svixId,
+      message_id: emailId || svixId,
+      workflow: resolveWebhookWorkflow(eventData),
+      event: mapped,
+      recipient_hash: computeKeyedRecipientHash(eventData, fallbackWebhookSecret, deps.emailHashSecret),
+    });
+    if (!error) return { status: "persisted" };
+    if (error.code === "23505") return { status: "duplicate" };
+    if (
+      error.code === "42P01" ||
+      error.code === "PGRST205" ||
+      /does not exist|could not find the table/i.test(error.message || "")
+    ) {
+      return { status: "migration_pending" };
+    }
+    return { status: "failed" };
+  } catch {
+    return { status: "failed" };
+  }
+}
+
 export async function handleResendWebhook(
   req: NextRequest,
-  deps: WebhookHandlerDeps = {}
+  deps: WebhookHandlerDeps & { emailHashSecret?: string | null } = {}
 ): Promise<NextResponse> {
   const secret =
     deps.webhookSecret !== undefined
@@ -181,6 +294,26 @@ export async function handleResendWebhook(
     typeof verifiedEvent.data?.email_id === "string"
       ? verifiedEvent.data.email_id
       : "";
+
+  const telemetryRes = await persistEmailEventDurable(
+    svixId,
+    eventType,
+    emailId,
+    verifiedEvent,
+    secret,
+    deps
+  );
+
+  if (telemetryRes.status === "failed") {
+    return NextResponse.json(
+      {
+        error: "Service Unavailable",
+        code: "WEBHOOK_TELEMETRY_UNAVAILABLE",
+        message: "Email event telemetry persistence failed; please retry.",
+      },
+      { status: 503, headers: NO_STORE_HEADERS }
+    );
+  }
 
   const claim = await claimWebhookEventOnce(svixId, eventType, deps);
   if (claim.status === "unavailable") {

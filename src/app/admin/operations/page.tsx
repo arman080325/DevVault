@@ -108,16 +108,13 @@ export default function AdminOperationsPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1
-          className="text-3xl font-medium tracking-tight text-[var(--ink)]"
-          style={{ fontFamily: "var(--font-serif)" }}
-        >
-          Operations
-        </h1>
-        <p className="mt-1 text-sm text-[var(--muted)]">
-          Feature flags, announcements, incident tracking (one-phase transitions), and release checks.
-        </p>
+      <div className="v2-head">
+        <div>
+          <h1>Operations</h1>
+          <p>
+            Feature flags, announcements, incident tracking (one-phase transitions), and release checks.
+          </p>
+        </div>
       </div>
 
       {data?.migrationPending && (
@@ -138,17 +135,14 @@ export default function AdminOperationsPage() {
         </div>
       )}
 
-      <div className="inline-flex flex-wrap rounded-lg border border-[var(--rule)] bg-[var(--surface)] p-1 text-xs">
+      <div className="v2-seg flex-wrap" role="group" aria-label="Operations sections">
         {(["flags", "announcements", "incidents", "release"] as const).map((t) => (
           <button
             key={t}
             type="button"
             onClick={() => setTab(t)}
-            className={`rounded-md px-3 py-1.5 font-medium capitalize ${
-              tab === t
-                ? "bg-[var(--accent)] text-[var(--on-accent)]"
-                : "text-[var(--muted)]"
-            }`}
+            aria-pressed={tab === t}
+            className="capitalize"
           >
             {t}
           </button>
@@ -206,7 +200,7 @@ export default function AdminOperationsPage() {
               Save flag
             </button>
           </form>
-          <div className="overflow-hidden rounded-xl border border-[var(--rule)] bg-[var(--surface)]">
+          <div className="v2-glass-card overflow-hidden p-0">
             <ul className="divide-y divide-[var(--rule)] text-xs">
               {(data?.flags || []).length === 0 ? (
                 <li className="p-4 text-[var(--muted)]">No feature flags defined yet.</li>
@@ -331,8 +325,14 @@ export default function AdminOperationsPage() {
                 setAnnBody("");
               }
             }}
-            className="space-y-2 rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-4"
+            className="v2-glass-card space-y-2.5"
           >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-[var(--muted)]">Title</span>
+              <span className={`v2-char-count ${annTitle.length >= 48 ? "near" : ""}`}>
+                {annTitle.length}/60
+              </span>
+            </div>
             <input
               type="text"
               value={annTitle}
@@ -341,6 +341,12 @@ export default function AdminOperationsPage() {
               maxLength={60}
               className="h-9 w-full rounded-md border border-[var(--rule)] bg-[var(--canvas)] px-3 text-xs"
             />
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] font-medium text-[var(--muted)]">Message</span>
+              <span className={`v2-char-count ${annBody.length >= 192 ? "near" : ""}`}>
+                {annBody.length}/240
+              </span>
+            </div>
             <textarea
               value={annBody}
               onChange={(e) => setAnnBody(e.target.value)}
@@ -397,7 +403,7 @@ export default function AdminOperationsPage() {
               )}
             </div>
           </form>
-          <ul className="divide-y divide-[var(--rule)] rounded-xl border border-[var(--rule)] bg-[var(--surface)] text-xs">
+          <ul className="v2-glass-card divide-y divide-[var(--rule)] p-0 text-xs">
             {(data?.announcements || []).length === 0 ? (
               <li className="p-4 text-[var(--muted)]">No announcements yet.</li>
             ) : (
@@ -481,6 +487,21 @@ export default function AdminOperationsPage() {
 
       {tab === "incidents" && (
         <div className="space-y-4">
+          <div className="v2-glass-card grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div>
+              <p className="text-[11px] font-semibold text-[var(--bad)]">SEV-1 · Critical</p>
+              <p className="mt-0.5 text-[11px] text-[var(--muted)]">Auth/vault outage. Acknowledge within 15m; update every 30m.</p>
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold text-[var(--warn)]">SEV-2 · High</p>
+              <p className="mt-0.5 text-[11px] text-[var(--muted)]">Degraded sync or metadata. Update within 1h.</p>
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold text-[var(--ink)]">SEV-3 · Moderate</p>
+              <p className="mt-0.5 text-[11px] text-[var(--muted)]">Localized UI or non-blocking defect. Track to next deploy.</p>
+            </div>
+          </div>
+
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -494,7 +515,7 @@ export default function AdminOperationsPage() {
                 setIncImpact("");
               }
             }}
-            className="space-y-2 rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-4"
+            className="v2-glass-card space-y-2"
           >
             <div className="flex flex-wrap gap-2">
               <input
@@ -526,7 +547,7 @@ export default function AdminOperationsPage() {
               Open SEV-{incSeverity} incident
             </button>
           </form>
-          <ul className="divide-y divide-[var(--rule)] rounded-xl border border-[var(--rule)] bg-[var(--surface)] text-xs">
+          <ul className="v2-glass-card divide-y divide-[var(--rule)] p-0 text-xs">
             {(data?.incidents || []).length === 0 ? (
               <li className="p-4 text-[var(--muted)]">No incidents recorded.</li>
             ) : (
@@ -556,12 +577,33 @@ export default function AdminOperationsPage() {
                                 `Moved to ${nextPhase}.`
                               )
                             }
-                            className="rounded border border-[var(--rule)] px-2.5 py-1 hover:bg-[var(--sunken)]"
+                            className="v2-btn ghost"
                           >
                             → {nextPhase}
                           </button>
                         )}
                       </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5" aria-label="Incident phase timeline">
+                      {PHASES.map((phase, idx) => {
+                        const currentIdx = PHASES.indexOf(inc.phase);
+                        const done = idx <= currentIdx;
+                        return (
+                          <span
+                            key={phase}
+                            className={`rounded-full px-2 py-0.5 font-mono text-[10px] ${
+                              idx === currentIdx
+                                ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                                : done
+                                  ? "bg-[var(--good-bg)] text-[var(--good)]"
+                                  : "bg-[var(--sunken)] text-[var(--muted)]"
+                            }`}
+                          >
+                            {phase}
+                          </span>
+                        );
+                      })}
                     </div>
 
                     {updates.length > 0 && (
@@ -666,7 +708,7 @@ export default function AdminOperationsPage() {
               Record check
             </button>
           </form>
-          <ul className="divide-y divide-[var(--rule)] rounded-xl border border-[var(--rule)] bg-[var(--surface)] text-xs">
+          <ul className="v2-glass-card divide-y divide-[var(--rule)] p-0 text-xs">
             {(data?.releaseChecks || []).length === 0 ? (
               <li className="p-4 text-[var(--muted)]">No release checks recorded yet.</li>
             ) : (

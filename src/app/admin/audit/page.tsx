@@ -44,21 +44,16 @@ export default function AdminAuditPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="v2-head">
         <div>
-          <h1
-            className="text-3xl font-medium tracking-tight text-[var(--ink)]"
-            style={{ fontFamily: "var(--font-serif)" }}
-          >
-            Audit log
-          </h1>
-          <p className="mt-1 text-sm text-[var(--muted)]">
+          <h1>Audit log</h1>
+          <p>
             Append-only log of administrative actions. Updates and deletes are revoked at the database layer.
           </p>
         </div>
         <a
           href="/api/admin/export?entity=audit"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--rule)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--sunken)]"
+          className="v2-btn ghost"
         >
           <Download className="h-3.5 w-3.5" />
           Export CSV
@@ -103,7 +98,7 @@ export default function AdminAuditPage() {
         </select>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-[var(--rule)] bg-[var(--surface)]">
+      <div className="v2-glass-card overflow-x-auto p-0">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-[var(--rule)] bg-[var(--sunken)]/50 text-[var(--muted)]">
             <tr>

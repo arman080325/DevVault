@@ -663,6 +663,72 @@ export interface Database {
           }
         ];
       };
+      email_events: {
+        Row: {
+          id: number;
+          provider_event_id: string;
+          message_id: string;
+          workflow: string;
+          event: "accepted" | "delivered" | "bounced" | "complained" | "failed";
+          recipient_hash: string | null;
+          created_at: string;
+        };
+        Insert: {
+          provider_event_id: string;
+          message_id: string;
+          workflow: string;
+          event: "accepted" | "delivered" | "bounced" | "complained" | "failed";
+          recipient_hash?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          event?: "accepted" | "delivered" | "bounced" | "complained" | "failed";
+        };
+        Relationships: [];
+      };
+      page_vitals: {
+        Row: {
+          id: number;
+          route: string;
+          device: "phone" | "desktop";
+          metric: "FCP" | "LCP" | "INP" | "CLS";
+          value: number;
+          sample_key: string | null;
+          created_at: string;
+        };
+        Insert: {
+          route: string;
+          device: "phone" | "desktop";
+          metric: "FCP" | "LCP" | "INP" | "CLS";
+          value: number;
+          sample_key?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          value?: number;
+          sample_key?: string | null;
+        };
+        Relationships: [];
+      };
+      service_checks: {
+        Row: {
+          id: number;
+          service: string;
+          ok: boolean;
+          duration_ms: number;
+          created_at: string;
+        };
+        Insert: {
+          service: string;
+          ok: boolean;
+          duration_ms: number;
+          created_at?: string;
+        };
+        Update: {
+          ok?: boolean;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       [_ in never]: never;
@@ -739,6 +805,22 @@ export interface Database {
           rank: number;
           total_count: number;
         }[];
+      };
+      admin_history: {
+        Args: {
+          p_days: number;
+        };
+        Returns: Json;
+      };
+      upsert_page_vital: {
+        Args: {
+          p_route: string;
+          p_device: string;
+          p_metric: string;
+          p_value: number;
+          p_sample_key?: string | null;
+        };
+        Returns: undefined;
       };
     };
     Enums: {

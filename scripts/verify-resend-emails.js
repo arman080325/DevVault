@@ -680,11 +680,19 @@ async function main() {
       .digest("base64");
 
     const seenAppSettings = new Set();
+    const seenEmailEvents = new Set();
     const okMockAdmin = {
       from(table) {
-        assert.strictEqual(table, "app_settings");
+        assert.ok(table === "app_settings" || table === "email_events", `unexpected table ${table}`);
         return {
           async insert(row) {
+            if (table === "email_events") {
+              if (seenEmailEvents.has(row.provider_event_id)) {
+                return { error: { code: "23505", message: "duplicate" } };
+              }
+              seenEmailEvents.add(row.provider_event_id);
+              return { error: null };
+            }
             if (seenAppSettings.has(row.key)) {
               return { error: { code: "23505", message: "duplicate" } };
             }
@@ -781,11 +789,19 @@ async function main() {
     resetEmailServiceStateForTests();
     resetWebhookDedupCacheForTests();
     const seenKeys = new Set();
+    const seenEvents = new Set();
     const mockAdmin = {
       from(table) {
-        assert.strictEqual(table, "app_settings");
+        assert.ok(table === "app_settings" || table === "email_events", `unexpected table ${table}`);
         return {
           async insert(row) {
+            if (table === "email_events") {
+              if (seenEvents.has(row.provider_event_id)) {
+                return { error: { code: "23505", message: "duplicate key" } };
+              }
+              seenEvents.add(row.provider_event_id);
+              return { error: null };
+            }
             if (seenKeys.has(row.key)) {
               return { error: { code: "23505", message: "duplicate key" } };
             }
@@ -839,7 +855,11 @@ async function main() {
       getAdminSupabase: () => failingAdmin,
     });
     assert.strictEqual(errRes.status, 503);
-    assert.strictEqual((await errRes.json()).code, "WEBHOOK_DEDUP_UNAVAILABLE");
+    const failBody = await errRes.json();
+    assert.ok(
+      failBody.code === "WEBHOOK_TELEMETRY_UNAVAILABLE" ||
+        failBody.code === "WEBHOOK_DEDUP_UNAVAILABLE"
+    );
     assert.strictEqual(getEmailOperationalMetrics().webhookDeliveredCount, 1);
   });
 

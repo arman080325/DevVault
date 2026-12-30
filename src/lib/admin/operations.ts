@@ -16,9 +16,16 @@ import {
 import { createAdminSupabase } from "@/lib/supabase/admin";
 import { type SupabaseClient } from "@supabase/supabase-js";
 import { type AuditWriteResult, recordAuditLog } from "@/lib/admin/audit";
-import { isMissingRelationError } from "@/lib/admin/queries";
+import { fetchAllPages, isMissingRelationError } from "@/lib/admin/queries";
 import { getEmailConfig } from "@/lib/email/config";
 import { getEmailOperationalMetrics } from "@/lib/email/resend-service";
+import {
+  getStage4Overview,
+  PlanLimitInputSchema,
+  previewTurnBackTime,
+  savePlanLimits,
+  TurnBackTimePreviewSchema,
+} from "@/lib/admin/stage4";
 import { type Database } from "@/lib/supabase/types";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
@@ -52,7 +59,10 @@ export async function handleAdminHealth(
   let dbStatus: "ok" | "error" = "error";
   let storageStatus: "ok" | "error" = "error";
   let storageBucketPrivate: boolean | null = null;
+  let dbDurationMs = 0;
+  let storageDurationMs = 0;
 
+  const dbStart = Date.now();
   try {
     const { error } = await auth.adminSupabase
       .from("profiles")
@@ -61,7 +71,9 @@ export async function handleAdminHealth(
   } catch {
     dbStatus = "error";
   }
+  dbDurationMs = Math.max(0, Date.now() - dbStart);
 
+  const storageStart = Date.now();
   try {
     const { data, error } = await auth.adminSupabase.storage.getBucket(
       "feedback-attachments"
@@ -73,6 +85,119 @@ export async function handleAdminHealth(
   } catch {
     storageStatus = "error";
   }
+  storageDurationMs = Math.max(0, Date.now() - storageStart);
+
+  // Stage 3 persistent telemetry (distinguishes missing relation vs genuine DB error per panel)
+  type TelemetryStatus = "ready" | "migration_pending" | "error";
+  let emailEventsStatus: TelemetryStatus = "ready";
+  let emailEventsTruncated = false;
+  const emailCounts = { accepted: 0, delivered: 0, bounced: 0, complained: 0, failed: 0 };
+  try {
+    const sinceIso = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
+    const evResult = await fetchAllPages<{ event: string }>(async (from, to) => {
+      const res = await auth.adminSupabase
+        .from("email_events")
+        .select("event")
+        .gte("created_at", sinceIso)
+        .order("created_at", { ascending: false })
+        .range(from, to);
+      if (res.error) {
+        emailEventsStatus = isMissingRelationError(res.error)
+          ? "migration_pending"
+          : "error";
+        throw res.error;
+      }
+      return res;
+    });
+    emailEventsTruncated = evResult.truncated;
+    for (const row of evResult.items) {
+      if (row.event in emailCounts) {
+        emailCounts[row.event as keyof typeof emailCounts]++;
+      }
+    }
+  } catch {
+    if (emailEventsStatus === "ready") emailEventsStatus = "error";
+  }
+
+  let heartbeatsStatus: TelemetryStatus = "ready";
+  let heartbeats: Array<{ service: string; ok: boolean; duration_ms: number; created_at: string }> = [];
+  try {
+    const { error: insErr } = await auth.adminSupabase.from("service_checks").insert([
+      { service: "database", ok: dbStatus === "ok", duration_ms: dbDurationMs },
+      { service: "storage", ok: storageStatus === "ok", duration_ms: storageDurationMs },
+    ]);
+    if (insErr) {
+      heartbeatsStatus = isMissingRelationError(insErr) ? "migration_pending" : "error";
+    } else {
+      const { data: hbRows, error: hbErr } = await auth.adminSupabase
+        .from("service_checks")
+        .select("service, ok, duration_ms, created_at")
+        .order("created_at", { ascending: false })
+        .limit(40);
+      if (hbErr) {
+        heartbeatsStatus = isMissingRelationError(hbErr) ? "migration_pending" : "error";
+      } else {
+        heartbeats = hbRows || [];
+      }
+    }
+  } catch {
+    heartbeatsStatus = "error";
+  }
+
+  let vitalsStatus: TelemetryStatus = "ready";
+  let vitalsTruncated = false;
+  const vitalsSummary: Array<{
+    route: string;
+    device: "phone" | "desktop";
+    metric: string;
+    p75: number;
+    samples: number;
+  }> = [];
+  try {
+    const sinceIso = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
+    const vResult = await fetchAllPages<{
+      route: string;
+      device: string;
+      metric: string;
+      value: number;
+    }>(async (from, to) => {
+      const res = await auth.adminSupabase
+        .from("page_vitals")
+        .select("route, device, metric, value")
+        .gte("created_at", sinceIso)
+        .order("created_at", { ascending: false })
+        .range(from, to);
+      if (res.error) {
+        vitalsStatus = isMissingRelationError(res.error)
+          ? "migration_pending"
+          : "error";
+        throw res.error;
+      }
+      return res;
+    });
+    vitalsTruncated = vResult.truncated;
+    const grouped = new Map<string, number[]>();
+    for (const r of vResult.items) {
+      const key = `${r.route}|${r.device}|${r.metric}`;
+      const arr = grouped.get(key) || [];
+      arr.push(r.value);
+      grouped.set(key, arr);
+    }
+    for (const [key, vals] of grouped.entries()) {
+      const [route, device, metric] = key.split("|");
+      vals.sort((a, b) => a - b);
+      const p75Idx = Math.min(vals.length - 1, Math.floor(vals.length * 0.75));
+      vitalsSummary.push({
+        route,
+        device: device === "phone" ? "phone" : "desktop",
+        metric,
+        p75: Number(vals[p75Idx].toFixed(2)),
+        samples: vals.length,
+      });
+    }
+  } catch {
+    if (vitalsStatus === "ready") vitalsStatus = "error";
+  }
 
   const envKeys = ENV_KEY_NAMES.map((name) => ({
     name,
@@ -80,6 +205,7 @@ export async function handleAdminHealth(
   }));
 
   const emailConfig = getEmailConfig();
+  const stage4 = await getStage4Overview(auth.adminSupabase);
 
   return NextResponse.json(
     {
@@ -105,6 +231,12 @@ export async function handleAdminHealth(
         nodeVersion: process.version,
       },
       envKeys,
+      stage3: {
+        emailEvents: { status: emailEventsStatus, truncated: emailEventsTruncated, counts: emailCounts },
+        heartbeats: { status: heartbeatsStatus, recent: heartbeats },
+        pageVitals: { status: vitalsStatus, truncated: vitalsTruncated, summary: vitalsSummary },
+      },
+      stage4,
     },
     { status: 200, headers: NO_STORE_HEADERS }
   );
@@ -210,6 +342,8 @@ const OperationMutationSchema = z.discriminatedUnion("kind", [
   IncidentPhaseSchema,
   IncidentUpdateSchema,
   ReleaseCheckSchema,
+  PlanLimitInputSchema,
+  TurnBackTimePreviewSchema,
 ]);
 
 export const REQUIRED_RELEASE_CHECKS = [
@@ -904,6 +1038,32 @@ export async function handleAdminOperationsPost(
     const auditErr = opsAuditErrorResponse(auditRes);
     if (auditErr) return auditErr;
     return NextResponse.json({ ok: true }, { status: 201, headers: NO_STORE_HEADERS });
+  }
+
+  if (payload.kind === "plan_limits") {
+    const res = await savePlanLimits(auth.adminSupabase, auth.user, payload);
+    if (!res.ok) {
+      return NextResponse.json(
+        { error: res.status === 409 ? "Conflict" : "Bad Request", code: res.code, message: res.message },
+        { status: res.status, headers: NO_STORE_HEADERS }
+      );
+    }
+    const auditErr = opsAuditErrorResponse(res.audit);
+    if (auditErr) return auditErr;
+    return NextResponse.json({ ok: true, updatedAt: res.updatedAt }, { status: 200, headers: NO_STORE_HEADERS });
+  }
+
+  if (payload.kind === "turn_back_time_preview") {
+    const res = await previewTurnBackTime(auth.adminSupabase, auth.user, payload.recoveryPoint);
+    if (!res.ok) {
+      return NextResponse.json(
+        { error: "Bad Request", code: res.code, message: res.message },
+        { status: res.status, headers: NO_STORE_HEADERS }
+      );
+    }
+    const auditErr = opsAuditErrorResponse(res.audit);
+    if (auditErr) return auditErr;
+    return NextResponse.json({ ok: true, preview: res.preview }, { status: 200, headers: NO_STORE_HEADERS });
   }
 
   const now = new Date().toISOString();

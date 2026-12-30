@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { ServiceWorkerRegister } from "@/components/pwa/service-worker-register";
 import { PWAInstallProvider } from "@/components/pwa/pwa-install-provider";
+import { WebVitalsReporter } from "@/components/shared/web-vitals-reporter";
 
 export const metadata: Metadata = {
   title: "DevVault — Personal Developer Knowledge Management",
@@ -57,8 +58,11 @@ export default function RootLayout({
                 var urlParams = new URLSearchParams(window.location.search);
                 var urlTheme = urlParams.get('theme');
                 var savedTheme = localStorage.getItem('devvault-theme');
-                var theme = urlTheme || savedTheme || 'light';
-                if (theme === 'dark') {
+                var mode = urlTheme || savedTheme || 'light';
+                var isDark = mode === 'system'
+                  ? window.matchMedia('(prefers-color-scheme: dark)').matches
+                  : mode === 'dark';
+                if (isDark) {
                   document.documentElement.classList.add('dark');
                   document.documentElement.classList.remove('light');
                 } else {
@@ -99,6 +103,7 @@ export default function RootLayout({
         <PWAInstallProvider>
           {children}
         </PWAInstallProvider>
+        <WebVitalsReporter />
         <ServiceWorkerRegister />
       </body>
     </html>

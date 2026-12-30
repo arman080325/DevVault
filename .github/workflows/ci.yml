@@ -69,7 +69,14 @@ jobs:
             scripts/verify-phase-07-ws2.js \
             scripts/verify-phase-07-ws3.js \
             scripts/verify-phase-07-ws4.js \
-            scripts/verify-phase-07-ws5.js
+            scripts/verify-phase-07-ws5.js \
+            scripts/verify-admin-phase4.js \
+            scripts/verify-admin-stage2.js \
+            scripts/verify-admin-stage3.js \
+            scripts/verify-admin-stage4.js \
+            scripts/verify-admin-remediation.js \
+            scripts/verify-resend-emails.js \
+            scripts/verify-auth-review-regressions.js
           do
             echo "=== Running $script ==="
             node "$script"
