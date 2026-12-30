@@ -317,6 +317,8 @@
 }
 
 .v2-main {
+  /* Holds screen-reader text inside the scroll area, so it cannot stretch the page. */
+  position: relative;
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -703,7 +705,7 @@
 /* Findings ("What stands out") */
 .v2-finds button {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr) 16px;
+  grid-template-columns: 124px minmax(0, 1fr) 16px;
   gap: 18px;
   align-items: center;
   width: 100%;
@@ -1637,6 +1639,633 @@
   .v2-limits li {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
+  }
+}
+
+/* ==========================================================================
+   Motion — drawings play once when first seen. `[data-play]` comes from
+   <PlayOnce>: "wait" holds the first frame, "on" plays, "done" removes the
+   animation so later saving, sorting or filtering cannot replay it.
+   ========================================================================== */
+
+@keyframes v2-growx { from { transform: scaleX(0); } }
+@keyframes v2-growy { from { transform: scaleY(0); } }
+@keyframes v2-wipe { from { clip-path: inset(0 100% 0 0); } }
+@keyframes v2-fade { from { opacity: 0; } }
+@keyframes v2-pop { from { opacity: 0; transform: scale(0.92); } }
+@keyframes v2-rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes v2-drop { from { opacity: 0; transform: translateY(-26px); } }
+@keyframes v2-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes v2-ping {
+  0% { opacity: 0.5; }
+  70%, 100% { opacity: 0; transform: scale(2.3); }
+}
+@keyframes v2-modal-in { from { opacity: 0; transform: scale(0.96); } }
+@keyframes v2-ci-on { from { background: transparent; opacity: 0.25; } }
+
+.admin-shell [data-play="wait"] * {
+  animation-play-state: paused !important;
+}
+
+:is([data-play="wait"], [data-play="on"]) .v2-bar {
+  transform-origin: bottom;
+  animation: v2-growy 550ms calc(var(--d, 0) * 1ms) cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+}
+
+:is([data-play="wait"], [data-play="on"]) .v2-hbar {
+  transform-origin: left;
+  animation: v2-growx 650ms calc(var(--d, 0) * 1ms) cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+}
+
+:is([data-play="wait"], [data-play="on"]) .v2-stage {
+  animation: v2-wipe 500ms calc(var(--i, 0) * 160ms) ease-out backwards;
+}
+
+:is([data-play="wait"], [data-play="on"]) .v2-line {
+  animation: v2-wipe 1.1s ease-out backwards;
+}
+
+:is([data-play="wait"], [data-play="on"]) .v2-hours i {
+  animation: v2-fade 400ms calc(var(--i, 0) * 32ms) ease-out backwards;
+}
+
+:is([data-play="wait"], [data-play="on"]) .v2-cal i {
+  animation: v2-pop 350ms calc(var(--i, 0) * 40ms) ease-out backwards;
+}
+
+:is([data-play="wait"], [data-play="on"]) .v2-tank i {
+  transform-origin: left;
+  animation: v2-growx 800ms ease-out backwards;
+}
+
+:is([data-play="wait"], [data-play="on"]) .v2-tank u {
+  animation: v2-wipe 700ms 750ms ease-out backwards;
+}
+
+:is([data-play="wait"], [data-play="on"]) .v2-pin {
+  animation: v2-drop 450ms calc(var(--i, 0) * 90ms) cubic-bezier(0.3, 1.4, 0.5, 1) backwards;
+}
+
+:is([data-play="wait"], [data-play="on"]) .v2-bk-dot {
+  animation: v2-pop 400ms calc(var(--i, 0) * 22ms) cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
+}
+
+/* Sidebar highlight that slides to the current page */
+.v2-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: -1;
+  border-radius: 9px;
+  background: #fffcf6;
+  box-shadow: 0 1px 3px rgba(41, 36, 31, 0.08), 0 0 0 0.5px var(--hairline);
+  visibility: hidden;
+}
+
+.dark .v2-pill {
+  background: #f5f1e9;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 0 0 0.5px var(--hairline);
+}
+
+.v2-nav[data-pill="on"] .v2-pill {
+  visibility: visible;
+  transition: transform 320ms cubic-bezier(0.3, 1.2, 0.4, 1);
+}
+
+.v2-nav[data-pill="on"] a[aria-current="page"],
+.v2-nav[data-pill="on"] a[aria-current="page"]:hover {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Short messages */
+.v2-toasts {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 90;
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.v2-toasts > div {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 44px;
+  max-width: 380px;
+  padding: 9px 10px 9px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  background: rgba(36, 31, 27, 0.92);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  color: #f5f1e9;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  transition: transform 240ms var(--ease-out), opacity 200ms var(--ease-out);
+}
+
+@starting-style {
+  .v2-toasts > div {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+}
+
+.v2-toasts > div.leaving {
+  opacity: 0;
+  transform: translateY(8px) scale(0.97);
+  pointer-events: none;
+}
+
+.v2-toasts button {
+  flex: none;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: #f0a08b;
+  font-weight: 600;
+}
+
+/* Dialog */
+.v2-dialog {
+  margin: auto;
+  width: min(440px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: 18px;
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+
+.v2-dialog[open] {
+  animation: v2-modal-in 200ms var(--ease-out);
+}
+
+.v2-dialog::backdrop {
+  background: rgba(24, 18, 14, 0.38);
+  backdrop-filter: blur(4px);
+}
+
+.v2-dialog-in {
+  padding: 20px 24px 24px;
+}
+
+.v2-dialog h2 {
+  font-family: var(--serif);
+  font-size: 22px;
+  letter-spacing: -0.015em;
+}
+
+.v2-keys > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.v2-keys > div:last-child {
+  border: 0;
+}
+
+/* Findings: a small picture beside each fact */
+.v2-finds button > svg {
+  color: var(--muted);
+  transition: transform 150ms var(--ease-out);
+}
+
+.v2-mini {
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  height: 40px;
+}
+
+.v2-mini i {
+  flex: 1;
+  max-width: 4px;
+  border-radius: 2px 2px 0 0;
+  background: var(--rule-strong);
+}
+
+.v2-mini .hot {
+  background: var(--s1);
+}
+
+.v2-goal {
+  position: relative;
+  display: block;
+  height: 12px;
+  border-radius: 4px;
+  background: var(--sunken);
+}
+
+.v2-goal u {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--s1);
+}
+
+.v2-goal s {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  background: var(--ink);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .v2-finds button:hover > svg {
+    transform: translateX(3px);
+  }
+  .v2-finds button:hover b {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+/* Deck: cards behind move up while the top one flies to its tray */
+.v2-deck-under {
+  background: var(--surface);
+  pointer-events: none;
+  user-select: none;
+  transform: translateY(calc(var(--n) * 13px)) scale(calc(1 - var(--n) * 0.035));
+  transition: transform 320ms var(--ease-out), opacity 320ms var(--ease-out);
+}
+
+.v2-deck-under.last {
+  opacity: 0;
+}
+
+.v2-deck-s.lift .v2-deck-under {
+  opacity: 1;
+  transform: translateY(calc((var(--n) - 1) * 13px)) scale(calc(1 - (var(--n) - 1) * 0.035));
+}
+
+.v2-deck-s .v2-deck-top {
+  z-index: 10;
+  background: var(--surface);
+}
+
+.v2-trays strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.v2-read svg {
+  width: 100px;
+  height: 100px;
+  margin: 0 auto;
+  fill: none;
+  stroke: var(--good);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.v2-read path {
+  stroke-dasharray: 1;
+  animation: v2-draw 900ms ease-out backwards;
+}
+
+.v2-read path + path {
+  animation-duration: 500ms;
+  animation-delay: 700ms;
+}
+
+/* Where it hurts */
+.v2-scr svg {
+  display: block;
+  width: 100%;
+}
+
+.v2-scr rect,
+.v2-scr circle {
+  fill: var(--sunken);
+}
+
+.v2-scr .bg {
+  fill: var(--surface);
+}
+
+.v2-scr .sb {
+  fill: #ded5c6;
+}
+
+.dark .v2-scr .sb {
+  fill: #120f0d;
+}
+
+.v2-scr .d {
+  fill: var(--rule-strong);
+}
+
+.v2-pin {
+  isolation: isolate;
+  padding: 0;
+  cursor: pointer;
+}
+
+.v2-pin::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+}
+
+.v2-pin.critical::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 50%;
+  background: var(--bad);
+  animation: v2-ping 2.4s ease-out infinite;
+}
+
+/* Incident phases */
+.v2-phases {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 18px 0 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.v2-phases::before,
+.v2-phases::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  left: 12.5%;
+  width: 75%;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--rule);
+}
+
+.v2-phases::after {
+  background: var(--good);
+  transform: scaleX(var(--p));
+  transform-origin: left;
+  transition: transform 600ms var(--ease-out);
+}
+
+.v2-phases li {
+  position: relative;
+  z-index: 1;
+  text-transform: capitalize;
+}
+
+.v2-phases i {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  margin: 0 auto 6px;
+  border: 3px solid var(--rule);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--surface);
+  transition: background 250ms ease 350ms, border-color 250ms ease 350ms;
+}
+
+.v2-phases .done i {
+  border-color: var(--good);
+  background: var(--good);
+}
+
+.v2-phases .cur {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.v2-phases .cur i {
+  border-color: var(--accent);
+}
+
+.v2-phases .cur i::before,
+.v2-phases .cur i::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.v2-phases .cur i::after {
+  animation: v2-ping 2.4s ease-out infinite;
+}
+
+/* Heartbeat lines */
+.v2-ecg {
+  display: block;
+  width: 150px;
+  height: 30px;
+  color: var(--good);
+}
+
+.v2-ecg[data-bad="true"] {
+  color: var(--warn);
+}
+
+/* Turn Back Time line */
+.v2-bk {
+  position: relative;
+  height: 74px;
+  margin: 0 8px;
+}
+
+.v2-bk::before {
+  content: "";
+  position: absolute;
+  top: 38px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--rule-strong);
+}
+
+.v2-bk-risk {
+  position: absolute;
+  top: 22px;
+  right: 0;
+  height: 34px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--bad) 22%, transparent);
+  transform: scaleX(0);
+  transform-origin: right;
+  transition: transform 900ms cubic-bezier(0.6, 0, 0.3, 1);
+}
+
+.v2-bk.on .v2-bk-risk {
+  transform: none;
+}
+
+.v2-bk-dot {
+  position: absolute;
+  top: 33px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+.v2-bk-dot.verified {
+  background: var(--good);
+}
+
+.v2-bk-dot.failed {
+  background: var(--bad);
+}
+
+/* The rail is as wide as the line, so a percentage moves "now" along it. */
+.v2-bk-rail {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: transform 900ms cubic-bezier(0.6, 0, 0.3, 1);
+}
+
+.v2-bk-rail::after {
+  content: "";
+  position: absolute;
+  top: 16px;
+  right: -1px;
+  width: 2px;
+  height: 46px;
+  background: var(--ink);
+}
+
+.v2-bk small {
+  position: absolute;
+  bottom: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.v2-bk small.start {
+  left: 0;
+}
+
+.v2-bk small.end {
+  right: 0;
+}
+
+.v2-loss li {
+  animation: v2-rise 400ms calc(var(--i, 0) * 100ms + 500ms) ease-out backwards;
+}
+
+/* What guards every change */
+.v2-ci.run [data-ci] {
+  animation: v2-ci-on 300ms calc(var(--i) * 160ms) ease-out backwards;
+}
+
+/* Styles that the plan limits and Turn Back Time panels already name */
+.v2-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 14px;
+}
+
+.v2-panel-head h2 {
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: 20px;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+
+.v2-panel-head p {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.admin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 9px;
+  background: var(--raised);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: transform 140ms var(--ease-out), border-color 150ms ease;
+}
+
+.admin-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.admin-btn:disabled {
+  opacity: 0.5;
+}
+
+.admin-btn-primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.admin-badge-info {
+  background: color-mix(in srgb, var(--s2) 16%, transparent);
+  color: var(--ink);
+}
+
+.admin-shell :is(button, a, summary) {
+  touch-action: manipulation;
+}
+
+/* Pausing motion also stops loops drawn with pseudo-elements. */
+.admin-shell[data-still="true"] ::before,
+.admin-shell[data-still="true"] ::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (max-width: 720px) {
+  .v2-toasts {
+    left: 16px;
+    right: 16px;
+    bottom: 16px;
+    justify-items: stretch;
+  }
+  .v2-toasts > div {
+    max-width: none;
+    justify-content: space-between;
+  }
+  .v2-trays kbd {
+    display: none;
+  }
+  .v2-toasts button,
+  .admin-btn {
+    min-height: 44px;
   }
 }
 
