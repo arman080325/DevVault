@@ -49,8 +49,8 @@ Live catalog introspection (`pg_tables`, `pg_proc`, `pg_indexes`, `pg_trigger`, 
 ### Owner-Reviewed Schema-Parity Exception
 Because the 17 pre-tracking migrations (`001`–`010`, `20261118`–`20261201010000`) were applied before `supabase_migrations.schema_migrations` tracking began and the 7 later `main` migrations were applied via Supabase MCP (recorded under server-side timestamps), production preflight **does not** require those 24 prior filenames to appear in `schema_migrations`. Instead, under this **owner-reviewed schema-parity exception**:
 1. Read-only catalog verification confirms all tables (`rowsecurity = true`), functions, indexes, triggers, policies, constraints, and storage buckets (`avatars`, `feedback-attachments`) from all 24 `main` migrations exist in `jjzwpydspnhpoxhckeko`.
-2. Catalog verification confirms none of the 3 PR #49 migrations (`20261227000000`, `20261227010000`, `20261229000000`) exist yet.
-3. Operators must **not** fabricate `schema_migrations` rows or run `supabase db push` blindly; apply only the 3 PR #49 migrations in order.
+2. Catalog verification confirms none of the 5 PR #49 migrations (`20261227000000`, `20261227010000`, `20261229000000`, `20261229010000`, `20261229020000`) exist yet.
+3. Operators must **not** fabricate `schema_migrations` rows or run `supabase db push` blindly; apply only the 5 PR #49 migrations in order.
 
 ---
 
