@@ -17,7 +17,7 @@ export interface RecoveryErrorSnapshot {
 }
 
 export const SANITIZED_RECOVERY_ERROR_MESSAGE =
-  "This password reset link has expired or is invalid. Request a new password reset email to continue.";
+  "This email link has expired or was already used. If you were resetting your password, request a new link below.";
 
 const KNOWN_ERROR_CODES = new Set<SafeRecoveryErrorCode>([
   "access_denied",
@@ -154,6 +154,31 @@ export function clearRecoveryErrorSnapshot(): void {
     sessionStorage.removeItem("devvault-recovery-error");
   } catch {
     // Ignore restricted storage
+  }
+}
+
+const PENDING_RESET_KEY = "devvault-password-reset-pending";
+
+/**
+ * Remembers, for this tab only, that someone opened a reset link but hasn't chosen a new
+ * password yet. Reloading (or switching a phone to the desktop site) then returns them to it.
+ */
+export function setPasswordResetPending(userId: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (userId) sessionStorage.setItem(PENDING_RESET_KEY, userId);
+    else sessionStorage.removeItem(PENDING_RESET_KEY);
+  } catch {
+    // Ignore restricted storage
+  }
+}
+
+export function isPasswordResetPending(userId: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return sessionStorage.getItem(PENDING_RESET_KEY) === userId;
+  } catch {
+    return false;
   }
 }
 

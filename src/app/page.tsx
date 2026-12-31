@@ -38,8 +38,10 @@ import {
   completeAccountRecovery,
   consumeRecoveryErrorSnapshot,
   createAccountRecoveryState,
+  isPasswordResetPending,
   reconcileAccountRecovery,
   SANITIZED_RECOVERY_ERROR_MESSAGE,
+  setPasswordResetPending,
   shouldSuppressWelcomeForRecovery,
 } from "@/lib/auth/recovery-url";
 import { avatarService } from "@/services/avatar-service";
@@ -376,6 +378,12 @@ function DashboardContent() {
             setIsAuthModalOpen(true);
           } else {
             recoveryStateRef.current = reconcileAccountRecovery(recoveryStateRef.current, user.id);
+            // The page reloaded before a new password was chosen: carry on where they were
+            if (isPasswordResetPending(user.id)) {
+              recoveryStateRef.current = beginAccountRecovery(recoveryStateRef.current, user.id);
+              setAuthModalMode("update-password");
+              setIsAuthModalOpen(true);
+            }
             await loadAccountData(user.id, session, epoch);
           }
         } else {
@@ -398,6 +406,7 @@ function DashboardContent() {
 
       // 3. User Updated
       if (event === "USER_UPDATED") {
+        setPasswordResetPending(null);
         setAuthSession(session);
         setAuthUser(user);
         if (user) {
@@ -425,6 +434,7 @@ function DashboardContent() {
 
         if (user && session) {
           setAuthStatus("authenticated");
+          setPasswordResetPending(user.id);
           authService.clearRecoveryUrlParams();
           setAuthModalMode("update-password");
           setIsAuthModalOpen(true);
@@ -467,6 +477,7 @@ function DashboardContent() {
 
       // 6. Signed Out (explicit sign-out or cross-tab sign-out)
       if (event === "SIGNED_OUT" || !user) {
+        setPasswordResetPending(null);
         recoveryStateRef.current = reconcileAccountRecovery(recoveryStateRef.current, null);
         if (previousUserId === null && initialResolutionDoneRef.current) {
           // Already in guest state, ignore redundant event
@@ -546,10 +557,23 @@ function DashboardContent() {
         setIsAuthModalOpen(true);
       }
     } else if (errorClassification.kind === "recovery_error") {
-      setAuthNotice(recoveryErrorSnapshot?.message ?? SANITIZED_RECOVERY_ERROR_MESSAGE);
       authService.clearRecoveryUrlParams();
-      setAuthModalMode("reset");
-      setIsAuthModalOpen(true);
+      // Email links work once. Phones open the original link again when they switch to the
+      // desktop site, so someone already signed in must not be sent to the reset screen.
+      const showUsedLink = async () => {
+        const session = await authService.getSession().catch(() => null);
+        if (!isMountedRef.current) return;
+        if (session?.user) {
+          if (isPasswordResetPending(session.user.id)) return;
+          setToastMessage("That email link was already used or has expired. You’re still signed in.");
+          window.setTimeout(() => setToastMessage(null), 5000);
+          return;
+        }
+        setAuthNotice(recoveryErrorSnapshot?.message ?? SANITIZED_RECOVERY_ERROR_MESSAGE);
+        setAuthModalMode("reset");
+        setIsAuthModalOpen(true);
+      };
+      void showUsedLink();
     }
 
     // Subscribe to auth state updates
@@ -1987,6 +2011,7 @@ function DashboardContent() {
         <AuthModal
           isOpen={isAuthModalOpen}
           onClose={() => {
+            setPasswordResetPending(null);
             setIsAuthModalOpen(false);
             setAuthNotice(null);
             setAuthWelcome(null);
