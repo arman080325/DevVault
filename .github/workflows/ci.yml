@@ -76,6 +76,7 @@ jobs:
             scripts/verify-admin-stage4.js \
             scripts/verify-admin-remediation.js \
             scripts/verify-admin-complete.js \
+            scripts/verify-backup-workflow.js \
             scripts/verify-resend-emails.js \
             scripts/verify-auth-review-regressions.js
           do
