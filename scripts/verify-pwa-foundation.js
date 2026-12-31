@@ -133,7 +133,7 @@ async function verifyPWA() {
     // In a 512x512 image, center is (256, 256)
     // The 80% safe zone is a circle with diameter 512 * 0.8 = 409.6px, so radius R = 204.8px.
     // Anything outside radius 204.8px may be cropped by an adaptive circular mask.
-    // Therefore, outside the circle, pixels should only be background (#171512: R=23, G=21, B=18 +/- tolerance)
+    // Therefore, outside the circle, pixels should only be background (#F5F1E9: R=245, G=241, B=233 +/- tolerance)
     const cx = 256;
     const cy = 256;
     const safeRadius = 512 * 0.4; // 204.8
@@ -147,8 +147,8 @@ async function verifyPWA() {
           const r = data[idx];
           const g = data[idx + 1];
           const b = data[idx + 2];
-          // Check if pixel deviates significantly from warm espresso background (rgb 23, 21, 18)
-          if (Math.abs(r - 23) > 15 || Math.abs(g - 21) > 15 || Math.abs(b - 18) > 15) {
+          // Check if pixel deviates significantly from the parchment background (rgb 245, 241, 233)
+          if (Math.abs(r - 245) > 15 || Math.abs(g - 241) > 15 || Math.abs(b - 233) > 15) {
             outerBleedPixels++;
           }
         }

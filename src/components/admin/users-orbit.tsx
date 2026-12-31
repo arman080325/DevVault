@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import logo from "@/components/layout/logo-shapes.json";
 import { useAdminMotion } from "@/components/admin/admin-motion-context";
 
 export interface OrbitUserItem {
@@ -227,9 +228,11 @@ export function UsersOrbit({ users, selectedUserId, onSelectUser }: UsersOrbitPr
                   className={`v2-orb-r d${d}`}
                 />
               ))}
-              <g className="v2-orb-c" transform={`translate(${cx - 19} ${cy - 19}) scale(1.36)`}>
-                <path d="M7 2h14l5 5v14l-5 5H7l-5-5V7l5-5z" />
-                <path d="M8.5 7.5v13h4.5a6.5 6.5 0 000-13H8.5z" />
+              <g className="v2-orb-c" transform={`translate(${cx - 26} ${cy - 25}) scale(0.1)`}>
+                <path d={logo.door + logo.opening} fillRule="evenodd" />
+                {logo.hinges.map((hinge) => (
+                  <rect key={hinge.y} {...hinge} rx={8} />
+                ))}
               </g>
               <foreignObject x={0} y={0} width={width} height={height}>
                 <div className="v2-orb-layer">
