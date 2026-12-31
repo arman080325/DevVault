@@ -1,5 +1,6 @@
 import { getBrowserSupabase, isSupabaseConfigured } from "@/lib/supabase/client";
 import { buildWelcomedUserMetadata, hasWelcomedAt, markWelcomed } from "@/lib/auth/first-visit";
+import { setPasswordResetPending } from "@/lib/auth/pending-reset";
 import { captureOperationalException } from "@/lib/observability/telemetry";
 import { type ProfileRow } from "@/lib/supabase/types";
 import {
@@ -282,6 +283,7 @@ export const authService = {
     if (!data.user) {
       throw new Error("Failed to update password: No user session returned");
     }
+    setPasswordResetPending(null);
     return data.user;
   },
 

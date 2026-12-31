@@ -157,31 +157,6 @@ export function clearRecoveryErrorSnapshot(): void {
   }
 }
 
-const PENDING_RESET_KEY = "devvault-password-reset-pending";
-
-/**
- * Remembers, for this tab only, that someone opened a reset link but hasn't chosen a new
- * password yet. Reloading (or switching a phone to the desktop site) then returns them to it.
- */
-export function setPasswordResetPending(userId: string | null): void {
-  if (typeof window === "undefined") return;
-  try {
-    if (userId) sessionStorage.setItem(PENDING_RESET_KEY, userId);
-    else sessionStorage.removeItem(PENDING_RESET_KEY);
-  } catch {
-    // Ignore restricted storage
-  }
-}
-
-export function isPasswordResetPending(userId: string): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return sessionStorage.getItem(PENDING_RESET_KEY) === userId;
-  } catch {
-    return false;
-  }
-}
-
 export interface AccountRecoveryState {
   activeUserId: string | null;
   completedUserId: string | null;

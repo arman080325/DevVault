@@ -38,12 +38,11 @@ import {
   completeAccountRecovery,
   consumeRecoveryErrorSnapshot,
   createAccountRecoveryState,
-  isPasswordResetPending,
   reconcileAccountRecovery,
   SANITIZED_RECOVERY_ERROR_MESSAGE,
-  setPasswordResetPending,
   shouldSuppressWelcomeForRecovery,
 } from "@/lib/auth/recovery-url";
+import { isPasswordResetPending, setPasswordResetPending } from "@/lib/auth/pending-reset";
 import { avatarService } from "@/services/avatar-service";
 import { resourceService } from "@/services/resource-service";
 import { collectionService } from "@/services/collection-service";
@@ -406,7 +405,6 @@ function DashboardContent() {
 
       // 3. User Updated
       if (event === "USER_UPDATED") {
-        setPasswordResetPending(null);
         setAuthSession(session);
         setAuthUser(user);
         if (user) {
