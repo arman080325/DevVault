@@ -206,7 +206,7 @@ async function runTestSuite() {
       };
     })()`);
 
-    record("Brand Identity", "Vault Emblem Rendered", brandMetrics.hasEmblem && brandMetrics.hasSvg, "Architectural chamfered vault SVG");
+    record("Brand Identity", "Vault Emblem Rendered", brandMetrics.hasEmblem && brandMetrics.hasSvg, "Hinged vault door SVG");
     record("Brand Identity", "Refined Wordmark (Dev + Vault)", brandMetrics.hasDev && brandMetrics.hasVault, "Dev + Vault Newsreader serif");
 
     // -------------------------------------------------------------------------

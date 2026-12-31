@@ -11,6 +11,7 @@ import React, {
 import { flushSync } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { VaultEmblem } from "@/components/layout/brand";
 import {
   Activity,
   ArrowLeft,
@@ -466,30 +467,7 @@ function AdminShellInner({
       <aside className="v2-side" aria-label="Admin sidebar">
         <div className="v2-brand">
           <Link href="/admin" className="flex items-center gap-2.5 text-[var(--side-ink)] no-underline">
-            <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-              <path
-                d="M7 2h14l5 5v14l-5 5H7l-5-5V7l5-5z"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M8.5 7.5v13h4.5a6.5 6.5 0 0 0 0-13H8.5z"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinejoin="round"
-                fill="currentColor"
-                fillOpacity=".1"
-              />
-              <path
-                d="M13 13.5l3.75 7 3.75-7"
-                stroke="#e0785e"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <circle cx="13" cy="14" r="1.8" fill="#e0785e" />
-            </svg>
+            <VaultEmblem size={26} />
             <span className="v2-word">
               <b>Dev</b>
               <i>Vault</i>
