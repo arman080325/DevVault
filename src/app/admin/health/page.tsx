@@ -1,8 +1,15 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { AlertCircle, CheckCircle2, XCircle } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, CheckCircle2, XCircle } from "lucide-react";
+import { ErrorNote, loadErrorText } from "@/components/admin/admin-page";
+import { CountUp, PlayOnce } from "@/components/admin/admin-effects";
+import { HeartbeatLines } from "@/components/admin/heartbeat-line";
 import { Stage4Panels, type Stage4Payload } from "@/components/admin/stage4-panels";
+import { formatSpeed, MIN_VISITS_FOR_SPEED, SPEED_GOALS } from "@/lib/admin/speed-goals";
+
+const LCP_GOAL = SPEED_GOALS[1];
 
 interface HealthPayload {
   checkedAt: string;
@@ -66,7 +73,7 @@ export default function AdminHealthPage() {
       setData(json);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Health check failed.");
+      setError(loadErrorText(err, "Health check failed."));
     }
   }, []);
 
@@ -74,22 +81,26 @@ export default function AdminHealthPage() {
     void loadHealth();
   }, [loadHealth]);
 
+  const slowest = (data?.stage3?.pageVitals.summary ?? [])
+    .filter((v) => v.metric === "LCP" && v.samples >= MIN_VISITS_FOR_SPEED)
+    .sort((a, b) => b.p75 - a.p75)
+    .slice(0, 6);
+
   return (
     <div className="space-y-6">
       <div className="v2-head">
         <div>
           <h1>System health</h1>
           <p>
-            Live server connectivity, Stage 3 telemetry status, and environment-key presence only. Secret values are never returned.
+            Whether the database, storage and email answer right now, and how close DevVault is to its limits.
           </p>
         </div>
       </div>
 
-      {error && (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]">
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{error}</span>
-        </div>
+      <ErrorNote message={error} onRetry={loadHealth} />
+
+      {!data && !error && (
+        <p role="status" className="text-xs text-[var(--muted)]">Checking the services…</p>
       )}
 
       {data && (
@@ -149,7 +160,7 @@ export default function AdminHealthPage() {
                 <div className="v2-sec-h">
                   <div>
                     <h2>Email delivery (30d)</h2>
-                    <p>Persistent Resend webhook events</p>
+                    <p>Reported by Resend. <Link href="/admin/emails" className="font-medium text-[var(--accent-ink)] hover:underline">Open Emails</Link></p>
                   </div>
                   <span
                     className={`admin-badge ${
@@ -180,20 +191,25 @@ export default function AdminHealthPage() {
                     <dl className="grid grid-cols-2 gap-2 text-xs">
                       <div>
                         <dt className="text-[var(--muted)]">Delivered</dt>
-                        <dd className="font-mono font-medium">{data.stage3.emailEvents.counts.delivered}</dd>
+                        <dd className="font-mono font-medium"><CountUp value={data.stage3.emailEvents.counts.delivered} /></dd>
                       </div>
                       <div>
                         <dt className="text-[var(--muted)]">Accepted</dt>
-                        <dd className="font-mono font-medium">{data.stage3.emailEvents.counts.accepted}</dd>
+                        <dd className="font-mono font-medium"><CountUp value={data.stage3.emailEvents.counts.accepted} /></dd>
                       </div>
                       <div>
                         <dt className="text-[var(--muted)]">Bounced</dt>
-                        <dd className="font-mono font-medium">{data.stage3.emailEvents.counts.bounced}</dd>
+                        <dd className="font-mono font-medium"><CountUp value={data.stage3.emailEvents.counts.bounced} /></dd>
                       </div>
                       <div>
                         <dt className="text-[var(--muted)]">Failed / Complained</dt>
                         <dd className="font-mono font-medium">
-                          {data.stage3.emailEvents.counts.failed + data.stage3.emailEvents.counts.complained}
+                          <CountUp
+                            value={
+                              data.stage3.emailEvents.counts.failed +
+                              data.stage3.emailEvents.counts.complained
+                            }
+                          />
                         </dd>
                       </div>
                     </dl>
@@ -210,7 +226,11 @@ export default function AdminHealthPage() {
                 <div className="v2-sec-h">
                   <div>
                     <h2>Service heartbeats</h2>
-                    <p>Database &amp; storage probe latency</p>
+                    <p>
+                      {data.envKeys.some((k) => k.name === "CRON_SECRET" && k.status === "set")
+                        ? "Checked once a day, and when this page opens"
+                        : "Checked only when this page opens: CRON_SECRET is not set"}
+                    </p>
                   </div>
                   <span
                     className={`admin-badge ${
@@ -239,16 +259,7 @@ export default function AdminHealthPage() {
                 ) : data.stage3.heartbeats.recent.length === 0 ? (
                   <p className="text-xs text-[var(--muted)]">No heartbeats recorded yet.</p>
                 ) : (
-                  <ul className="space-y-1.5 text-xs">
-                    {data.stage3.heartbeats.recent.slice(0, 6).map((hb, idx) => (
-                      <li key={`${hb.service}-${idx}`} className="flex items-center justify-between">
-                        <span className="font-mono text-[var(--ink)]">{hb.service}</span>
-                        <span className="font-mono text-[var(--muted)]">
-                          {hb.ok ? "ok" : "err"} · {hb.duration_ms} ms
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+                  <HeartbeatLines checks={data.stage3.heartbeats.recent} />
                 )}
               </section>
 
@@ -256,7 +267,7 @@ export default function AdminHealthPage() {
                 <div className="v2-sec-h">
                   <div>
                     <h2>Page speed (p75, 30d)</h2>
-                    <p>Web Vitals from <code className="font-mono">page_vitals</code></p>
+                    <p>From real visits. <Link href="/admin/speed" className="font-medium text-[var(--accent-ink)] hover:underline">Open Page speed</Link></p>
                   </div>
                   <span
                     className={`admin-badge ${
@@ -283,17 +294,21 @@ export default function AdminHealthPage() {
                     Apply Stage 3 telemetry migration to collect <code className="font-mono">page_vitals</code> via <code className="font-mono">/api/ops/vitals</code>.
                   </p>
                 ) : data.stage3.pageVitals.summary.length === 0 ? (
-                  <p className="text-xs text-[var(--muted)]">No Web Vitals samples recorded yet.</p>
+                  <p className="text-xs text-[var(--muted)]">No visits measured yet.</p>
+                ) : slowest.length === 0 ? (
+                  <p className="text-xs text-[var(--muted)]">
+                    No screen has {MIN_VISITS_FOR_SPEED} measured visits yet, so no speed is shown.
+                  </p>
                 ) : (
                   <>
                     <ul className="space-y-1.5 text-xs">
-                      {data.stage3.pageVitals.summary.slice(0, 6).map((v) => (
+                      {slowest.map((v) => (
                         <li key={`${v.route}-${v.device}-${v.metric}`} className="flex items-center justify-between">
                           <span className="font-mono text-[var(--ink)]">
-                            {v.route} ({v.device}) · {v.metric}
+                            {v.route} ({v.device === "phone" ? "phones" : "computers"})
                           </span>
-                          <span className="font-mono text-[var(--muted)]">
-                            {v.p75} ({v.samples})
+                          <span className={v.p75 > LCP_GOAL.goal ? "font-semibold text-[var(--bad)]" : "text-[var(--muted)]"}>
+                            {LCP_GOAL.name} {formatSpeed("LCP", v.p75)}
                           </span>
                         </li>
                       ))}
@@ -309,30 +324,19 @@ export default function AdminHealthPage() {
             </div>
           )}
 
-          {data.stage4 && <Stage4Panels stage4={data.stage4} onRefresh={() => void loadHealth()} />}
+          {data.stage4 && (
+            <PlayOnce>
+              <Stage4Panels stage4={data.stage4} onRefresh={() => void loadHealth()} show="limits" />
+            </PlayOnce>
+          )}
 
-          <section className="v2-glass-card overflow-hidden p-0">
-            <div className="border-b border-[var(--rule)] px-4 py-3">
-              <h2 className="text-sm font-semibold">Environment keys (presence only)</h2>
-            </div>
-            <ul className="divide-y divide-[var(--rule)]">
-              {data.envKeys.map((k) => (
-                <li
-                  key={k.name}
-                  className="flex items-center justify-between px-4 py-2.5 text-xs"
-                >
-                  <code className="font-mono text-[var(--ink)]">{k.name}</code>
-                  <span
-                    className={`admin-badge ${
-                      k.status === "set" ? "admin-badge-good" : "admin-badge-warn"
-                    }`}
-                  >
-                    {k.status}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <Link
+            href="/admin/backups"
+            className="v2-glass-card flex items-center justify-between gap-3 text-[13px] font-medium"
+          >
+            Backups, Turn Back Time and environment keys
+            <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+          </Link>
         </>
       )}
     </div>

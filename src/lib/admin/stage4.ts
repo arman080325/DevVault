@@ -17,6 +17,7 @@ export interface PlanLimitItem {
   usedStatus: Stage4MetricStatus;
   max: number | null;
   unit: string;
+  /** Size in 30 days if it keeps growing as in the last 30. Null when that is not known. */
   projected: number | null;
 }
 
@@ -64,6 +65,25 @@ export const PlanLimitInputSchema = z.object({
       message: "Duplicate quota identifiers are not allowed.",
     }),
 });
+
+export const BackupCheckSchema = z
+  .object({
+    kind: z.literal("backup_check"),
+    status: z.enum(["verified", "failed"]),
+    restoreReady: z.boolean(),
+    label: z.string().trim().min(1).max(80),
+  })
+  .strict();
+
+export const BackupCheckRemoveSchema = z
+  .object({
+    kind: z.literal("backup_check_remove"),
+    id: z.string().uuid(),
+  })
+  .strict();
+
+const BACKUP_SETTINGS_KEY = "admin_backup_records";
+const MAX_BACKUP_RECORDS = 60;
 
 export const TurnBackTimePreviewSchema = z.object({
   kind: z.literal("turn_back_time_preview"),
@@ -243,6 +263,9 @@ export async function getStage4Overview(
     limitsSettingRes,
     backupsSettingRes,
     emailMessagesAgg,
+    newProfilesRes,
+    newResourcesRes,
+    newAuditRes,
   ] = await Promise.all([
     safeQuery(() => adminSupabase.from("profiles").select("id", { count: "exact", head: true }), queryErrorCount),
     safeQuery(() => adminSupabase.from("resources").select("id", { count: "exact", head: true }), queryErrorCount),
@@ -253,11 +276,21 @@ export async function getStage4Overview(
       queryErrorSingle
     ),
     safeQuery(
-      () => settingsDb.from("app_settings").select("value, updated_at").eq("key", "admin_backup_records").maybeSingle(),
+      () => settingsDb.from("app_settings").select("value, updated_at").eq("key", BACKUP_SETTINGS_KEY).maybeSingle(),
       queryErrorSingle
     ),
     countDistinctEmailMessages30d(adminSupabase, since30d),
+    safeQuery(() => adminSupabase.from("profiles").select("id", { count: "exact", head: true }).gte("created_at", since30d), queryErrorCount),
+    safeQuery(() => adminSupabase.from("resources").select("id", { count: "exact", head: true }).gte("created_at", since30d), queryErrorCount),
+    safeQuery(() => adminSupabase.from("admin_audit_log").select("id", { count: "exact", head: true }).gte("created_at", since30d), queryErrorCount),
   ]);
+
+  // Emails already cover a moving 30 days, and attachments are measured in bytes: neither is projected.
+  const addedIn30d: Record<string, number | null> = {
+    users: resolveCountMetric(newProfilesRes).used,
+    resources: resolveCountMetric(newResourcesRes).used,
+    audit_rows: resolveCountMetric(newAuditRes).used,
+  };
 
   const usageById: Record<string, { used: number | null; usedStatus: Stage4MetricStatus }> = {
     users: resolveCountMetric(profilesCountRes),
@@ -305,6 +338,7 @@ export async function getStage4Overview(
   const limits: PlanLimitItem[] = DEFAULT_LIMIT_DEFS.map((def) => {
     const metric = usageById[def.id] ?? { used: null, usedStatus: "error" as const };
     const max = quotaMap.get(def.id) ?? null;
+    const added = addedIn30d[def.id] ?? null;
     return {
       id: def.id,
       name: def.name,
@@ -313,7 +347,7 @@ export async function getStage4Overview(
       usedStatus: metric.usedStatus,
       max,
       unit: def.unit,
-      projected: max !== null && metric.used !== null ? Math.round(metric.used * 1.15) : null,
+      projected: max !== null && metric.used !== null && added !== null ? metric.used + added : null,
     };
   });
 
@@ -368,7 +402,7 @@ export async function getStage4Overview(
       if (invalidCount > 0 && backupRecords.length === 0) {
         backupsStatus = "error";
         backupsError = "Stored backup records contain invalid timestamps or malformed entries.";
-      } else {
+      } else if (backupRecords.length > 0) {
         backupsStatus = "configured";
         if (invalidCount > 0) {
           backupsError = `${invalidCount} malformed backup record(s) skipped.`;
@@ -395,8 +429,8 @@ export async function getStage4Overview(
         backupsStatus === "error"
           ? backupsError || "Unable to read backup metadata."
           : backupsStatus === "configured"
-            ? "Backup metadata loaded from app_settings. Automated restore execution is disabled in Stage 4."
-            : "No external backup provider connected. Turn Back Time runs read-only impact previews only.",
+            ? "Checks an administrator recorded after looking at the backups in Supabase."
+            : "Supabase does not report its backups to DevVault. Look in Supabase, then record what you found.",
     },
   };
 }
@@ -466,6 +500,112 @@ export async function savePlanLimits(
     code: "SETTINGS_SAVE_FAILED",
     message: "Unable to save plan limits.",
   };
+}
+
+type BackupWriteResult =
+  | { ok: true; id: string; audit: AuditWriteResult }
+  | { ok: false; status: number; code: string; message: string };
+
+/** Changes the stored list only if nobody else changed it since it was read. */
+async function changeBackupRecords(
+  adminSupabase: SupabaseClient<Database>,
+  change: (records: unknown[]) => unknown[] | null
+): Promise<{ ok: true } | { ok: false; status: number; code: string; message: string }> {
+  const db = adminSupabase as unknown as AppSettingsHandle;
+  const failed = {
+    ok: false as const,
+    status: 500,
+    code: "SETTINGS_SAVE_FAILED",
+    message: "Unable to save the backup check.",
+  };
+  const stale = {
+    ok: false as const,
+    status: 409,
+    code: "STALE_RECORD",
+    message: "The backup list was changed by another administrator. Reload and retry.",
+  };
+
+  const { data: row, error: readErr } = await db
+    .from("app_settings")
+    .select("value, updated_at")
+    .eq("key", BACKUP_SETTINGS_KEY)
+    .maybeSingle();
+  if (readErr) return failed;
+
+  const stored = (row?.value as { records?: unknown } | null)?.records;
+  // Never overwrite a list that cannot be read.
+  if (row && !Array.isArray(stored)) {
+    return { ...failed, status: 409, code: "MALFORMED_RECORDS", message: "The stored backup list is malformed." };
+  }
+  const next = change(Array.isArray(stored) ? stored : []);
+  if (!next) {
+    return { ok: false, status: 404, code: "NOT_FOUND", message: "Backup check not found." };
+  }
+
+  const payload = { value: { records: next }, updated_at: new Date().toISOString() };
+  if (!row) {
+    const { error } = await db
+      .from("app_settings")
+      .insert({ key: BACKUP_SETTINGS_KEY, ...payload })
+      .select("updated_at")
+      .single();
+    if (!error) return { ok: true };
+    return error.code === "23505" ? stale : failed;
+  }
+  const { data: updated, error } = await db
+    .from("app_settings")
+    .update(payload)
+    .eq("key", BACKUP_SETTINGS_KEY)
+    .eq("updated_at", row.updated_at)
+    .select("updated_at")
+    .maybeSingle();
+  if (error) return failed;
+  return updated ? { ok: true } : stale;
+}
+
+export async function recordBackupCheck(
+  adminSupabase: SupabaseClient<Database>,
+  actor: User,
+  input: z.infer<typeof BackupCheckSchema>
+): Promise<BackupWriteResult> {
+  const record: BackupRecord = {
+    id: crypto.randomUUID(),
+    timestamp: new Date().toISOString(),
+    status: input.status,
+    restoreReady: input.restoreReady && input.status === "verified",
+    label: input.label,
+  };
+  const saved = await changeBackupRecords(adminSupabase, (records) =>
+    [record, ...records].slice(0, MAX_BACKUP_RECORDS)
+  );
+  if (!saved.ok) return saved;
+  const audit = await recordAuditLog(adminSupabase, {
+    actor,
+    area: "system",
+    action: `Recorded a ${input.status} backup check`,
+    targetId: record.id,
+    metadata: { restoreTested: record.restoreReady },
+  });
+  return { ok: true, id: record.id, audit };
+}
+
+export async function removeBackupCheck(
+  adminSupabase: SupabaseClient<Database>,
+  actor: User,
+  id: string
+): Promise<BackupWriteResult> {
+  const saved = await changeBackupRecords(adminSupabase, (records) => {
+    const next = records.filter((r) => (r as { id?: unknown } | null)?.id !== id);
+    return next.length === records.length ? null : next;
+  });
+  if (!saved.ok) return saved;
+  const audit = await recordAuditLog(adminSupabase, {
+    actor,
+    area: "system",
+    action: "Removed a backup check",
+    targetId: id,
+  });
+  return { ok: true, id, audit };
 }
 
 export async function previewTurnBackTime(

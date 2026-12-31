@@ -729,6 +729,29 @@ export interface Database {
         };
         Relationships: [];
       };
+      metadata_events: {
+        Row: {
+          id: number;
+          provider: "github" | "youtube" | "instagram" | "website" | null;
+          outcome: "found" | "empty" | "failed" | "refused" | "limited";
+          error_code: string | null;
+          duration_ms: number;
+          from_cache: boolean;
+          created_at: string;
+        };
+        Insert: {
+          provider?: "github" | "youtube" | "instagram" | "website" | null;
+          outcome: "found" | "empty" | "failed" | "refused" | "limited";
+          error_code?: string | null;
+          duration_ms: number;
+          from_cache?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          outcome?: "found" | "empty" | "failed" | "refused" | "limited";
+        };
+        Relationships: [];
+      };
     };
     Views: {
       [_ in never]: never;
@@ -809,6 +832,12 @@ export interface Database {
       admin_history: {
         Args: {
           p_days: number;
+        };
+        Returns: Json;
+      };
+      prune_admin_telemetry: {
+        Args: {
+          p_keep_days?: number;
         };
         Returns: Json;
       };

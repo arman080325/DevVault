@@ -135,6 +135,8 @@ function createMockAdminEnv({
       },
       order() { return b; },
       limit() { return b; },
+      gte() { return b; },
+      range(from, to) { state.range = [from, to]; return b; },
       eq(col, val) { state.filters[col] = { op: "eq", val }; return b; },
       neq(col, val) { state.filters[`neq_${col}`] = { op: "neq", col, val }; return b; },
       in(col, vals) { state.filters[col] = { op: "in", val: vals }; return b; },
@@ -152,7 +154,13 @@ function createMockAdminEnv({
         return { data: row || null, error: res.error };
       },
       then(resolve, reject) {
-        return exec().then(resolve, reject);
+        return exec()
+          .then((res) =>
+            state.range && Array.isArray(res.data)
+              ? { ...res, data: res.data.slice(state.range[0], state.range[1] + 1) }
+              : res
+          )
+          .then(resolve, reject);
       },
     };
 

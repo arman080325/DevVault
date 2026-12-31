@@ -341,7 +341,7 @@ async function run() {
   assert.ok(!defaultHtml.includes("<form"), "must render default overview, not quota editor form");
   assert.match(defaultHtml, /Feedback attachments[\s\S]*scan limit reached \(partial\)/);
   assert.match(defaultHtml, /Feedback attachments[\s\S]*partial \(scan limit\)/);
-  assert.ok(!/Feedback attachments[\s\S]*est\. \(\+15%\)/.test(defaultHtml), "must suppress projection on truncated storage");
+  assert.ok(!/Feedback attachments[\s\S]*?in 30 days at this pace[\s\S]*?Admin audit log rows/.test(defaultHtml), "must suppress projection on truncated storage");
   assert.ok(!/v2-tank near" aria-label="Feedback attachments/.test(defaultHtml), "must suppress near-limit warning on truncated storage");
 
   // Mutation-resistance check: changing storage_mb to ready must fail the truncated default-overview check
@@ -604,7 +604,8 @@ async function run() {
       "Configuration only — these limits are not yet enforced by application services."
     )
   );
-  assert.ok(uiSource.includes("est. (+15%):"));
+  assert.ok(uiSource.includes("in 30 days at this pace:"));
+  assert.ok(!uiSource.includes("+15%"), "a flat percentage is not a measurement");
   assert.ok(!uiSource.includes("30d proj:"));
   console.log("PASS  [7] Turn Back Time, auth/503 guards, and UI disclosure contracts verified\n");
 }

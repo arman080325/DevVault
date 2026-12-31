@@ -17,6 +17,7 @@ import {
 } from "@/lib/search/search-matcher";
 import { resourceService } from "@/services/resource-service";
 import { SaveViewModal } from "@/components/library/save-view-modal";
+import { useFeatureFlag } from "@/lib/ops/runtime-config";
 import { SavedViewsDropdown } from "@/components/library/saved-views-dropdown";
 import { LibraryHowItWorksCta } from "@/components/views/library-how-it-works-cta";
 import ctaStyles from "@/components/views/library-how-it-works-cta.module.css";
@@ -185,6 +186,7 @@ export function LibraryView({
   onToast,
   userId,
 }: LibraryViewProps) {
+  const savedViewsEnabled = useFeatureFlag("saved_views");
   const [view, setView] = useState<ViewMode>("grid");
   const [filter, setFilter] = useState("All");
   const [sortOrder, setSortOrder] = useState<AdvancedSortOption>("recent");
@@ -1089,14 +1091,16 @@ export function LibraryView({
         </div>
 
         {/* Saved Views Dropdown */}
-        <SavedViewsDropdown
-          userId={userId}
-          activeViewId={activeViewId}
-          onSelectView={handleRestoreView}
-          onOpenSaveModal={() => setIsSaveModalOpen(true)}
-          canSaveActiveView={activeFilterCount > 0 || query.trim().length > 0}
-          refreshTrigger={viewsRefreshTrigger}
-        />
+        {savedViewsEnabled && (
+          <SavedViewsDropdown
+            userId={userId}
+            activeViewId={activeViewId}
+            onSelectView={handleRestoreView}
+            onOpenSaveModal={() => setIsSaveModalOpen(true)}
+            canSaveActiveView={activeFilterCount > 0 || query.trim().length > 0}
+            refreshTrigger={viewsRefreshTrigger}
+          />
+        )}
 
         {/* Sort and View Toggle */}
         <div className="sort-view">
@@ -1289,15 +1293,17 @@ export function LibraryView({
               </span>
             )}
 
-            <button
-              className="save-view-btn"
-              onClick={() => setIsSaveModalOpen(true)}
-              type="button"
-              title="Save current search & filter criteria as a view"
-            >
-              <Icon name="bookmark" size={13} />
-              <span>Save view</span>
-            </button>
+            {savedViewsEnabled && (
+              <button
+                className="save-view-btn"
+                onClick={() => setIsSaveModalOpen(true)}
+                type="button"
+                title="Save current search & filter criteria as a view"
+              >
+                <Icon name="bookmark" size={13} />
+                <span>Save view</span>
+              </button>
+            )}
 
             <button
               className="clear-all-filters-btn"

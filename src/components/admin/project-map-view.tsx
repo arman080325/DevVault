@@ -25,6 +25,7 @@ import type {
   ProjectMapTask,
   ProjectRepoFacts,
 } from "@/lib/admin/project-map";
+import { CountUp } from "@/components/admin/admin-effects";
 import { useAdminMotion } from "@/components/admin/admin-motion-context";
 
 interface ProjectMapViewProps {
@@ -83,9 +84,13 @@ export function ProjectMapView({
   const [taskIndex, setTaskIndex] = useState(0);
   const [activeStep, setActiveStep] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
+  // Raised to run the current step again, even when the step itself did not change.
+  const [run, setRun] = useState(0);
+  const [ciRun, setCiRun] = useState(0);
   const stageRef = useRef<HTMLDivElement>(null);
   const dotRef = useRef<SVGRectElement>(null);
   const pathRefs = useRef<Record<string, SVGPathElement | null>>({});
+  const nodeRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [stageWidth, setStageWidth] = useState(1100);
 
   const currentTask = tasks[taskIndex] ?? tasks[0];
@@ -146,6 +151,14 @@ export function ProjectMapView({
     }
 
     const len = pathEl.getTotalLength();
+    // The line draws itself behind the card that travels along it.
+    const line = pathEl.animate(
+      [
+        { strokeDasharray: `${len}`, strokeDashoffset: len },
+        { strokeDasharray: `${len}`, strokeDashoffset: 0 },
+      ],
+      { duration: 900, easing: "cubic-bezier(0.65, 0, 0.35, 1)" }
+    );
     const start = performance.now();
     let raf = 0;
     let nextTimer = 0;
@@ -161,17 +174,24 @@ export function ProjectMapView({
       dotRef.current?.setAttribute("transform", `translate(${pt.x} ${pt.y})`);
       if (k < 1) {
         raf = requestAnimationFrame(tick);
-      } else if (isPlaying && activeStep + 1 < steps.length) {
+        return;
+      }
+      nodeRefs.current[step.to]?.animate(
+        [{ transform: "none" }, { transform: "scale(1.05)", offset: 0.35 }, { transform: "none" }],
+        { duration: 500, easing: "ease-out" }
+      );
+      if (isPlaying && activeStep + 1 < steps.length) {
         nextTimer = window.setTimeout(() => setActiveStep((s) => s + 1), 850);
       }
     };
 
     raf = requestAnimationFrame(tick);
     return () => {
+      line.cancel();
       cancelAnimationFrame(raf);
       window.clearTimeout(nextTimer);
     };
-  }, [activeStep, currentTask, isPlaying, shouldPause]);
+  }, [activeStep, currentTask, isPlaying, run, shouldPause]);
 
   const activeNodeSet = useMemo(() => {
     const set = new Set<string>();
@@ -196,6 +216,7 @@ export function ProjectMapView({
     setTaskIndex(idx);
     setActiveStep(0);
     setIsPlaying(true);
+    setRun((n) => n + 1);
   };
 
   return (
@@ -220,6 +241,7 @@ export function ProjectMapView({
             onClick={() => {
               setActiveStep(0);
               setIsPlaying(true);
+              setRun((n) => n + 1);
             }}
           >
             <RotateCcw className="h-4 w-4" />
@@ -323,6 +345,9 @@ export function ProjectMapView({
             return (
               <div
                 key={node.id}
+                ref={(el) => {
+                  nodeRefs.current[node.id] = el;
+                }}
                 className={`v2-mp-n ${lit ? "lit" : inTask ? "in" : ""}`}
                 style={{
                   left: `${p[0]}px`,
@@ -359,6 +384,7 @@ export function ProjectMapView({
                   onClick={() => {
                     setIsPlaying(false);
                     setActiveStep(i);
+                    setRun((n) => n + 1);
                   }}
                   className={`flex h-full w-full flex-col items-start border-t-[3px] pt-3 text-left transition-colors ${
                     here || done
@@ -393,12 +419,12 @@ export function ProjectMapView({
       {/* Real codebase figures */}
       <section className="grid grid-cols-2 border-y border-[var(--rule)] sm:grid-cols-3 lg:grid-cols-6">
         {[
-          ["Lines of code", facts.lines.toLocaleString("en-US"), `${facts.files} TS/TSX files`],
-          ["Components", String(facts.components), "React files"],
-          ["API routes", String(facts.apiRoutes), "On the server"],
-          ["Migrations", String(facts.migrations), "Supabase SQL files"],
-          ["CI checks", String(facts.ciScripts), "Plus type-check, lint & build"],
-          ["Written guides", String(facts.docs), "In docs/"],
+          ["Lines of code", facts.lines, `${facts.files} TS/TSX files`],
+          ["Components", facts.components, "React files"],
+          ["API routes", facts.apiRoutes, "On the server"],
+          ["Migrations", facts.migrations, "Supabase SQL files"],
+          ["CI checks", facts.ciScripts, "Plus type-check, lint & build"],
+          ["Written guides", facts.docs, "In docs/"],
         ].map(([label, val, sub], idx) => (
           <div
             key={label}
@@ -406,7 +432,7 @@ export function ProjectMapView({
           >
             <dt className="text-xs text-[var(--muted)]">{label}</dt>
             <dd className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">
-              {val}
+              <CountUp value={Number(val)} />
             </dd>
             <small className="text-xs text-[var(--muted)]">{sub}</small>
           </div>
@@ -418,20 +444,32 @@ export function ProjectMapView({
         <div className="v2-sec-h">
           <h2>What guards every change</h2>
           <p>Runs on GitHub Actions for each push to main</p>
+          <button
+            type="button"
+            className="v2-btn ml-auto"
+            disabled={shouldPause}
+            onClick={() => setCiRun((n) => n + 1)}
+          >
+            <Play className="h-4 w-4" />
+            Play
+          </button>
         </div>
+        <div key={ciRun} className={`v2-ci ${ciRun > 0 ? "run" : ""}`}>
         <div className="grid gap-2 sm:grid-cols-4">
           {[
             ["Install", "npm ci"],
             ["Types", "npm run type-check"],
             ["Lint", "npm run lint"],
             ["Build", "npm run build"],
-          ].map(([name, cmd]) => (
+          ].map(([name, cmd], i) => (
             <div
               key={name}
+              data-ci=""
+              style={{ ["--i" as string]: i }}
               className="rounded-lg bg-[var(--good-bg)] p-3 text-sm"
             >
               <div className="flex items-center gap-1.5 font-semibold text-[var(--good)]">
-                <Play className="h-3.5 w-3.5" />
+                <Check className="h-3.5 w-3.5" />
                 {name}
               </div>
               <code className="mt-1 block font-mono text-xs text-[var(--muted)]">
@@ -441,9 +479,11 @@ export function ProjectMapView({
           ))}
         </div>
         <ul className="mt-4 grid gap-x-6 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-4">
-          {ciChecks.map((script) => (
+          {ciChecks.map((script, i) => (
             <li
               key={script}
+              data-ci=""
+              style={{ ["--i" as string]: i + 4 }}
               className="flex items-center gap-2 text-xs text-[var(--ink)]"
             >
               <Check className="h-3.5 w-3.5 shrink-0 text-[var(--good)]" />
@@ -451,6 +491,7 @@ export function ProjectMapView({
             </li>
           ))}
         </ul>
+        </div>
       </section>
     </div>
   );

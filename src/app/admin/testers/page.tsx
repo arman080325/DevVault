@@ -1,7 +1,10 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import { AlertCircle, Download, UserPlus } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Download, UserPlus } from "lucide-react";
+import { ErrorNote, loadErrorText, sendChange } from "@/components/admin/admin-page";
+import { CountUp, FlipGroup } from "@/components/admin/admin-effects";
+import { useAdminToast } from "@/components/admin/admin-toast";
 
 interface TesterRow {
   id: string;
@@ -24,9 +27,14 @@ export default function AdminTestersPage() {
   const [cohort, setCohort] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const toast = useAdminToast();
 
+  const request = useRef(0);
   const load = useCallback(() => {
+    // A slow answer to an older search must not replace a newer one.
+    const id = ++request.current;
+    setError(null);
     const params = new URLSearchParams();
     if (statusFilter !== "all") params.set("status", statusFilter);
     if (q.trim()) params.set("q", q.trim());
@@ -38,64 +46,64 @@ export default function AdminTestersPage() {
         if (!res.ok) throw new Error("Unable to load beta testers.");
         return res.json();
       })
-      .then((json) => setItems(json.items || []))
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load."));
+      .then((json) => {
+        if (id === request.current) setItems(json.items || []);
+      })
+      .catch((err) => {
+        if (id === request.current) setError(loadErrorText(err, "Failed to load."));
+      })
+      .finally(() => setLoaded(true));
   }, [statusFilter, q]);
 
   useEffect(() => {
     load();
   }, [load]);
 
+  // Undo can run after the filters changed, so it always reloads with the latest ones.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
   const inviteTester = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim()) return;
     setSaving(true);
     setError(null);
-    setNotice(null);
-    try {
-      const res = await fetch("/api/admin/testers", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: email.trim(),
-          cohort: cohort.trim() || null,
-        }),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok) {
-        setError(json?.message || "Unable to record invitation.");
-        return;
-      }
-      setEmail("");
-      setCohort("");
-      setNotice(json?.notice || "Invitation recorded.");
-      load();
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const actOnTester = async (id: string, action: "revoke" | "restore") => {
-    setError(null);
-    setNotice(null);
-    const res = await fetch(`/api/admin/testers/${id}`, {
-      method: "PATCH",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action }),
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok) {
-      setError(json?.message || "Action failed.");
+    const sent = await sendChange(
+      "/api/admin/testers",
+      "POST",
+      { email: email.trim(), cohort: cohort.trim() || null },
+      "Unable to record invitation."
+    );
+    setSaving(false);
+    if (!sent.ok) {
+      setError(sent.message);
       return;
     }
-    setNotice(
-      action === "revoke"
-        ? "Beta access revoked and logged."
-        : "Beta access restored and logged."
-    );
+    setEmail("");
+    setCohort("");
+    toast(sent.json?.notice || "Invitation recorded");
     load();
+  };
+
+  const actOnTester = async (
+    id: string,
+    action: "revoke" | "restore",
+    isUndo = false
+  ): Promise<void> => {
+    setError(null);
+    const sent = await sendChange(`/api/admin/testers/${id}`, "PATCH", { action }, "Action failed.");
+    if (!sent.ok) {
+      setError(sent.message);
+      if (isUndo) toast("Undo did not go through");
+      return;
+    }
+    toast(
+      action === "revoke" ? "Beta access revoked" : "Beta access restored",
+      isUndo
+        ? undefined
+        : () => actOnTester(id, action === "revoke" ? "restore" : "revoke", true)
+    );
+    loadRef.current();
   };
 
   const invitedCount = items.filter((t) => t.status === "invited").length;
@@ -124,19 +132,27 @@ export default function AdminTestersPage() {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="v2-glass-card">
           <p className="text-[11px] font-medium text-[var(--muted)]">Invited</p>
-          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">{invitedCount}</p>
+          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">
+            {loaded ? <CountUp value={invitedCount} /> : "–"}
+          </p>
         </div>
         <div className="v2-glass-card">
           <p className="text-[11px] font-medium text-[var(--muted)]">Active</p>
-          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">{activeCount}</p>
+          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">
+            {loaded ? <CountUp value={activeCount} /> : "–"}
+          </p>
         </div>
         <div className="v2-glass-card">
           <p className="text-[11px] font-medium text-[var(--muted)]">Saved 1+ links</p>
-          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">{engagedCount}</p>
+          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">
+            {loaded ? <CountUp value={engagedCount} /> : "–"}
+          </p>
         </div>
         <div className="v2-glass-card">
           <p className="text-[11px] font-medium text-[var(--muted)]">Revoked</p>
-          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">{revokedCount}</p>
+          <p className="mt-1 font-mono text-xl font-medium text-[var(--ink)]">
+            {loaded ? <CountUp value={revokedCount} /> : "–"}
+          </p>
         </div>
       </div>
 
@@ -175,17 +191,7 @@ export default function AdminTestersPage() {
         </button>
       </form>
 
-      {error && (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]">
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-      {notice && (
-        <div role="status" className="rounded-lg border border-[var(--good)]/30 bg-[var(--good-bg)] px-3 py-2 text-xs text-[var(--good)]">
-          {notice}
-        </div>
-      )}
+      <ErrorNote message={error} onRetry={load} />
 
       <div className="flex flex-wrap gap-2">
         <input
@@ -210,7 +216,7 @@ export default function AdminTestersPage() {
 
       <div className="v2-glass-card overflow-x-auto p-0">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-[var(--rule)] bg-[var(--sunken)]/50 text-[var(--muted)]">
+          <thead className="border-b border-[var(--rule)] bg-[color:color-mix(in_srgb,var(--sunken)_50%,transparent)] text-[var(--muted)]">
             <tr>
               <th className="px-4 py-2.5 font-medium">Email</th>
               <th className="px-4 py-2.5 font-medium">Status</th>
@@ -221,16 +227,22 @@ export default function AdminTestersPage() {
               <th className="px-4 py-2.5 font-medium text-right">Action</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[var(--rule)]">
+          <FlipGroup as="tbody" className="divide-y divide-[var(--rule)]">
             {items.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-4 py-6 text-center text-[var(--muted)]">
-                  No beta testers found.
+                  {!loaded
+                    ? "Loading testers…"
+                    : error
+                      ? "The list could not be loaded."
+                      : q.trim() || statusFilter !== "all"
+                        ? "No testers match your filters."
+                        : "No beta testers yet. Invite the first one above."}
                 </td>
               </tr>
             ) : (
               items.map((t) => (
-                <tr key={t.id} className="hover:bg-[var(--sunken)]/30">
+                <tr key={t.id} data-flip={t.id} className="hover:bg-[color:color-mix(in_srgb,var(--sunken)_30%,transparent)]">
                   <td className="px-4 py-2.5 font-medium text-[var(--ink)]">{t.email}</td>
                   <td className="px-4 py-2.5">
                     <span
@@ -264,7 +276,7 @@ export default function AdminTestersPage() {
                       <button
                         type="button"
                         onClick={() => actOnTester(t.id, "revoke")}
-                        className="rounded border border-[var(--bad)]/40 px-2.5 py-1 text-xs font-medium text-[var(--bad)] hover:bg-[var(--bad-bg)]"
+                        className="rounded border border-[color:color-mix(in_srgb,var(--bad)_40%,transparent)] px-2.5 py-1 text-xs font-medium text-[var(--bad)] hover:bg-[var(--bad-bg)]"
                       >
                         Revoke
                       </button>
@@ -273,7 +285,7 @@ export default function AdminTestersPage() {
                 </tr>
               ))
             )}
-          </tbody>
+          </FlipGroup>
         </table>
       </div>
     </div>

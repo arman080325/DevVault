@@ -32,14 +32,14 @@ export interface ProjectRepoFacts {
 }
 
 export const REPO_FACTS: ProjectRepoFacts = {
-  commit: "f9fe148",
-  lines: 47714,
-  files: 179,
-  components: 62,
-  apiRoutes: 21,
-  migrations: 24,
-  docs: 79,
-  ciScripts: 20,
+  commit: "7079ea8",
+  lines: 57368,
+  files: 227,
+  components: 82,
+  apiRoutes: 27,
+  migrations: 31,
+  docs: 92,
+  ciScripts: 28,
 };
 
 export const PROJECT_MAP_COLS = [
@@ -227,4 +227,12 @@ export const CI_CHECKS_LIST = [
   "phase-07-ws3",
   "phase-07-ws4",
   "phase-07-ws5",
+  "admin-phase4",
+  "admin-stage2",
+  "admin-stage3",
+  "admin-stage4",
+  "admin-remediation",
+  "admin-complete",
+  "resend-emails",
+  "auth-review-regressions",
 ];

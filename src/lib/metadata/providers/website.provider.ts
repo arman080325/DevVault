@@ -36,11 +36,13 @@ export class WebsiteProvider implements MetadataProvider {
       maxBodySizeBytes: options?.maxBodySizeBytes,
     });
 
+    const readStart = performance.now();
     const metadata = parseHtmlMetadata(
       fetchResult.html,
       url.href,
       fetchResult.finalUrl
     );
+    options?.onPageRead?.(performance.now() - readStart);
 
     return metadata;
   }

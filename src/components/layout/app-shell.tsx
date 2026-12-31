@@ -7,7 +7,9 @@ import { MobileNav } from "./mobile-nav";
 import { Lightfall } from "@/components/ui/lightfall";
 import { executeThemeTransition } from "@/lib/theme-transition";
 import { SidebarProvider, useSidebar } from "@/components/ui/sidebar";
+import { AnnouncementBanner } from "@/components/shared/announcement-banner";
 import { DegradedStorageBanner } from "@/components/shared/degraded-storage-banner";
+import { useFeatureFlag, useRuntimeConfigLoader } from "@/lib/ops/runtime-config";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -57,6 +59,9 @@ function AppShellContent({
   const { open } = useSidebar();
   const [internalTheme, setInternalTheme] = React.useState<"light" | "dark">("light");
   const [mounted, setMounted] = React.useState(false);
+
+  useRuntimeConfigLoader(isAuthenticated ? userProfile?.email ?? "signed-in" : undefined);
+  const feedbackEnabled = useFeatureFlag("beta_feedback");
 
   const theme = controlledTheme ?? internalTheme;
 
@@ -214,7 +219,7 @@ function AppShellContent({
         onOpenAuth={onOpenAuth}
         onSignOut={onSignOut}
         syncStatus={syncStatus}
-        canSubmitBetaFeedback={canSubmitBetaFeedback}
+        canSubmitBetaFeedback={canSubmitBetaFeedback && feedbackEnabled}
         onOpenFeedback={onOpenFeedback}
       />
       <div className="app-column">
@@ -231,6 +236,7 @@ function AppShellContent({
           syncStatus={syncStatus}
         />
         <DegradedStorageBanner />
+        <AnnouncementBanner />
         <main>{children}</main>
       </div>
       <MobileNav page={page} onPage={onPage} onCapture={onCapture} />

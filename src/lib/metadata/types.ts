@@ -66,4 +66,6 @@ export interface MetadataExtractionOptions {
   skipCache?: boolean;
   /** Optional user identifier for rate-limiting and audit */
   userId?: string;
+  /** Told how long reading the title and picture out of a fetched page took */
+  onPageRead?: (durationMs: number) => void;
 }

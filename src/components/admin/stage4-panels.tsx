@@ -52,6 +52,61 @@ interface TurnBackTimePreviewResult {
   dryRunOnly: true;
 }
 
+const plural = new Intl.PluralRules("en");
+const noun = (count: number, one: string) => (plural.select(count) === "one" ? one : `${one}s`);
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const LINE_DAYS = 14;
+
+/** Time as a line. Turning back slides "now" to the recovery point and shades what is lost. */
+function RecoveryLine({
+  records,
+  point,
+  turnedBack,
+}: {
+  records: Stage4BackupRecord[];
+  point: string | null;
+  turnedBack: boolean;
+}) {
+  const [now] = useState(() => Date.now());
+  const pointMs = point ? Date.parse(point) : now;
+  const span = Math.max(LINE_DAYS * DAY_MS, (now - pointMs) * 1.1);
+  const at = (ms: number) => Math.min(100, Math.max(0, 100 - ((now - ms) / span) * 100));
+  const lost = 100 - at(pointMs);
+  const shown = records.filter((r) => {
+    const ms = Date.parse(r.timestamp);
+    return ms <= now && ms >= now - span;
+  });
+
+  return (
+    <div
+      className={`v2-bk${turnedBack ? " on" : ""}`}
+      role="img"
+      aria-label={
+        turnedBack && point
+          ? `Timeline turned back to ${new Date(point).toLocaleString()}. Everything after that point is shaded as lost.`
+          : "Timeline ending now"
+      }
+    >
+      <span className="v2-bk-risk" style={{ width: `${lost}%` }} />
+      {shown.map((r, i) => (
+        <span
+          key={r.id}
+          className={`v2-bk-dot ${r.status}`}
+          style={{ left: `${at(Date.parse(r.timestamp))}%`, ["--i" as string]: i }}
+          title={`${r.label}: ${r.status}`}
+        />
+      ))}
+      <span
+        className="v2-bk-rail"
+        style={{ transform: `translateX(-${turnedBack ? lost : 0}%)` }}
+      />
+      <small className="start">{new Date(now - span).toLocaleDateString()}</small>
+      <small className="end">Now</small>
+    </div>
+  );
+}
+
 function defaultRecoveryPointLocal(): string {
   const d = new Date(Date.now() - 24 * 60 * 60 * 1000);
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -73,9 +128,15 @@ function sectionBadgeLabel(status: Stage4SectionStatus): string {
 export function Stage4Panels({
   stage4,
   onRefresh,
+  show = "all",
+  backupActions,
 }: {
   stage4: Stage4Payload;
   onRefresh: () => void;
+  /** System health shows the limits; Backups and keys shows the rest. */
+  show?: "all" | "limits" | "backups";
+  /** Controls that record a backup check, placed above the list. */
+  backupActions?: React.ReactNode;
 }) {
   const [editingQuotas, setEditingQuotas] = useState(false);
   const [quotaDraft, setQuotaDraft] = useState<Record<string, string>>({});
@@ -87,6 +148,9 @@ export function Stage4Panels({
   const [runningPreview, setRunningPreview] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewResult, setPreviewResult] = useState<TurnBackTimePreviewResult | null>(null);
+
+  // Kept after "Back to now", so the shaded part can shrink from where it was.
+  const [linePoint, setLinePoint] = useState<string | null>(null);
 
   useEffect(() => {
     const next: Record<string, string> = {};
@@ -178,6 +242,7 @@ export function Stage4Panels({
         return;
       }
       setPreviewResult(json.preview);
+      setLinePoint(json.preview.recoveryPoint);
       setConfirmPreview(false);
     } catch {
       setPreviewError("Network error while running dry-run preview.");
@@ -188,6 +253,7 @@ export function Stage4Panels({
 
   return (
     <div className="space-y-4">
+      {show !== "backups" && (
       <section className="v2-glass-card" aria-labelledby="stage4-limits-heading">
         <div className="v2-panel-head">
           <div>
@@ -224,7 +290,7 @@ export function Stage4Panels({
         {stage4.limitsError && (
           <div
             role="alert"
-            className="mb-3 flex items-center gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]"
+            className="mb-3 flex items-center gap-2 rounded-lg border border-[color:color-mix(in_srgb,var(--bad)_30%,transparent)] bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]"
           >
             <AlertCircle className="h-3.5 w-3.5 shrink-0" />
             <span>{stage4.limitsError}</span>
@@ -236,8 +302,8 @@ export function Stage4Panels({
             role={quotaMessage.kind === "err" ? "alert" : "status"}
             className={`mb-3 flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
               quotaMessage.kind === "err"
-                ? "border-[var(--bad)]/30 bg-[var(--bad-bg)] text-[var(--bad)]"
-                : "border-[var(--good)]/30 bg-[var(--good-bg)] text-[var(--good)]"
+                ? "border-[color:color-mix(in_srgb,var(--bad)_30%,transparent)] bg-[var(--bad-bg)] text-[var(--bad)]"
+                : "border-[color:color-mix(in_srgb,var(--good)_30%,transparent)] bg-[var(--good-bg)] text-[var(--good)]"
             }`}
           >
             {quotaMessage.kind === "err" ? (
@@ -344,7 +410,7 @@ export function Stage4Panels({
                     {item.max !== null ? `${item.max.toLocaleString()} ${item.unit}` : "unconfigured"}
                     {item.projected !== null && (
                       <span className="block text-[11px] text-[var(--muted)]">
-                        est. (+15%): {item.projected.toLocaleString()} {item.unit}
+                        in 30 days at this pace: {item.projected.toLocaleString()} {item.unit}
                       </span>
                     )}
                   </div>
@@ -354,7 +420,9 @@ export function Stage4Panels({
           </ul>
         )}
       </section>
+      )}
 
+      {show !== "limits" && (
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section className="v2-glass-card" aria-labelledby="stage4-backups-heading">
           <div className="v2-panel-head">
@@ -365,21 +433,23 @@ export function Stage4Panels({
               <p>{stage4.backups.note}</p>
             </div>
             <span className={`admin-badge ${sectionBadgeClass(stage4.backups.status)}`}>
-              {sectionBadgeLabel(stage4.backups.status)}
+              {stage4.backups.status === "configured" ? "checked" : stage4.backups.status === "error" ? "error" : "never checked"}
             </span>
           </div>
+
+          {backupActions}
 
           {stage4.backups.status === "error" ? (
             <div
               role="alert"
-              className="flex items-center gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]"
+              className="flex items-center gap-2 rounded-lg border border-[color:color-mix(in_srgb,var(--bad)_30%,transparent)] bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]"
             >
               <AlertCircle className="h-3.5 w-3.5 shrink-0" />
               <span>{stage4.backups.error || "Unable to load backup metadata."}</span>
             </div>
           ) : stage4.backups.records.length === 0 ? (
             <p className="text-xs text-[var(--muted)]">
-              No backup verification records recorded in <code className="font-mono">app_settings</code>. Live restore execution is disabled in-app.
+              No backup check recorded yet. Restores are done in Supabase, never from this page.
             </p>
           ) : (
             <ul className="space-y-2 text-xs">
@@ -403,7 +473,7 @@ export function Stage4Panels({
                           : "admin-badge-warn"
                     }`}
                   >
-                    {rec.status}
+                    {rec.status === "verified" && rec.restoreReady ? "restore tested" : rec.status}
                   </span>
                 </li>
               ))}
@@ -431,12 +501,18 @@ export function Stage4Panels({
             {previewError && (
               <div
                 role="alert"
-                className="flex items-center gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]"
+                className="flex items-center gap-2 rounded-lg border border-[color:color-mix(in_srgb,var(--bad)_30%,transparent)] bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]"
               >
                 <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                 <span>{previewError}</span>
               </div>
             )}
+
+            <RecoveryLine
+              records={stage4.backups.records}
+              point={linePoint}
+              turnedBack={previewResult !== null}
+            />
 
             <div className="flex flex-wrap items-end gap-3">
               <label className="flex-1 space-y-1 text-xs">
@@ -452,6 +528,16 @@ export function Stage4Panels({
                 />
               </label>
 
+              {previewResult && !confirmPreview && (
+                <button
+                  type="button"
+                  onClick={() => setPreviewResult(null)}
+                  className="admin-btn admin-btn-ghost text-xs"
+                >
+                  Back to now
+                </button>
+              )}
+
               {!confirmPreview ? (
                 <button
                   type="button"
@@ -461,7 +547,7 @@ export function Stage4Panels({
                   }}
                   className="admin-btn admin-btn-ghost text-xs"
                 >
-                  Preview impact
+                  Turn back time
                 </button>
               ) : (
                 <div className="flex items-center gap-2">
@@ -494,17 +580,17 @@ export function Stage4Panels({
                   </span>
                 </div>
                 <ul>
-                  <li>
+                  <li style={{ ["--i" as string]: 0 }}>
                     <strong>{previewResult.links}</strong>
-                    <span className="text-xs text-[var(--muted)]">links</span>
+                    <span className="text-xs text-[var(--muted)]">{noun(previewResult.links, "link")}</span>
                   </li>
-                  <li>
+                  <li style={{ ["--i" as string]: 1 }}>
                     <strong>{previewResult.reports}</strong>
-                    <span className="text-xs text-[var(--muted)]">reports</span>
+                    <span className="text-xs text-[var(--muted)]">{noun(previewResult.reports, "report")}</span>
                   </li>
-                  <li>
+                  <li style={{ ["--i" as string]: 2 }}>
                     <strong>{previewResult.accounts}</strong>
-                    <span className="text-xs text-[var(--muted)]">accounts</span>
+                    <span className="text-xs text-[var(--muted)]">{noun(previewResult.accounts, "account")}</span>
                   </li>
                 </ul>
               </div>
@@ -519,6 +605,7 @@ export function Stage4Panels({
           </div>
         </section>
       </div>
+      )}
     </div>
   );
 }

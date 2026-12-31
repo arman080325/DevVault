@@ -3,8 +3,11 @@
 import React, { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { DailySeriesPoint } from "@/lib/admin/queries";
+import { PlayOnce } from "@/components/admin/admin-effects";
 
 interface LibraryHoursCalendarProps {
+  /** False while fewer than five people are behind the pattern. */
+  shown: boolean;
   rangeDays: 7 | 30 | 90;
   utcHeatmap: number[][];
   utcCalendar: DailySeriesPoint[];
@@ -47,6 +50,7 @@ export function buildCalendarColumns(utcCalendar: DailySeriesPoint[]) {
 }
 
 export function LibraryHoursCalendar({
+  shown,
   rangeDays,
   utcHeatmap,
   utcCalendar,
@@ -110,12 +114,16 @@ export function LibraryHoursCalendar({
           <span className="admin-badge admin-badge-neutral">All times UTC</span>
         </div>
 
-        {heatMax === 0 ? (
+        {!shown ? (
+          <p className="py-8 text-center text-xs text-[var(--muted)]">
+            Hidden until at least 5 people have saved links in this period, so the hours cannot describe one person.
+          </p>
+        ) : heatMax === 0 ? (
           <p className="py-8 text-center text-xs text-[var(--muted)]">
             No resources saved in the last {rangeDays} days (UTC).
           </p>
         ) : (
-          <>
+          <PlayOnce>
             <div
               className="v2-hours"
               role="img"
@@ -133,7 +141,7 @@ export function LibraryHoursCalendar({
                     return (
                       <i
                         key={`${dIdx}-${hIdx}`}
-                        style={{ "--k": `${k}%` } as React.CSSProperties}
+                        style={{ "--k": `${k}%`, "--i": hIdx } as React.CSSProperties}
                         title={`${FULL_DAYS[dIdx]} at ${formatUtcHour(hIdx)} UTC: ${val} ${
                           val === 1 ? "link" : "links"
                         }`}
@@ -154,7 +162,7 @@ export function LibraryHoursCalendar({
                   busiestUtcSlot.hour
                 )} UTC (${busiestUtcSlot.count}).`}
             </p>
-          </>
+          </PlayOnce>
         )}
       </section>
 
@@ -191,12 +199,16 @@ export function LibraryHoursCalendar({
           </div>
         </div>
 
-        {calMax === 0 ? (
+        {!shown ? (
+          <p className="py-8 text-center text-xs text-[var(--muted)]">
+            Hidden until at least 5 people have saved links in this period.
+          </p>
+        ) : calMax === 0 ? (
           <p className="py-8 text-center text-xs text-[var(--muted)]">
             No daily captures recorded in the last 11 weeks (UTC).
           </p>
         ) : (
-          <>
+          <PlayOnce>
             <div
               className="v2-cal"
               style={{
@@ -221,7 +233,7 @@ export function LibraryHoursCalendar({
                     return (
                       <i
                         key={cell.date}
-                        style={{ "--k": `${k}%` } as React.CSSProperties}
+                        style={{ "--k": `${k}%`, "--i": wIdx } as React.CSSProperties}
                         title={`${cell.date} (UTC): ${cell.count} ${
                           cell.count === 1 ? "link" : "links"
                         }`}
@@ -238,7 +250,7 @@ export function LibraryHoursCalendar({
                   busiestCalDay.count === 1 ? "link" : "links"
                 }).`}
             </p>
-          </>
+          </PlayOnce>
         )}
       </section>
     </div>

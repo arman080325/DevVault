@@ -1,6 +1,14 @@
 "use client";
 
-import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import React, {
+  useEffect,
+  useState,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
+import { flushSync } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -10,8 +18,13 @@ import {
   BarChart3,
   Bell,
   FileText,
+  Gauge,
+  HardDrive,
   HeartPulse,
   Inbox,
+  Keyboard,
+  Link2,
+  Mail,
   Map as MapIcon,
   Menu,
   Moon,
@@ -29,6 +42,12 @@ import {
   AdminMotionProvider,
   useAdminMotion,
 } from "@/components/admin/admin-motion-context";
+import { AdminShortcutsDialog } from "@/components/admin/admin-shortcuts-dialog";
+import {
+  AdminToastProvider,
+  AdminToasts,
+  useAdminToast,
+} from "@/components/admin/admin-toast";
 
 interface AdminShellProps {
   adminName: string;
@@ -49,6 +68,7 @@ const NAV_GROUPS = [
     items: [
       { href: "/admin/feedback", label: "Feedback", icon: Inbox },
       { href: "/admin/testers", label: "Beta testers", icon: UserPlus },
+      { href: "/admin/emails", label: "Emails", icon: Mail },
     ],
   },
   {
@@ -56,6 +76,8 @@ const NAV_GROUPS = [
     items: [
       { href: "/admin/users", label: "Users", icon: Users },
       { href: "/admin/insights", label: "Library insights", icon: BarChart3 },
+      { href: "/admin/metadata", label: "Link metadata", icon: Link2 },
+      { href: "/admin/speed", label: "Page speed", icon: Gauge },
     ],
   },
   {
@@ -63,6 +85,7 @@ const NAV_GROUPS = [
     items: [
       { href: "/admin/operations", label: "Operations", icon: Sliders },
       { href: "/admin/health", label: "System health", icon: HeartPulse },
+      { href: "/admin/backups", label: "Backups and keys", icon: HardDrive },
       { href: "/admin/access", label: "Admin access", icon: ShieldCheck },
       { href: "/admin/audit", label: "Audit log", icon: FileText },
     ],
@@ -88,7 +111,9 @@ interface AttentionItem {
 export function AdminShell(props: AdminShellProps) {
   return (
     <AdminMotionProvider>
-      <AdminShellInner {...props} />
+      <AdminToastProvider>
+        <AdminShellInner {...props} />
+      </AdminToastProvider>
     </AdminMotionProvider>
   );
 }
@@ -100,7 +125,8 @@ function AdminShellInner({
 }: AdminShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { shouldPause, toggleMotion } = useAdminMotion();
+  const { shouldPause, stillMotion, prefersReduced, toggleMotion } = useAdminMotion();
+  const toast = useAdminToast();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isDark, setIsDark] = useState(false);
   const [themeMode, setThemeMode] = useState<"light" | "dark" | "system">("light");
@@ -109,11 +135,15 @@ function AdminShellInner({
   const [searchResults, setSearchResults] = useState<SearchResult | null>(null);
   const [bellOpen, setBellOpen] = useState(false);
   const [meOpen, setMeOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [attention, setAttention] = useState<AttentionItem[]>([]);
   const [openFeedbackCount, setOpenFeedbackCount] = useState<number>(0);
   const paletteInputRef = useRef<HTMLInputElement>(null);
   const meTriggerRef = useRef<HTMLButtonElement>(null);
   const meMenuRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const pillRef = useRef<HTMLSpanElement>(null);
+  const themeButtonRef = useRef<HTMLButtonElement>(null);
   const meOpenRef = useRef(false);
   meOpenRef.current = meOpen;
 
@@ -179,6 +209,35 @@ function AdminShellInner({
     setMeOpen(false);
   }, [pathname]);
 
+  // The highlight behind the current page slides to the next one.
+  const placePill = useCallback(() => {
+    const nav = navRef.current;
+    const pill = pillRef.current;
+    if (!nav || !pill) return;
+    const current = nav.querySelector<HTMLElement>('a[aria-current="page"]');
+    if (!current) {
+      delete nav.dataset.pill;
+      return;
+    }
+    pill.style.height = `${current.offsetHeight}px`;
+    pill.style.transform = `translateY(${current.offsetTop}px)`;
+    if (nav.dataset.pill !== "on") {
+      // Commit the first position before transitions switch on, so it does not slide in.
+      pill.getBoundingClientRect();
+      nav.dataset.pill = "on";
+    }
+  }, []);
+
+  useLayoutEffect(placePill, [pathname, placePill]);
+
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const observer = new ResizeObserver(placePill);
+    Array.from(nav.children).forEach((group) => observer.observe(group));
+    return () => observer.disconnect();
+  }, [placePill]);
+
   useEffect(() => {
     let active = true;
     fetch("/api/admin/overview?range=30", { credentials: "same-origin", cache: "no-store" })
@@ -199,24 +258,78 @@ function AdminShellInner({
   }, [pathname]);
 
   const applyTheme = useCallback(
-    (mode: "light" | "dark" | "system") => {
+    (mode: "light" | "dark" | "system", origin?: Element | null) => {
+      const root = document.documentElement;
       const nextDark = resolveIsDark(mode);
-      document.documentElement.classList.toggle("dark", nextDark);
-      document.documentElement.classList.toggle("light", !nextDark);
-      setIsDark(nextDark);
-      setThemeMode(mode);
-      try {
-        localStorage.setItem("devvault-theme", mode);
-      } catch {
-        // Ignore storage errors
+      const commit = () => {
+        root.classList.toggle("dark", nextDark);
+        root.classList.toggle("light", !nextDark);
+        setIsDark(nextDark);
+        setThemeMode(mode);
+        try {
+          localStorage.setItem("devvault-theme", mode);
+        } catch {
+          // Ignore storage errors
+        }
+      };
+
+      if (
+        !origin ||
+        shouldPause ||
+        nextDark === root.classList.contains("dark") ||
+        typeof document.startViewTransition !== "function"
+      ) {
+        commit();
+        return;
       }
+
+      // The new theme spreads out from the control that was pressed.
+      const rect = origin.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      const radius = Math.hypot(
+        Math.max(x, window.innerWidth - x),
+        Math.max(y, window.innerHeight - y)
+      );
+      document
+        .startViewTransition(() => flushSync(commit))
+        .ready.then(() =>
+          root.animate(
+            {
+              clipPath: [
+                `circle(0px at ${x}px ${y}px)`,
+                `circle(${radius}px at ${x}px ${y}px)`,
+              ],
+            },
+            {
+              duration: 480,
+              easing: "ease-in-out",
+              pseudoElement: "::view-transition-new(root)",
+            }
+          )
+        )
+        .catch(() => {
+          // The browser skipped the transition; the theme itself is already applied.
+        });
     },
-    [resolveIsDark]
+    [resolveIsDark, shouldPause]
   );
 
   const toggleTheme = useCallback(() => {
-    applyTheme(document.documentElement.classList.contains("dark") ? "light" : "dark");
+    applyTheme(
+      document.documentElement.classList.contains("dark") ? "light" : "dark",
+      themeButtonRef.current
+    );
   }, [applyTheme]);
+
+  const switchMotion = useCallback(() => {
+    toggleMotion();
+    if (prefersReduced) {
+      toast("Your device asks for less motion, so motion stays off");
+    } else {
+      toast(stillMotion ? "Motion is on again" : "Motion is paused everywhere");
+    }
+  }, [prefersReduced, stillMotion, toast, toggleMotion]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -227,15 +340,23 @@ function AdminShellInner({
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
           target.isContentEditable);
+      const dialogOpen = Boolean(document.querySelector("dialog[open]"));
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        setShortcutsOpen(false);
         setPaletteOpen((v) => !v);
         return;
       }
-      if (!isInput && e.key === "/") {
+      if (!isInput && !dialogOpen && e.key === "/") {
         e.preventDefault();
         setPaletteOpen(true);
+        return;
+      }
+      if (!isInput && !dialogOpen && e.key === "?") {
+        e.preventDefault();
+        setPaletteOpen(false);
+        setShortcutsOpen(true);
         return;
       }
       if (e.key === "Escape") {
@@ -291,12 +412,26 @@ function AdminShellInner({
     return ALL_PAGES.filter((p) => p.label.toLowerCase().includes(q));
   }, [searchQuery]);
 
-  const navigateFromPalette = (href: string) => {
+  const closePalette = () => {
     setPaletteOpen(false);
     setSearchQuery("");
     setSearchResults(null);
+  };
+
+  const navigateFromPalette = (href: string) => {
+    closePalette();
     router.push(href);
   };
+
+  const paletteActions = [
+    { label: "Switch theme", icon: isDark ? Sun : Moon, run: toggleTheme },
+    {
+      label: shouldPause ? "Play motion" : "Pause motion",
+      icon: shouldPause ? Play : Pause,
+      run: switchMotion,
+    },
+    { label: "Keyboard shortcuts", icon: Keyboard, run: () => setShortcutsOpen(true) },
+  ].filter((a) => a.label.toLowerCase().includes(searchQuery.trim().toLowerCase()));
 
   const isActive = (href: string) =>
     href === "/admin" ? pathname === "/admin" : pathname.startsWith(href);
@@ -371,7 +506,8 @@ function AdminShellInner({
           </button>
         </div>
 
-        <nav className="v2-nav" aria-label="Admin sections">
+        <nav ref={navRef} className="v2-nav" aria-label="Admin sections">
+          <span ref={pillRef} className="v2-pill" aria-hidden="true" />
           {NAV_GROUPS.map((group, idx) => (
             <div key={group.label || `group-${idx}`}>
               {group.label && <h2>{group.label}</h2>}
@@ -414,7 +550,7 @@ function AdminShellInner({
                       type="button"
                       className="flex-1 capitalize"
                       aria-pressed={pressed}
-                      onClick={() => applyTheme(m)}
+                      onClick={(e) => applyTheme(m, e.currentTarget)}
                     >
                       {m}
                     </button>
@@ -423,11 +559,22 @@ function AdminShellInner({
               </div>
               <button
                 type="button"
-                onClick={toggleMotion}
+                onClick={switchMotion}
                 className="flex min-h-[38px] items-center gap-2.5 rounded-lg px-2 text-left text-sm hover:bg-[var(--sunken)]"
               >
                 {shouldPause ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
                 <span>{shouldPause ? "Play motion" : "Pause motion"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMeOpen(false);
+                  setShortcutsOpen(true);
+                }}
+                className="flex min-h-[38px] items-center gap-2.5 rounded-lg px-2 text-left text-sm hover:bg-[var(--sunken)]"
+              >
+                <Keyboard className="h-4 w-4" />
+                <span>Keyboard shortcuts</span>
               </button>
               <Link
                 href="/"
@@ -484,7 +631,7 @@ function AdminShellInner({
           <button
             type="button"
             className="v2-icon-btn"
-            onClick={toggleMotion}
+            onClick={switchMotion}
             aria-pressed={shouldPause}
             aria-label={shouldPause ? "Play motion" : "Pause motion"}
             title={shouldPause ? "Play motion" : "Pause motion"}
@@ -493,6 +640,7 @@ function AdminShellInner({
           </button>
 
           <button
+            ref={themeButtonRef}
             type="button"
             className="v2-icon-btn"
             onClick={toggleTheme}
@@ -611,6 +759,32 @@ function AdminShellInner({
                 </div>
               )}
 
+              {paletteActions.length > 0 && (
+                <div className="mb-2">
+                  <p className="px-3 py-1 text-xs font-semibold text-[var(--muted)]">
+                    Actions
+                  </p>
+                  {paletteActions.map((a) => {
+                    const Icon = a.icon;
+                    return (
+                      <button
+                        key={a.label}
+                        type="button"
+                        onClick={() => {
+                          closePalette();
+                          a.run();
+                        }}
+                        className="flex min-h-[40px] w-full items-center gap-3 rounded-lg px-3 text-left hover:bg-[var(--sunken)]"
+                      >
+                        <Icon className="h-4 w-4 text-[var(--muted)]" />
+                        <span className="font-medium text-[var(--ink)]">{a.label}</span>
+                        <span className="ml-auto text-xs text-[var(--muted)]">Action</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               {searchQuery.trim() && searchResults && (
                 <div className="space-y-2 border-t border-[var(--rule)] pt-2">
                   {searchResults.feedback.length > 0 && (
@@ -690,6 +864,9 @@ function AdminShellInner({
           </div>
         </div>
       )}
+
+      <AdminShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <AdminToasts />
     </div>
   );
 }

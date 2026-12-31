@@ -1,9 +1,10 @@
 "use client";
 
-import React from "react";
+import React, { useRef } from "react";
 import Link from "next/link";
-import { motion } from "motion/react";
+import { motion, useInView } from "motion/react";
 import { Check, AlertCircle, ChevronRight } from "lucide-react";
+import { CountUp, PlayOnce } from "@/components/admin/admin-effects";
 import { useAdminMotion } from "@/components/admin/admin-motion-context";
 import type {
   DailySeriesPoint,
@@ -11,6 +12,10 @@ import type {
   FeedbackDailyPoint,
   GateRequirement,
 } from "@/lib/admin/queries";
+
+/** Staggers a row of bars without letting a long row take longer than a short one. */
+const barDelay = (index: number, total: number) =>
+  Math.round(index * Math.min(45, 900 / Math.max(1, total)));
 
 export function GateRing({
   gate,
@@ -21,6 +26,8 @@ export function GateRing({
 }) {
   const { shouldPause } = useAdminMotion();
   const quiet = still || shouldPause;
+  const ref = useRef<HTMLDivElement>(null);
+  const seen = useInView(ref, { once: true });
   const n = Math.max(1, gate.length);
   const met = gate.filter((p) => p.ok).length;
   const r = 60;
@@ -32,6 +39,7 @@ export function GateRing({
 
   return (
     <div
+      ref={ref}
       className="relative inline-flex h-[150px] w-[150px] shrink-0 items-center justify-center"
       role="img"
       aria-label={`${met} of ${gate.length} release requirements met`}
@@ -54,8 +62,8 @@ export function GateRing({
                     : "var(--rule-strong)"
               }
               initial={quiet ? false : { pathLength: 0, opacity: 0.25 }}
-              animate={{ pathLength: 1, opacity: 1 }}
-              transition={{ duration: 0.45, delay: quiet ? 0 : i * 0.06 }}
+              animate={quiet || seen ? { pathLength: 1, opacity: 1 } : undefined}
+              transition={quiet ? { duration: 0 } : { duration: 0.45, delay: i * 0.08 }}
             >
               <title>{`${p.short}: ${p.ok ? "met" : p.value}`}</title>
             </motion.path>
@@ -84,8 +92,9 @@ export function GoalGauge({ req }: { req: GateRequirement }) {
     <span className="hidden items-center gap-2 sm:flex" aria-hidden="true">
       <span className="relative h-2 w-28 overflow-hidden rounded-full bg-[var(--sunken)]">
         <span
-          className="absolute top-0 bottom-0 rounded-full"
+          className="v2-hbar absolute top-0 bottom-0 rounded-full"
           style={{
+            transformOrigin: at < 60 ? "right" : "left",
             left: `${left}%`,
             width: `${Math.max(4, width)}%`,
             background: req.ok
@@ -96,7 +105,7 @@ export function GoalGauge({ req }: { req: GateRequirement }) {
           }}
         />
         <span
-          className="absolute top-0 bottom-0 w-0.5 bg-[var(--ink)]/50"
+          className="absolute top-0 bottom-0 w-0.5 bg-[color:color-mix(in_srgb,var(--ink)_50%,transparent)]"
           style={{ left: "60%" }}
         />
       </span>
@@ -117,7 +126,7 @@ export function GateChecklist({
   return (
     <div className="flex flex-col gap-5 md:flex-row md:items-center">
       <GateRing gate={gate} still={still} />
-      <ul className="min-w-0 flex-1 divide-y divide-[var(--rule)]">
+      <PlayOnce as="ul" className="min-w-0 flex-1 divide-y divide-[var(--rule)]">
         {gate.map((req) => (
           <li
             key={req.id}
@@ -164,20 +173,12 @@ export function GateChecklist({
             </div>
           </li>
         ))}
-      </ul>
+      </PlayOnce>
     </div>
   );
 }
 
-export function Sparkline({
-  points,
-  still = false,
-}: {
-  points: DailySeriesPoint[];
-  still?: boolean;
-}) {
-  const { shouldPause } = useAdminMotion();
-  const quiet = still || shouldPause;
+export function Sparkline({ points }: { points: DailySeriesPoint[] }) {
   if (points.length === 0) return null;
   const max = Math.max(1, ...points.map((p) => p.count));
   const step = points.length > 1 ? 100 / (points.length - 1) : 100;
@@ -189,25 +190,26 @@ export function Sparkline({
   const d = `M${coords.join("L")}`;
 
   return (
-    <svg
-      viewBox="0 0 100 32"
-      preserveAspectRatio="none"
-      className="mt-2 h-8 w-full"
-      aria-hidden="true"
-    >
-      <path d={`${d}L100,32L0,32Z`} fill="var(--s1)" opacity={0.12} />
-      <motion.path
-        d={d}
-        fill="none"
-        stroke="var(--s1)"
-        strokeWidth={2}
-        vectorEffect="non-scaling-stroke"
-        strokeLinejoin="round"
-        initial={quiet ? false : { pathLength: 0 }}
-        animate={{ pathLength: 1 }}
-        transition={{ duration: 0.6 }}
-      />
-    </svg>
+    <PlayOnce>
+      <svg
+        viewBox="0 0 100 32"
+        preserveAspectRatio="none"
+        className="mt-2 h-8 w-full"
+        aria-hidden="true"
+      >
+        <path d={`${d}L100,32L0,32Z`} fill="var(--s1)" opacity={0.12} />
+        {/* Wiped, not dashed: dashes mis-measure a line that is stretched to fit. */}
+        <path
+          className="v2-line"
+          d={d}
+          fill="none"
+          stroke="var(--s1)"
+          strokeWidth={2}
+          vectorEffect="non-scaling-stroke"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </PlayOnce>
   );
 }
 
@@ -223,15 +225,16 @@ export function DailyBarChart({
   const max = Math.max(1, ...points.map((p) => p.count));
   return (
     <div role="img" aria-label={label} className="w-full">
-      <div className="flex h-36 items-end gap-[2px] border-b border-[var(--rule)] pb-1">
-        {points.map((p) => {
+      <PlayOnce className="flex h-36 items-end gap-[2px] border-b border-[var(--rule)] pb-1">
+        {points.map((p, i) => {
           const h = Math.max(p.count > 0 ? 6 : 2, (p.count / max) * 100);
           return (
             <div
               key={p.date}
               title={`${p.date}: ${p.count}`}
-              className="group relative flex-1 rounded-t-sm transition-opacity hover:opacity-80"
+              className="v2-bar group relative flex-1 rounded-t-sm transition-opacity hover:opacity-80"
               style={{
+                ["--d" as string]: barDelay(i, points.length),
                 height: `${h}%`,
                 background: p.count > 0 ? tone : "var(--rule)",
                 opacity: p.count > 0 ? 0.9 : 0.45,
@@ -239,7 +242,7 @@ export function DailyBarChart({
             />
           );
         })}
-      </div>
+      </PlayOnce>
       <div className="mt-1.5 flex justify-between font-mono text-[11px] text-[var(--muted)]">
         <span>{points[0]?.date || ""}</span>
         <span>Peak: {max}</span>
@@ -253,24 +256,26 @@ export function FeedbackFlowChart({ points }: { points: FeedbackDailyPoint[] }) 
   const max = Math.max(1, ...points.flatMap((p) => [p.opened, p.resolved]));
   return (
     <div role="img" aria-label="Daily feedback opened versus resolved" className="w-full">
-      <div className="flex h-36 items-end gap-1 border-b border-[var(--rule)] pb-1">
-        {points.map((p) => (
+      <PlayOnce className="flex h-36 items-end gap-1 border-b border-[var(--rule)] pb-1">
+        {points.map((p, i) => (
           <div
             key={p.date}
             title={`${p.date}: ${p.opened} opened, ${p.resolved} resolved`}
             className="flex flex-1 items-end justify-center gap-[1px] h-full"
           >
             <div
-              className="w-1/2 rounded-t-sm"
+              className="v2-bar w-1/2 rounded-t-sm"
               style={{
+                ["--d" as string]: barDelay(i, points.length),
                 height: `${Math.max(p.opened > 0 ? 6 : 1, (p.opened / max) * 100)}%`,
                 background: p.opened > 0 ? "var(--s1)" : "var(--rule)",
                 opacity: p.opened > 0 ? 0.9 : 0.35,
               }}
             />
             <div
-              className="w-1/2 rounded-t-sm"
+              className="v2-bar w-1/2 rounded-t-sm"
               style={{
+                ["--d" as string]: barDelay(i, points.length),
                 height: `${Math.max(p.resolved > 0 ? 6 : 1, (p.resolved / max) * 100)}%`,
                 background: p.resolved > 0 ? "var(--s2)" : "var(--rule)",
                 opacity: p.resolved > 0 ? 0.9 : 0.25,
@@ -278,7 +283,7 @@ export function FeedbackFlowChart({ points }: { points: FeedbackDailyPoint[] }) 
             />
           </div>
         ))}
-      </div>
+      </PlayOnce>
       <div className="mt-2 flex items-center justify-between text-xs text-[var(--muted)]">
         <span className="flex items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
@@ -309,8 +314,8 @@ export function DistributionBars({
     );
   }
   return (
-    <ul className="space-y-2.5">
-      {items.map((item) => (
+    <PlayOnce as="ul" className="space-y-2.5">
+      {items.map((item, i) => (
         <li key={item.label} className="space-y-1">
           <div className="flex items-center justify-between text-xs">
             <span className="truncate font-medium text-[var(--ink)]">{item.label}</span>
@@ -320,8 +325,9 @@ export function DistributionBars({
           </div>
           <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--sunken)]">
             <div
-              className="h-full rounded-full transition-all"
+              className="v2-hbar h-full rounded-full"
               style={{
+                ["--d" as string]: barDelay(i, items.length),
                 width: `${Math.max(2, (item.count / max) * 100)}%`,
                 background: tone,
               }}
@@ -329,7 +335,7 @@ export function DistributionBars({
           </div>
         </li>
       ))}
-    </ul>
+    </PlayOnce>
   );
 }
 
@@ -358,7 +364,7 @@ export function BetaFunnelRiver({
   const max = Math.max(1, funnel.invited, funnel.activated);
 
   return (
-    <div className="space-y-3" role="img" aria-label="Beta tester retention funnel">
+    <PlayOnce className="space-y-3" role="img" aria-label="Beta tester retention funnel">
       <svg viewBox="0 0 500 56" className="h-14 w-full" aria-hidden="true">
         {stages.map((s, i) => {
           const w = 96;
@@ -368,6 +374,8 @@ export function BetaFunnelRiver({
           return (
             <rect
               key={s.label}
+              className="v2-stage"
+              style={{ ["--i" as string]: i }}
               x={x}
               y={y}
               width={w}
@@ -393,15 +401,15 @@ export function BetaFunnelRiver({
         {stages.map((s) => (
           <div
             key={s.label}
-            className="rounded-md border border-[var(--rule)] bg-[var(--sunken)]/50 px-2.5 py-2"
+            className="rounded-md border border-[var(--rule)] bg-[color:color-mix(in_srgb,var(--sunken)_50%,transparent)] px-2.5 py-2"
           >
             <div className="font-mono text-base font-medium text-[var(--ink)]">
-              {s.count}
+              <CountUp value={s.count} />
             </div>
             <div className="text-[11px] text-[var(--muted)]">{s.label}</div>
           </div>
         ))}
       </div>
-    </div>
+    </PlayOnce>
   );
 }
