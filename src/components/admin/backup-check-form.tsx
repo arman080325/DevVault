@@ -21,12 +21,12 @@ async function send(payload: Record<string, unknown>) {
 }
 
 const RESULTS = {
-  found: { label: "Last night's backup is there", status: "verified", restoreReady: false, record: "Backup seen in Supabase" },
+  found: { label: "Last night's backup is there", status: "verified", restoreReady: false, record: "Backup seen in GitHub Actions" },
   tested: { label: "I restored one and it worked", status: "verified", restoreReady: true, record: "Restore tested" },
   missing: { label: "There is no recent backup", status: "failed", restoreReady: false, record: "No recent backup found" },
 } as const;
 
-/** Records what an administrator saw in Supabase. DevVault cannot see its own backups. */
+/** Records what an administrator saw. The nightly backup runs in GitHub Actions, outside this app. */
 export function BackupCheckForm({ onSaved }: { onSaved: () => void }) {
   const toast = useAdminToast();
   const [result, setResult] = useState<keyof typeof RESULTS>("found");
@@ -56,7 +56,7 @@ export function BackupCheckForm({ onSaved }: { onSaved: () => void }) {
     <form onSubmit={save} className="mb-4 space-y-2">
       <div className="flex flex-wrap items-end gap-2">
         <label className="min-w-[200px] flex-1 space-y-1 text-[13px]">
-          <span className="font-medium">What you found in Supabase</span>
+          <span className="font-medium">What you found in GitHub Actions</span>
           <select value={result} onChange={(e) => setResult(e.target.value as keyof typeof RESULTS)} className="w-full">
             {Object.entries(RESULTS).map(([id, r]) => (
               <option key={id} value={id}>{r.label}</option>

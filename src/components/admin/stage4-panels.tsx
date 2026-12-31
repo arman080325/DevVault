@@ -449,7 +449,7 @@ export function Stage4Panels({
             </div>
           ) : stage4.backups.records.length === 0 ? (
             <p className="text-xs text-[var(--muted)]">
-              No backup check recorded yet. Restores are done in Supabase, never from this page.
+              No backup check recorded yet. Restores follow docs/BACKUPS.md, never this page.
             </p>
           ) : (
             <ul className="space-y-2 text-xs">

@@ -429,8 +429,8 @@ export async function getStage4Overview(
         backupsStatus === "error"
           ? backupsError || "Unable to read backup metadata."
           : backupsStatus === "configured"
-            ? "Checks an administrator recorded after looking at the backups in Supabase."
-            : "Supabase does not report its backups to DevVault. Look in Supabase, then record what you found.",
+            ? "Checks an administrator recorded after looking at the nightly backup."
+            : "A nightly backup goes to Cloudflare R2. This page cannot see it: open Production backup in GitHub Actions, then record what you found.",
     },
   };
 }
