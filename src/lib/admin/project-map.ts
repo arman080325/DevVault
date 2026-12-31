@@ -32,13 +32,13 @@ export interface ProjectRepoFacts {
 }
 
 export const REPO_FACTS: ProjectRepoFacts = {
-  commit: "f9fe148",
-  lines: 47714,
-  files: 179,
-  components: 62,
-  apiRoutes: 21,
-  migrations: 24,
-  docs: 79,
+  commit: "7079ea8",
+  lines: 57368,
+  files: 227,
+  components: 82,
+  apiRoutes: 27,
+  migrations: 31,
+  docs: 92,
   ciScripts: 28,
 };
 
