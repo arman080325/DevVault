@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { flushSync } from "react-dom";
 
 export interface ThemeTransitionParams {
   nextTheme: "light" | "dark";
@@ -75,8 +76,6 @@ export async function executeThemeTransition({
         )
       : 1000;
 
-  // Mark transition on document element
-  document.documentElement.classList.add("theme-transitioning");
   document.documentElement.setAttribute("data-theme-transitioning", "true");
 
   // Modern browsers supporting the View Transitions API
@@ -85,9 +84,13 @@ export async function executeThemeTransition({
     "startViewTransition" in document &&
     typeof (document as any).startViewTransition === "function"
   ) {
+    // The reveal is the only thing that moves: while it runs, this class stops every element
+    // (and the animated background) from fading to its new colour on its own
+    document.documentElement.classList.add("theme-revealing");
     try {
       const transition = (document as any).startViewTransition(() => {
-        applyTheme();
+        // React has to finish before the browser captures the new theme
+        flushSync(applyTheme);
       });
 
       await transition.ready;
@@ -100,8 +103,8 @@ export async function executeThemeTransition({
           ],
         },
         {
-          duration: 650,
-          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          duration: 600,
+          easing: "cubic-bezier(0.45, 0, 0.2, 1)",
           pseudoElement: "::view-transition-new(root)",
         }
       );
@@ -111,12 +114,13 @@ export async function executeThemeTransition({
       // Fallback if view transition is canceled or fails
       applyTheme();
     } finally {
-      document.documentElement.classList.remove("theme-transitioning");
+      document.documentElement.classList.remove("theme-revealing");
       document.documentElement.removeAttribute("data-theme-transitioning");
       onEnd?.();
     }
   } else {
     // Graceful CSS crossfade fallback for browsers without View Transitions
+    document.documentElement.classList.add("theme-transitioning");
     applyTheme();
     setTimeout(() => {
       document.documentElement.classList.remove("theme-transitioning");
