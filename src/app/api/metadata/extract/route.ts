@@ -17,6 +17,15 @@ import {
   metadataRateLimiter,
 } from '@/lib/metadata';
 import { authenticateMetadataRequest } from '@/lib/metadata/auth-config';
+import {
+  failedLookup,
+  isCachedLookup,
+  lookupOutcome,
+  type LookupProvider,
+  lookupProvider,
+  recordLookup,
+  shouldCountRateLimit,
+} from '@/lib/metadata/usage-log';
 import { hashCorrelationId } from '@/lib/observability/redaction';
 import {
   captureOperationalException,
@@ -50,6 +59,8 @@ export async function POST(req: NextRequest) {
   const requestId = resolveRequestId(req);
   const route = '/api/metadata/extract';
   let correlationHash: string | undefined;
+  let lookup: { provider: LookupProvider | null; fromCache: boolean; startedAt: number } | null =
+    null;
 
   try {
     // 1. Authenticate Request (server-side decision; fails closed on missing config)
@@ -107,6 +118,9 @@ export async function POST(req: NextRequest) {
         durationMs: Date.now() - startedAt,
         metadata: { statusCode: 429, correlationHash },
       });
+      if (shouldCountRateLimit(userId)) {
+        recordLookup({ outcome: 'limited', duration_ms: Date.now() - startedAt });
+      }
       return NextResponse.json(
         {
           error: 'Too Many Requests',
@@ -180,6 +194,12 @@ export async function POST(req: NextRequest) {
       metadata: { targetOrigin: url, correlationHash },
     });
 
+    lookup = {
+      provider: lookupProvider(url),
+      fromCache: !skipCache && isCachedLookup(url),
+      startedAt: Date.now(),
+    };
+
     // 4. Extract Metadata with shared request signal and global deadline
     const metadata = await metadataExtractor.extract(url, {
       skipCache,
@@ -201,6 +221,13 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    recordLookup({
+      provider: lookup.provider,
+      outcome: lookupOutcome(metadata),
+      duration_ms: Date.now() - lookup.startedAt,
+      from_cache: lookup.fromCache,
+    });
+
     return NextResponse.json(
       {
         success: true,
@@ -212,6 +239,16 @@ export async function POST(req: NextRequest) {
       }
     );
   } catch (err: unknown) {
+    const failure = lookup && failedLookup(err);
+    if (lookup && failure) {
+      recordLookup({
+        provider: lookup.provider,
+        outcome: failure.outcome,
+        error_code: failure.errorCode,
+        duration_ms: Date.now() - lookup.startedAt,
+      });
+    }
+
     // 5. Handle Known Sanitized Metadata, Network, Timeout, Cancel, and SSRF Errors
     if (err instanceof MetadataError) {
       const durationMs = Date.now() - startedAt;
