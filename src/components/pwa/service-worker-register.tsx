@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { emitTelemetry } from "@/lib/observability/telemetry";
 
 export function ServiceWorkerRegister() {
   const [hasUpdate, setHasUpdate] = useState(false);
   const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
+  const updateRequested = useRef(false);
 
   useEffect(() => {
     // 1. Strictly production-only registration (do not register in development to preserve hot reload)
@@ -19,9 +20,16 @@ export function ServiceWorkerRegister() {
     }
 
     let refreshing = false;
+    let hadController = Boolean(navigator.serviceWorker.controller);
 
     // Handle controller change safely without reload loops
     const handleControllerChange = () => {
+      // The first worker taking over isn't an update, and reloading would lose what's on screen.
+      // After a forced refresh there's no controller either, so an update they asked for still reloads
+      if (!hadController && !updateRequested.current) {
+        hadController = true;
+        return;
+      }
       if (refreshing) return;
       refreshing = true;
       window.location.reload();
@@ -81,6 +89,7 @@ export function ServiceWorkerRegister() {
 
   const handleApplyUpdate = () => {
     if (waitingWorker) {
+      updateRequested.current = true;
       waitingWorker.postMessage({ type: "SKIP_WAITING" });
     }
   };

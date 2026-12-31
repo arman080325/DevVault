@@ -6,6 +6,7 @@ import { ResourceArt, ResourceKind } from "@/components/resources/resource-art";
 import { FigmaResource, CollectionItem } from "@/data/figmaResources";
 import { type Session } from "@supabase/supabase-js";
 import { NormalizedMetadata } from "@/lib/metadata/types";
+import { linkNotice } from "@/lib/metadata/link-notice";
 
 export const CANONICAL_CATEGORIES = [
   "Frontend",
@@ -299,16 +300,10 @@ export function QuickCaptureModal({
           }
 
           // Warnings and status
+          setExtractionWarning(linkNotice(data));
           if (data.extractionStatus === "manual_required") {
-            setExtractionWarning(
-              data.warnings?.[0] ||
-                "Restricted access detected. Verify or adjust details manually."
-            );
             setExtractionSource("manual required");
           } else {
-            if (data.warnings && data.warnings.length > 0) {
-              setExtractionWarning(data.warnings[0]);
-            }
             setExtractionSource(
               data.platform !== "WEBSITE"
                 ? `${data.platform.toLowerCase()}`
@@ -327,10 +322,7 @@ export function QuickCaptureModal({
           setExtractionWarning("Rate limit reached. Enter details manually or wait a moment.");
           setExtractionSource("manual / local");
         } else {
-          const errJson = await res.json().catch(() => ({}));
-          setExtractionWarning(
-            errJson.message || "Live extraction unavailable. You can enter details manually."
-          );
+          setExtractionWarning(linkNotice({ extractionStatus: "failed" }));
           setExtractionSource("manual / local");
         }
       } catch (err: unknown) {

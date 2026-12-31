@@ -17,7 +17,7 @@ export interface RecoveryErrorSnapshot {
 }
 
 export const SANITIZED_RECOVERY_ERROR_MESSAGE =
-  "This password reset link has expired or is invalid. Request a new password reset email to continue.";
+  "This email link has expired or was already used. If you were resetting your password, request a new link below.";
 
 const KNOWN_ERROR_CODES = new Set<SafeRecoveryErrorCode>([
   "access_denied",

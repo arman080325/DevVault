@@ -903,8 +903,8 @@ html.dark .devvault-lightfall-overlay,
   min-width: 0;
   min-height: 100vh;
   margin-left: 0;
+  /* No z-index here: it would trap the dialogs inside under the mobile bottom bar */
   position: relative;
-  z-index: 1;
 }
 
 @media (min-width: 768px) {
@@ -6266,7 +6266,8 @@ html.dark .save-toast button:hover {
    ========================================================================== */
 .vault-sync-toast {
   position: fixed;
-  z-index: 100;
+  /* Below the bottom bar (30) and dialogs (50+), so it never covers their buttons */
+  z-index: 29;
   bottom: 24px;
   right: 24px;
   width: 400px;
@@ -7103,6 +7104,13 @@ html.dark .vault-sync-toast-icon.danger {
     width: 100%;
   }
 
+  /* The buttons sit on the left here, so their menus open from the left too */
+  .settings-dropdown-menu {
+    left: 0;
+    right: auto;
+    max-width: calc(100vw - 36px);
+  }
+
   .danger-row {
     flex-direction: column;
     align-items: flex-start;
@@ -7135,6 +7143,7 @@ html.dark .vault-sync-toast-icon.danger {
     width: 40px;
     min-height: 40px;
     padding: 0;
+    gap: 0;
     justify-content: center;
     font-size: 0;
   }
@@ -7483,6 +7492,31 @@ html.dark .vault-sync-toast-icon.danger {
   }
 }
 
+/* Sign In gets smaller on phones so the full logo always has room beside the search button */
+@media (max-width: 430px) {
+  .topbar .top-signin-btn svg {
+    display: none;
+  }
+}
+
+@media (max-width: 359.98px) {
+  .topbar .top-actions>button.top-signin-btn {
+    width: 34px !important;
+    min-width: 34px;
+    height: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .topbar .top-signin-btn svg {
+    display: block;
+  }
+
+  .topbar .top-signin-btn span {
+    display: none;
+  }
+}
+
 @media (max-width: 380px) {
   .topbar {
     padding: 0 8px;
@@ -7491,10 +7525,6 @@ html.dark .vault-sync-toast-icon.danger {
 
   .mobile-topbar-left {
     gap: 6px;
-  }
-
-  .mobile-brand .brand-wordmark {
-    display: none;
   }
 
   .top-actions {

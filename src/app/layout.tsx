@@ -90,7 +90,7 @@ export default function RootLayout({
                     kind: 'recovery_error',
                     code: safeCode,
                     linkingConflict: linkingConflict,
-                    message: 'This password reset link has expired or is invalid. Request a new password reset email to continue.'
+                    message: 'This email link has expired or was already used. If you were resetting your password, request a new link below.'
                   };
                   window.__devvaultRecoveryError = payload;
                   try { sessionStorage.setItem('devvault-recovery-error', JSON.stringify(payload)); } catch (e) {}
