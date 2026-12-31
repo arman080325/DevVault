@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { AlertCircle, Download } from "lucide-react";
+import { ErrorNote, loadErrorText } from "@/components/admin/admin-page";
+import { Download } from "lucide-react";
 
 interface AuditEntry {
   id: number;
@@ -13,19 +14,21 @@ interface AuditEntry {
 }
 
 export default function AdminAuditPage() {
-  const [entries, setEntries] = useState<AuditEntry[]>([]);
+  const [entries, setEntries] = useState<AuditEntry[] | null>(null);
+  const [total, setTotal] = useState(0);
   const [migrationPending, setMigrationPending] = useState(false);
   const [area, setArea] = useState("all");
   const [q, setQ] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(() => {
+  const load = useCallback((signal: AbortSignal) => {
     const params = new URLSearchParams();
     if (area !== "all") params.set("area", area);
     if (q.trim()) params.set("q", q.trim());
     fetch(`/api/admin/audit?${params.toString()}`, {
       credentials: "same-origin",
       cache: "no-store",
+      signal,
     })
       .then(async (res) => {
         if (!res.ok) throw new Error("Unable to load audit log.");
@@ -33,14 +36,25 @@ export default function AdminAuditPage() {
       })
       .then((json) => {
         setEntries(json.entries || []);
+        setTotal(json.total ?? 0);
         setMigrationPending(Boolean(json.migrationPending));
+        setError(null);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load."));
+      .catch((err) => {
+        if (signal.aborted) return;
+        setError(loadErrorText(err, "Failed to load."));
+      });
   }, [area, q]);
 
+  // Waits for a pause in typing, and drops an answer that a newer search replaced.
   useEffect(() => {
-    load();
-  }, [load]);
+    const controller = new AbortController();
+    const timer = setTimeout(() => load(controller.signal), q ? 200 : 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [load, q]);
 
   return (
     <div className="space-y-5">
@@ -61,17 +75,12 @@ export default function AdminAuditPage() {
       </div>
 
       {migrationPending && (
-        <div role="status" className="rounded-lg border border-[var(--warn)]/30 bg-[var(--warn-bg)] px-4 py-3 text-xs text-[var(--warn)]">
+        <div role="status" className="rounded-lg border border-[color:color-mix(in_srgb,var(--warn)_30%,transparent)] bg-[var(--warn-bg)] px-4 py-3 text-xs text-[var(--warn)]">
           The <code className="font-mono">public.admin_audit_log</code> migration has not been applied yet on this database. Apply <code className="font-mono">20261223000000_create_admin_console_foundation.sql</code> to enable persistent audit history.
         </div>
       )}
 
-      {error && (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]">
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
+      <ErrorNote message={error} onRetry={() => load(new AbortController().signal)} />
 
       <div className="flex flex-wrap gap-2">
         <input
@@ -100,7 +109,7 @@ export default function AdminAuditPage() {
 
       <div className="v2-glass-card overflow-x-auto p-0">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-[var(--rule)] bg-[var(--sunken)]/50 text-[var(--muted)]">
+          <thead className="border-b border-[var(--rule)] bg-[color:color-mix(in_srgb,var(--sunken)_50%,transparent)] text-[var(--muted)]">
             <tr>
               <th className="px-4 py-2.5 font-medium">When</th>
               <th className="px-4 py-2.5 font-medium">Actor</th>
@@ -110,15 +119,23 @@ export default function AdminAuditPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--rule)]">
-            {entries.length === 0 ? (
+            {entries === null ? (
               <tr>
                 <td colSpan={5} className="px-4 py-6 text-center text-[var(--muted)]">
-                  No audit entries recorded yet.
+                  {error ? "The log could not be loaded." : "Loading the log…"}
+                </td>
+              </tr>
+            ) : entries.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="px-4 py-6 text-center text-[var(--muted)]">
+                  {q.trim() || area !== "all"
+                    ? "No actions match. Try another area or search."
+                    : "No audit entries recorded yet."}
                 </td>
               </tr>
             ) : (
               entries.map((e) => (
-                <tr key={e.id} className="hover:bg-[var(--sunken)]/30">
+                <tr key={e.id} className="hover:bg-[color:color-mix(in_srgb,var(--sunken)_30%,transparent)]">
                   <td className="px-4 py-2.5 font-mono text-[var(--muted)]">
                     {e.created_at.slice(0, 19).replace("T", " ")}
                   </td>
@@ -136,6 +153,11 @@ export default function AdminAuditPage() {
           </tbody>
         </table>
       </div>
+      {entries !== null && total > entries.length && (
+        <p className="text-xs text-[var(--muted)]">
+          Showing the newest {entries.length} of {total.toLocaleString()}. Search and Export CSV cover all of them.
+        </p>
+      )}
     </div>
   );
 }

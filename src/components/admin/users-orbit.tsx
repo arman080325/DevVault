@@ -43,15 +43,20 @@ export function getWorthWinningBack(users: OrbitUserItem[], nowMs = Date.now()):
     .sort((a, b) => b.resource_count - a.resource_count);
 }
 
+/** Someone who has just joined is new, not gone: with no activity yet, they are placed by the day they joined. */
+function daysAway(user: OrbitUserItem, nowMs: number): number | null {
+  return daysSinceActivity(user.last_active_at ?? user.created_at, nowMs);
+}
+
 function orbitRadiusRatio(daysAway: number | null): number {
   const clamped = daysAway === null ? 45 : Math.min(daysAway, 45);
   return 0.13 + 0.87 * Math.sqrt(clamped / 45);
 }
 
 function formatActivityLabel(lastActiveAt: string | null, nowMs = Date.now()): string {
-  if (!lastActiveAt) return "No recorded activity_events";
+  if (!lastActiveAt) return "No activity yet";
   const ts = new Date(lastActiveAt).getTime();
-  if (!Number.isFinite(ts)) return "No recorded activity_events";
+  if (!Number.isFinite(ts)) return "No activity yet";
   const activityUtcDay = new Date(ts).toISOString().slice(0, 10);
   const todayUtcDay = new Date(nowMs).toISOString().slice(0, 10);
   if (activityUtcDay === todayUtcDay) return "Active today (UTC)";
@@ -111,7 +116,7 @@ export function UsersOrbit({ users, selectedUserId, onSelectUser }: UsersOrbitPr
       { label: "Active <= 4d", count: active4d, pct: (active4d / max) * 100, color: "var(--s1)" },
       { label: "5-14d ago", count: active14d, pct: (active14d / max) * 100, color: "var(--s2)" },
       { label: "> 14d ago", count: quiet45d, pct: (quiet45d / max) * 100, color: "var(--s3)" },
-      { label: "No activity events", count: noActivity, pct: (noActivity / max) * 100, color: "var(--rule-strong)" },
+      { label: "No activity yet", count: noActivity, pct: (noActivity / max) * 100, color: "var(--rule-strong)" },
     ];
   }, [users, nowMs]);
 
@@ -122,7 +127,7 @@ export function UsersOrbit({ users, selectedUserId, onSelectUser }: UsersOrbitPr
           <div>
             <h2>Who is here, who is drifting away</h2>
             <p>
-              Positioned from real <code className="font-mono">activity_events.created_at</code> (never <code className="font-mono">profiles.updated_at</code>).
+              By each person&apos;s last activity, or the day they joined if they have none yet.
             </p>
           </div>
           <div className="v2-seg" role="group" aria-label="Users visualization mode">
@@ -165,7 +170,7 @@ export function UsersOrbit({ users, selectedUserId, onSelectUser }: UsersOrbitPr
         </div>
 
         {viewMode === "orbit" && users.length < ORBIT_MIN_USERS ? (
-          <div className="rounded-xl border border-[var(--rule)] bg-[var(--sunken)]/55 p-4 text-xs">
+          <div className="rounded-xl border border-[var(--rule)] bg-[color:color-mix(in_srgb,var(--sunken)_55%,transparent)] p-4 text-xs">
             <p className="font-semibold text-[var(--ink)]">
               Orbit requires at least {ORBIT_MIN_USERS} users ({users.length} currently matched)
             </p>
@@ -229,7 +234,7 @@ export function UsersOrbit({ users, selectedUserId, onSelectUser }: UsersOrbitPr
               <foreignObject x={0} y={0} width={width} height={height}>
                 <div className="v2-orb-layer">
                   {users.map((u, idx) => {
-                    const days = daysSinceActivity(u.last_active_at, nowMs);
+                    const days = daysAway(u, nowMs);
                     const angle = idx * 2.399963;
                     const q = orbitRadiusRatio(days);
                     const x = cx + Math.cos(angle) * rx * q;
@@ -293,7 +298,7 @@ export function UsersOrbit({ users, selectedUserId, onSelectUser }: UsersOrbitPr
               ))}
             </svg>
             <p className="mt-2 text-xs text-[var(--muted)]">
-              Center: active today. Further out: longer since last <code className="font-mono">activity_events</code>. Larger dots saved more links.
+              Center: active today. Further out: longer since their last activity. Larger dots saved more links.
             </p>
           </div>
         )}
@@ -318,7 +323,7 @@ export function UsersOrbit({ users, selectedUserId, onSelectUser }: UsersOrbitPr
               {winBackList.slice(0, 6).map((u) => (
                 <li
                   key={u.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-[var(--rule)] bg-[var(--sunken)]/50 px-3 py-2 text-xs"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-[var(--rule)] bg-[color:color-mix(in_srgb,var(--sunken)_50%,transparent)] px-3 py-2 text-xs"
                 >
                   <div className="min-w-0">
                     <p className="truncate font-medium text-[var(--ink)]">

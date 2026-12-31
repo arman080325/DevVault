@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { AlertCircle, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
+import { ErrorNote, loadErrorText, sendChange } from "@/components/admin/admin-page";
 import { FlipGroup } from "@/components/admin/admin-effects";
 import { useAdminToast } from "@/components/admin/admin-toast";
 
@@ -13,18 +14,19 @@ interface UserRow {
 }
 
 export default function AdminAccessPage() {
-  const [users, setUsers] = useState<UserRow[]>([]);
+  const [users, setUsers] = useState<UserRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const toast = useAdminToast();
 
   const load = useCallback(() => {
+    setError(null);
     fetch("/api/admin/users", { credentials: "same-origin", cache: "no-store" })
       .then(async (res) => {
         if (!res.ok) throw new Error("Unable to load access list.");
         return res.json();
       })
       .then((json) => setUsers(json.items || []))
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load."));
+      .catch((err) => setError(loadErrorText(err, "Failed to load.")));
   }, []);
 
   useEffect(() => {
@@ -37,15 +39,9 @@ export default function AdminAccessPage() {
     isUndo = false
   ): Promise<void> => {
     setError(null);
-    const res = await fetch("/api/admin/access", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId, action }),
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok) {
-      setError(json?.message || "Unable to update role.");
+    const sent = await sendChange("/api/admin/access", "POST", { userId, action }, "Unable to update role.");
+    if (!sent.ok) {
+      setError(sent.message);
       if (isUndo) toast("Undo did not go through");
       return;
     }
@@ -58,8 +54,8 @@ export default function AdminAccessPage() {
     load();
   };
 
-  const admins = users.filter((u) => u.is_admin);
-  const members = users.filter((u) => !u.is_admin);
+  const admins = (users ?? []).filter((u) => u.is_admin);
+  const members = (users ?? []).filter((u) => !u.is_admin);
 
   return (
     <div className="space-y-5">
@@ -72,12 +68,11 @@ export default function AdminAccessPage() {
         </div>
       </div>
 
-      {error && (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]">
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{error}</span>
-        </div>
+      <ErrorNote message={error} onRetry={load} />
+      {users === null && !error && (
+        <p role="status" className="text-xs text-[var(--muted)]">Loading accounts…</p>
       )}
+      {users !== null && (
       <FlipGroup className="space-y-5">
       <section className="v2-glass-card overflow-hidden p-0">
         <div className="flex items-center gap-2 border-b border-[var(--rule)] px-4 py-3">
@@ -94,7 +89,7 @@ export default function AdminAccessPage() {
               <button
                 type="button"
                 onClick={() => changeRole(u.id, "revoke")}
-                className="rounded border border-[var(--bad)]/40 px-2.5 py-1 font-medium text-[var(--bad)] hover:bg-[var(--bad-bg)]"
+                className="rounded border border-[color:color-mix(in_srgb,var(--bad)_40%,transparent)] px-2.5 py-1 font-medium text-[var(--bad)] hover:bg-[var(--bad-bg)]"
               >
                 Revoke
               </button>
@@ -130,6 +125,7 @@ export default function AdminAccessPage() {
         </ul>
       </section>
       </FlipGroup>
+      )}
     </div>
   );
 }

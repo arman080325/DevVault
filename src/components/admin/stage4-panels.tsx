@@ -128,9 +128,15 @@ function sectionBadgeLabel(status: Stage4SectionStatus): string {
 export function Stage4Panels({
   stage4,
   onRefresh,
+  show = "all",
+  backupActions,
 }: {
   stage4: Stage4Payload;
   onRefresh: () => void;
+  /** System health shows the limits; Backups and keys shows the rest. */
+  show?: "all" | "limits" | "backups";
+  /** Controls that record a backup check, placed above the list. */
+  backupActions?: React.ReactNode;
 }) {
   const [editingQuotas, setEditingQuotas] = useState(false);
   const [quotaDraft, setQuotaDraft] = useState<Record<string, string>>({});
@@ -247,6 +253,7 @@ export function Stage4Panels({
 
   return (
     <div className="space-y-4">
+      {show !== "backups" && (
       <section className="v2-glass-card" aria-labelledby="stage4-limits-heading">
         <div className="v2-panel-head">
           <div>
@@ -283,7 +290,7 @@ export function Stage4Panels({
         {stage4.limitsError && (
           <div
             role="alert"
-            className="mb-3 flex items-center gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]"
+            className="mb-3 flex items-center gap-2 rounded-lg border border-[color:color-mix(in_srgb,var(--bad)_30%,transparent)] bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]"
           >
             <AlertCircle className="h-3.5 w-3.5 shrink-0" />
             <span>{stage4.limitsError}</span>
@@ -295,8 +302,8 @@ export function Stage4Panels({
             role={quotaMessage.kind === "err" ? "alert" : "status"}
             className={`mb-3 flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
               quotaMessage.kind === "err"
-                ? "border-[var(--bad)]/30 bg-[var(--bad-bg)] text-[var(--bad)]"
-                : "border-[var(--good)]/30 bg-[var(--good-bg)] text-[var(--good)]"
+                ? "border-[color:color-mix(in_srgb,var(--bad)_30%,transparent)] bg-[var(--bad-bg)] text-[var(--bad)]"
+                : "border-[color:color-mix(in_srgb,var(--good)_30%,transparent)] bg-[var(--good-bg)] text-[var(--good)]"
             }`}
           >
             {quotaMessage.kind === "err" ? (
@@ -403,7 +410,7 @@ export function Stage4Panels({
                     {item.max !== null ? `${item.max.toLocaleString()} ${item.unit}` : "unconfigured"}
                     {item.projected !== null && (
                       <span className="block text-[11px] text-[var(--muted)]">
-                        est. (+15%): {item.projected.toLocaleString()} {item.unit}
+                        in 30 days at this pace: {item.projected.toLocaleString()} {item.unit}
                       </span>
                     )}
                   </div>
@@ -413,7 +420,9 @@ export function Stage4Panels({
           </ul>
         )}
       </section>
+      )}
 
+      {show !== "limits" && (
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section className="v2-glass-card" aria-labelledby="stage4-backups-heading">
           <div className="v2-panel-head">
@@ -424,21 +433,23 @@ export function Stage4Panels({
               <p>{stage4.backups.note}</p>
             </div>
             <span className={`admin-badge ${sectionBadgeClass(stage4.backups.status)}`}>
-              {sectionBadgeLabel(stage4.backups.status)}
+              {stage4.backups.status === "configured" ? "checked" : stage4.backups.status === "error" ? "error" : "never checked"}
             </span>
           </div>
+
+          {backupActions}
 
           {stage4.backups.status === "error" ? (
             <div
               role="alert"
-              className="flex items-center gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]"
+              className="flex items-center gap-2 rounded-lg border border-[color:color-mix(in_srgb,var(--bad)_30%,transparent)] bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]"
             >
               <AlertCircle className="h-3.5 w-3.5 shrink-0" />
               <span>{stage4.backups.error || "Unable to load backup metadata."}</span>
             </div>
           ) : stage4.backups.records.length === 0 ? (
             <p className="text-xs text-[var(--muted)]">
-              No backup verification records recorded in <code className="font-mono">app_settings</code>. Live restore execution is disabled in-app.
+              No backup check recorded yet. Restores are done in Supabase, never from this page.
             </p>
           ) : (
             <ul className="space-y-2 text-xs">
@@ -462,7 +473,7 @@ export function Stage4Panels({
                           : "admin-badge-warn"
                     }`}
                   >
-                    {rec.status}
+                    {rec.status === "verified" && rec.restoreReady ? "restore tested" : rec.status}
                   </span>
                 </li>
               ))}
@@ -490,7 +501,7 @@ export function Stage4Panels({
             {previewError && (
               <div
                 role="alert"
-                className="flex items-center gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]"
+                className="flex items-center gap-2 rounded-lg border border-[color:color-mix(in_srgb,var(--bad)_30%,transparent)] bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]"
               >
                 <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                 <span>{previewError}</span>
@@ -594,6 +605,7 @@ export function Stage4Panels({
           </div>
         </section>
       </div>
+      )}
     </div>
   );
 }

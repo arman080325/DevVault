@@ -4,7 +4,8 @@ import React, { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, ArrowRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import { ErrorNote, loadErrorText } from "@/components/admin/admin-page";
 import { CountUp } from "@/components/admin/admin-effects";
 import { FindingPicture } from "@/components/admin/finding-picture";
 import type { AdminOverviewData } from "@/lib/admin/queries";
@@ -32,6 +33,7 @@ export default function AdminOverviewPage() {
   const [data, setData] = useState<AdminOverviewData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -52,7 +54,7 @@ export default function AdminOverviewPage() {
         if (active) setData(json);
       })
       .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : "Failed to load overview.");
+        if (active) setError(loadErrorText(err, "Failed to load overview."));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -60,7 +62,7 @@ export default function AdminOverviewPage() {
     return () => {
       active = false;
     };
-  }, [range]);
+  }, [range, attempt]);
 
   return (
     <div className="space-y-6">
@@ -85,15 +87,7 @@ export default function AdminOverviewPage() {
         </div>
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-xl border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-4 py-3 text-sm text-[var(--bad)]"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
+      <ErrorNote message={error} onRetry={() => setAttempt((n) => n + 1)} />
 
       {loading && !data && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -104,6 +98,12 @@ export default function AdminOverviewPage() {
             />
           ))}
         </div>
+      )}
+
+      {data?.truncated && (
+        <p role="status" className="text-xs text-[var(--warn)]">
+          Some totals are partial: one scan reads at most 50,000 rows.
+        </p>
       )}
 
       {data && (
@@ -179,7 +179,7 @@ export default function AdminOverviewPage() {
                     <li key={item.id}>
                       <Link
                         href={item.href}
-                        className="flex items-start justify-between gap-3 rounded-xl border border-[var(--rule)] bg-[var(--sunken)]/55 px-3 py-2.5 transition-colors hover:border-[var(--accent)]/40"
+                        className="flex items-start justify-between gap-3 rounded-xl border border-[var(--rule)] bg-[color:color-mix(in_srgb,var(--sunken)_55%,transparent)] px-3 py-2.5 transition-colors hover:border-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]"
                       >
                         <div className="min-w-0">
                           <p className="text-xs font-semibold text-[var(--ink)]">
@@ -285,7 +285,7 @@ export default function AdminOverviewPage() {
           {data.unavailableMetrics.length > 0 && (
             <section className="v2-glass-card">
               <p className="text-xs font-semibold text-[var(--ink)]">
-                Metrics not yet instrumented
+                Not measured
               </p>
               <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-[var(--muted)]">
                 {data.unavailableMetrics.map((m) => (

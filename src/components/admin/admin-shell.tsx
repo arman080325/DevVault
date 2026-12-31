@@ -18,9 +18,13 @@ import {
   BarChart3,
   Bell,
   FileText,
+  Gauge,
+  HardDrive,
   HeartPulse,
   Inbox,
   Keyboard,
+  Link2,
+  Mail,
   Map as MapIcon,
   Menu,
   Moon,
@@ -64,6 +68,7 @@ const NAV_GROUPS = [
     items: [
       { href: "/admin/feedback", label: "Feedback", icon: Inbox },
       { href: "/admin/testers", label: "Beta testers", icon: UserPlus },
+      { href: "/admin/emails", label: "Emails", icon: Mail },
     ],
   },
   {
@@ -71,6 +76,8 @@ const NAV_GROUPS = [
     items: [
       { href: "/admin/users", label: "Users", icon: Users },
       { href: "/admin/insights", label: "Library insights", icon: BarChart3 },
+      { href: "/admin/metadata", label: "Link metadata", icon: Link2 },
+      { href: "/admin/speed", label: "Page speed", icon: Gauge },
     ],
   },
   {
@@ -78,6 +85,7 @@ const NAV_GROUPS = [
     items: [
       { href: "/admin/operations", label: "Operations", icon: Sliders },
       { href: "/admin/health", label: "System health", icon: HeartPulse },
+      { href: "/admin/backups", label: "Backups and keys", icon: HardDrive },
       { href: "/admin/access", label: "Admin access", icon: ShieldCheck },
       { href: "/admin/audit", label: "Audit log", icon: FileText },
     ],

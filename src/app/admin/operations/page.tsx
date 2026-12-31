@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Check, Trash2 } from "lucide-react";
+import { Check, Trash2 } from "lucide-react";
+import { ErrorNote, loadErrorText, sendChange } from "@/components/admin/admin-page";
 import { useAdminToast } from "@/components/admin/admin-toast";
+import { APP_FLAGS } from "@/lib/ops/app-flags";
 
 interface OpsState {
   migrationPending: boolean;
@@ -60,6 +62,33 @@ const flagPayload = ({ id, enabled, percent, audience }: Flag) => ({
   audience,
 });
 
+/** What the app does for a feature nobody has switched yet. */
+const FLAG_DEFAULTS = { enabled: true, percent: 100, audience: "everyone" } as const;
+
+/** The features the app can switch, then any other key somebody saved. */
+function flagRows(flags: Flag[]) {
+  const known = APP_FLAGS.map((feature) => {
+    const row = flags.find((f) => f.id === feature.id);
+    return {
+      flag: row ?? { id: feature.id, ...FLAG_DEFAULTS },
+      stored: Boolean(row),
+      name: feature.name as string,
+      note: feature.effect as string,
+      used: true,
+    };
+  });
+  const others = flags
+    .filter((f) => !APP_FLAGS.some((feature) => feature.id === f.id))
+    .map((flag) => ({
+      flag,
+      stored: true,
+      name: flag.id,
+      note: "No code in the app reads this key, so switching it changes nothing.",
+      used: false,
+    }));
+  return [...known, ...others];
+}
+
 /** Four phases on a line. The current one pulses until the incident is reviewed. */
 function IncidentPhases({ phase }: { phase: (typeof PHASES)[number] }) {
   const current = PHASES.indexOf(phase);
@@ -115,13 +144,14 @@ export default function AdminOperationsPage() {
   const [checkState, setCheckState] = useState<"pass" | "fail" | "todo">("pass");
 
   const load = useCallback(() => {
+    setError(null);
     fetch("/api/admin/operations", { credentials: "same-origin", cache: "no-store" })
       .then(async (res) => {
         if (!res.ok) throw new Error("Unable to load operations data.");
         return res.json() as Promise<OpsState>;
       })
       .then(setData)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load."));
+      .catch((err) => setError(loadErrorText(err, "Failed to load.")));
   }, []);
 
   useEffect(() => {
@@ -134,15 +164,9 @@ export default function AdminOperationsPage() {
     undo?: () => void
   ) => {
     setError(null);
-    const res = await fetch("/api/admin/operations", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok) {
-      setError(json?.message || "Operation failed.");
+    const sent = await sendChange("/api/admin/operations", "POST", payload, "Operation failed.");
+    if (!sent.ok) {
+      setError(sent.message);
       return false;
     }
     toast(okMsg, undo);
@@ -183,17 +207,12 @@ export default function AdminOperationsPage() {
       </div>
 
       {data?.migrationPending && (
-        <div role="status" className="rounded-lg border border-[var(--warn)]/30 bg-[var(--warn-bg)] px-4 py-3 text-xs text-[var(--warn)]">
+        <div role="status" className="rounded-lg border border-[color:color-mix(in_srgb,var(--warn)_30%,transparent)] bg-[var(--warn-bg)] px-4 py-3 text-xs text-[var(--warn)]">
           Operations tables are not yet applied on this database. Apply <code className="font-mono">20261223010000_create_admin_operations.sql</code> to persist flags, announcements, incidents, and release checks.
         </div>
       )}
 
-      {error && (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]">
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
+      <ErrorNote message={error} onRetry={load} />
 
       <div className="v2-seg flex-wrap" role="group" aria-label="Operations sections">
         {(["flags", "announcements", "incidents", "release"] as const).map((t) => (
@@ -209,8 +228,15 @@ export default function AdminOperationsPage() {
         ))}
       </div>
 
-      {tab === "flags" && (
+      {data === null && !error && (
+        <p role="status" className="text-xs text-[var(--muted)]">Loading operations…</p>
+      )}
+
+      {data !== null && tab === "flags" && (
         <div className="space-y-4">
+          <p className="text-xs text-[var(--muted)]">
+            A change reaches people the next time they open DevVault, or within 5 minutes of coming back to its tab.
+          </p>
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -233,7 +259,7 @@ export default function AdminOperationsPage() {
               type="text"
               value={flagId}
               onChange={(e) => setFlagId(e.target.value)}
-              placeholder="flag-key"
+              placeholder="Reserve a key for a feature still being built"
               aria-label="Feature flag key"
               className="h-9 min-w-[180px] flex-1 rounded-md border border-[var(--rule)] bg-[var(--surface)] px-3 text-xs"
             />
@@ -262,15 +288,19 @@ export default function AdminOperationsPage() {
           </form>
           <div className="v2-glass-card overflow-hidden p-0">
             <ul className="divide-y divide-[var(--rule)] text-xs">
-              {(data?.flags || []).length === 0 ? (
-                <li className="p-4 text-[var(--muted)]">No feature flags defined yet.</li>
-              ) : (
-                data!.flags.map((f) => (
+              {flagRows(data.flags).map(({ flag: f, stored, name, note, used }) => (
                   <li key={f.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-                    <div>
-                      <code className="font-mono font-medium">{f.id}</code>
+                    <div className="min-w-0 max-w-[60ch]">
+                      <p className="flex flex-wrap items-center gap-2 font-medium">
+                        {name}
+                        {used ? (
+                          <code className="font-mono text-[11px] font-normal text-[var(--muted)]">{f.id}</code>
+                        ) : (
+                          <span className="admin-badge admin-badge-warn">Not used by the app</span>
+                        )}
+                      </p>
                       <p className="text-[11px] text-[var(--muted)]">
-                        {f.audience} · {f.percent}%
+                        {used && !f.enabled ? `Off now. ${note}` : used ? `Turning it off: ${note.charAt(0).toLowerCase()}${note.slice(1)}` : note}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -324,29 +354,34 @@ export default function AdminOperationsPage() {
                       >
                         {f.enabled ? "Enabled" : "Disabled"}
                       </button>
-                      <button
+                      {stored && <button
                         type="button"
+                        title={used ? "Back to the default: on for everyone" : "Delete this key"}
                         aria-label={`Delete flag ${f.id}`}
                         onClick={() =>
-                          post({ kind: "flag_delete", id: f.id }, `Deleted ${f.id}`, () =>
-                            void post(flagPayload(f), `${f.id} put back`)
+                          post(
+                            { kind: "flag_delete", id: f.id },
+                            used ? `${f.id} is back to its default` : `Deleted ${f.id}`,
+                            () => void post(flagPayload(f), `${f.id} put back`)
                           )
                         }
                         className="rounded border border-[var(--rule)] p-1 text-[var(--muted)] hover:text-[var(--bad)]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      </button>}
                     </div>
                   </li>
-                ))
-              )}
+              ))}
             </ul>
           </div>
         </div>
       )}
 
-      {tab === "announcements" && (
+      {data !== null && tab === "announcements" && (
         <div className="space-y-4">
+          <p className="text-xs text-[var(--muted)]">
+            A live announcement shows at the top of DevVault until each person closes it or you end it. An issue shows before an update.
+          </p>
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -540,7 +575,7 @@ export default function AdminOperationsPage() {
         </div>
       )}
 
-      {tab === "incidents" && (
+      {data !== null && tab === "incidents" && (
         <div className="space-y-4">
           <div className="v2-glass-card grid grid-cols-1 gap-2 sm:grid-cols-3">
             <div>
@@ -692,15 +727,15 @@ export default function AdminOperationsPage() {
         </div>
       )}
 
-      {tab === "release" && (
+      {data !== null && tab === "release" && (
         <div className="space-y-4">
           {data?.releaseReadiness && (
             <div
               role="status"
               className={`rounded-xl border px-4 py-3 text-xs ${
                 data.releaseReadiness.ready
-                  ? "border-[var(--good)]/30 bg-[var(--good-bg)] text-[var(--good)]"
-                  : "border-[var(--warn)]/30 bg-[var(--warn-bg)] text-[var(--warn)]"
+                  ? "border-[color:color-mix(in_srgb,var(--good)_30%,transparent)] bg-[var(--good-bg)] text-[var(--good)]"
+                  : "border-[color:color-mix(in_srgb,var(--warn)_30%,transparent)] bg-[var(--warn-bg)] text-[var(--warn)]"
               }`}
             >
               <span className="font-semibold">

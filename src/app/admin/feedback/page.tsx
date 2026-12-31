@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Download, Paperclip, Search } from "lucide-react";
+import { Download, Paperclip, Search } from "lucide-react";
 
+import { ErrorNote, loadErrorText } from "@/components/admin/admin-page";
 import {
   FeedbackTriageDeck,
   type TriageCardItem,
@@ -86,6 +87,7 @@ function statusBadge(st: string) {
 
 export default function AdminFeedbackPage() {
   const [items, setItems] = useState<FeedbackRow[]>([]);
+  const [total, setTotal] = useState(0);
   const [statusFilter, setStatusFilter] = useState("all");
   const [severityFilter, setSeverityFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
@@ -110,7 +112,10 @@ export default function AdminFeedbackPage() {
   } | null>(null);
 
   // Rows stay in place while a new list loads, so they can slide to where they belong.
+  const listRequest = useRef(0);
   const loadList = useCallback(() => {
+    // A slow answer to an older search must not replace a newer one.
+    const request = ++listRequest.current;
     setError(null);
     const params = new URLSearchParams();
     if (statusFilter !== "all") params.set("status", statusFilter);
@@ -125,8 +130,14 @@ export default function AdminFeedbackPage() {
         if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || "Failed to load feedback.");
         return res.json();
       })
-      .then((json) => setItems(json.items || []))
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load feedback."))
+      .then((json) => {
+        if (request !== listRequest.current) return;
+        setItems(json.items || []);
+        setTotal(json.total ?? 0);
+      })
+      .catch((err) => {
+        if (request === listRequest.current) setError(loadErrorText(err, "Failed to load feedback."));
+      })
       .finally(() => setLoading(false));
   }, [statusFilter, severityFilter, categoryFilter, q]);
 
@@ -155,7 +166,7 @@ export default function AdminFeedbackPage() {
       setNotesDraft(json.feedback.admin_notes || "");
     } catch (err) {
       if (detailReqSeqRef.current === seq && selectedIdRef.current === id) {
-        setError(err instanceof Error ? err.message : "Unable to load detail.");
+        setError(loadErrorText(err, "Unable to load detail."));
       }
     }
   }, []);
@@ -461,11 +472,12 @@ export default function AdminFeedbackPage() {
         </select>
       </div>
 
-      {error && (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]">
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{error}</span>
-        </div>
+      <ErrorNote message={error} onRetry={loadList} />
+
+      {total > items.length && (
+        <p role="status" className="text-xs text-[var(--muted)]">
+          Showing the newest {items.length} of {total.toLocaleString()} reports. Search and Export CSV cover all of them.
+        </p>
       )}
 
       {view === "focus" ? (
@@ -493,7 +505,9 @@ export default function AdminFeedbackPage() {
             {loading ? (
               <p className="p-6 text-xs text-[var(--muted)]">Loading reports...</p>
             ) : items.length === 0 ? (
-              <p className="p-6 text-xs text-[var(--muted)]">No feedback matches your filters.</p>
+              <p className="p-6 text-xs text-[var(--muted)]">
+                {error ? "The list could not be loaded." : "No feedback matches your filters."}
+              </p>
             ) : (
               <FlipGroup as="ul" className="divide-y divide-[var(--rule)]">
                 {items.map((item) => (
@@ -501,8 +515,8 @@ export default function AdminFeedbackPage() {
                     <button
                       type="button"
                       onClick={() => setSelectedId(item.id)}
-                      className={`flex w-full items-start justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--sunken)]/50 ${
-                        selectedId === item.id ? "bg-[var(--accent-soft)]/50" : ""
+                      className={`flex w-full items-start justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[color:color-mix(in_srgb,var(--sunken)_50%,transparent)] ${
+                        selectedId === item.id ? "bg-[color:color-mix(in_srgb,var(--accent-soft)_50%,transparent)]" : ""
                       }`}
                     >
                       <div className="min-w-0">
@@ -642,7 +656,7 @@ export default function AdminFeedbackPage() {
                   </label>
                 </div>
 
-                <div className="rounded-md border border-[var(--rule)] bg-[var(--sunken)]/40 p-2.5 font-mono text-[11px] text-[var(--muted)]">
+                <div className="rounded-md border border-[var(--rule)] bg-[color:color-mix(in_srgb,var(--sunken)_40%,transparent)] p-2.5 font-mono text-[11px] text-[var(--muted)]">
                   v{detail.feedback.app_version || "—"} · {detail.feedback.route_context || "—"} ·{" "}
                   {detail.feedback.viewport || "—"} · {detail.feedback.sync_status || "—"}
                 </div>

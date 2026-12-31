@@ -662,7 +662,7 @@ export function OverviewReplay({
         {historyStatus === "error" ? (
           <div
             role="alert"
-            className="rounded-xl border border-[var(--bad)]/35 bg-[var(--bad-bg)] p-4 text-xs text-[var(--bad)]"
+            className="rounded-xl border border-[color:color-mix(in_srgb,var(--bad)_35%,transparent)] bg-[var(--bad-bg)] p-4 text-xs text-[var(--bad)]"
           >
             <p className="font-semibold">Unable to load replay history</p>
             <p className="mt-1">
@@ -670,7 +670,7 @@ export function OverviewReplay({
             </p>
           </div>
         ) : (
-          <div className="rounded-xl border border-[var(--warn)]/35 bg-[var(--warn-bg)]/60 p-4 text-xs text-[var(--ink)]">
+          <div className="rounded-xl border border-[color:color-mix(in_srgb,var(--warn)_35%,transparent)] bg-[color:color-mix(in_srgb,var(--warn-bg)_60%,transparent)] p-4 text-xs text-[var(--ink)]">
             <p className="font-semibold">
               History RPC migration pending (<code className="font-mono">20261227000000_create_admin_history_rpc.sql</code>)
             </p>
@@ -701,7 +701,7 @@ export function OverviewReplay({
             type="button"
             onClick={togglePlay}
             disabled={shouldPause}
-            className="v2-btn dark"
+            className="v2-btn solid"
           >
             {isPlaying ? (
               <>

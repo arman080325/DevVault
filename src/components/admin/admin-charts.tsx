@@ -105,7 +105,7 @@ export function GoalGauge({ req }: { req: GateRequirement }) {
           }}
         />
         <span
-          className="absolute top-0 bottom-0 w-0.5 bg-[var(--ink)]/50"
+          className="absolute top-0 bottom-0 w-0.5 bg-[color:color-mix(in_srgb,var(--ink)_50%,transparent)]"
           style={{ left: "60%" }}
         />
       </span>
@@ -401,7 +401,7 @@ export function BetaFunnelRiver({
         {stages.map((s) => (
           <div
             key={s.label}
-            className="rounded-md border border-[var(--rule)] bg-[var(--sunken)]/50 px-2.5 py-2"
+            className="rounded-md border border-[var(--rule)] bg-[color:color-mix(in_srgb,var(--sunken)_50%,transparent)] px-2.5 py-2"
           >
             <div className="font-mono text-base font-medium text-[var(--ink)]">
               <CountUp value={s.count} />

@@ -6,6 +6,8 @@ import type { DailySeriesPoint } from "@/lib/admin/queries";
 import { PlayOnce } from "@/components/admin/admin-effects";
 
 interface LibraryHoursCalendarProps {
+  /** False while fewer than five people are behind the pattern. */
+  shown: boolean;
   rangeDays: 7 | 30 | 90;
   utcHeatmap: number[][];
   utcCalendar: DailySeriesPoint[];
@@ -48,6 +50,7 @@ export function buildCalendarColumns(utcCalendar: DailySeriesPoint[]) {
 }
 
 export function LibraryHoursCalendar({
+  shown,
   rangeDays,
   utcHeatmap,
   utcCalendar,
@@ -111,7 +114,11 @@ export function LibraryHoursCalendar({
           <span className="admin-badge admin-badge-neutral">All times UTC</span>
         </div>
 
-        {heatMax === 0 ? (
+        {!shown ? (
+          <p className="py-8 text-center text-xs text-[var(--muted)]">
+            Hidden until at least 5 people have saved links in this period, so the hours cannot describe one person.
+          </p>
+        ) : heatMax === 0 ? (
           <p className="py-8 text-center text-xs text-[var(--muted)]">
             No resources saved in the last {rangeDays} days (UTC).
           </p>
@@ -192,7 +199,11 @@ export function LibraryHoursCalendar({
           </div>
         </div>
 
-        {calMax === 0 ? (
+        {!shown ? (
+          <p className="py-8 text-center text-xs text-[var(--muted)]">
+            Hidden until at least 5 people have saved links in this period.
+          </p>
+        ) : calMax === 0 ? (
           <p className="py-8 text-center text-xs text-[var(--muted)]">
             No daily captures recorded in the last 11 weeks (UTC).
           </p>

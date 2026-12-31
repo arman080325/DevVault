@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import { AlertCircle } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ErrorNote, loadErrorText } from "@/components/admin/admin-page";
 import { FlipGroup } from "@/components/admin/admin-effects";
 import { UsersOrbit, type OrbitUserItem } from "@/components/admin/users-orbit";
 
@@ -17,7 +17,10 @@ export default function AdminUsersPage() {
   // Only the first load shows a placeholder: filtering keeps the orbit and rows in place.
   const [loading, setLoading] = useState(true);
 
+  const request = useRef(0);
   const load = useCallback(() => {
+    // A slow answer to an older search must not replace a newer one.
+    const id = ++request.current;
     setError(null);
     const params = new URLSearchParams();
     if (roleFilter) params.set("role", roleFilter);
@@ -31,10 +34,13 @@ export default function AdminUsersPage() {
         return res.json();
       })
       .then((json) => {
+        if (id !== request.current) return;
         setItems(json.items || []);
         setTruncated(Boolean(json.truncated));
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load."))
+      .catch((err) => {
+        if (id === request.current) setError(loadErrorText(err, "Failed to load."));
+      })
       .finally(() => setLoading(false));
   }, [roleFilter, q]);
 
@@ -53,15 +59,10 @@ export default function AdminUsersPage() {
         </div>
       </div>
 
-      {error && (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]">
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
+      <ErrorNote message={error} onRetry={load} />
 
       {truncated && (
-        <div role="status" className="rounded-lg border border-[var(--warn)]/35 bg-[var(--warn-bg)] px-3 py-2 text-xs text-[var(--ink)]">
+        <div role="status" className="rounded-lg border border-[color:color-mix(in_srgb,var(--warn)_35%,transparent)] bg-[var(--warn-bg)] px-3 py-2 text-xs text-[var(--ink)]">
           Scan limit reached (50,000 rows per table). Activity or resource totals may be incomplete.
         </div>
       )}
@@ -86,7 +87,7 @@ export default function AdminUsersPage() {
         </select>
       </div>
 
-      {!loading && (
+      {!loading && !(error && items.length === 0) && (
         <UsersOrbit
           users={items}
           selectedUserId={selectedUserId}
@@ -96,7 +97,7 @@ export default function AdminUsersPage() {
 
       <div className="v2-glass-card overflow-x-auto p-0">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-[var(--rule)] bg-[var(--sunken)]/50 text-[var(--muted)]">
+          <thead className="border-b border-[var(--rule)] bg-[color:color-mix(in_srgb,var(--sunken)_50%,transparent)] text-[var(--muted)]">
             <tr>
               <th className="px-4 py-2.5 font-medium">User</th>
               <th className="px-4 py-2.5 font-medium">Role</th>
@@ -116,7 +117,7 @@ export default function AdminUsersPage() {
             ) : items.length === 0 ? (
               <tr>
                 <td colSpan={6} className="px-4 py-6 text-center text-[var(--muted)]">
-                  No users match your filter.
+                  {error ? "The list could not be loaded." : "No users match your filter."}
                 </td>
               </tr>
             ) : (
@@ -124,8 +125,8 @@ export default function AdminUsersPage() {
                 <tr
                   key={u.id}
                   data-flip={u.id}
-                  className={`hover:bg-[var(--sunken)]/30 ${
-                    selectedUserId === u.id ? "bg-[var(--accent-soft)]/45" : ""
+                  className={`hover:bg-[color:color-mix(in_srgb,var(--sunken)_30%,transparent)] ${
+                    selectedUserId === u.id ? "bg-[color:color-mix(in_srgb,var(--accent-soft)_45%,transparent)]" : ""
                   }`}
                 >
                   <td className="px-4 py-2.5">

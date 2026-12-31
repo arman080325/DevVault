@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { AlertCircle } from "lucide-react";
 import type { AdminInsightsData } from "@/lib/admin/queries";
+import { ErrorNote, loadErrorText } from "@/components/admin/admin-page";
 import { CountUp } from "@/components/admin/admin-effects";
 import { DailyBarChart, DistributionBars } from "@/components/admin/admin-charts";
 import { LibraryHoursCalendar } from "@/components/admin/library-hours-calendar";
@@ -11,6 +11,7 @@ export default function AdminInsightsPage() {
   const [range, setRange] = useState<7 | 30 | 90>(30);
   const [data, setData] = useState<AdminInsightsData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -27,12 +28,12 @@ export default function AdminInsightsPage() {
         if (active) setData(json);
       })
       .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : "Failed to load.");
+        if (active) setError(loadErrorText(err, "Failed to load."));
       });
     return () => {
       active = false;
     };
-  }, [range]);
+  }, [range, attempt]);
 
   return (
     <div className="space-y-6">
@@ -57,15 +58,14 @@ export default function AdminInsightsPage() {
         </div>
       </div>
 
-      {error && (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-[var(--bad)]/30 bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)]">
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{error}</span>
-        </div>
+      <ErrorNote message={error} onRetry={() => setAttempt((n) => n + 1)} />
+
+      {!data && !error && (
+        <p role="status" className="text-xs text-[var(--muted)]">Loading insights…</p>
       )}
 
       {data?.truncated && (
-        <div role="status" className="rounded-lg border border-[var(--warn)]/35 bg-[var(--warn-bg)] px-3 py-2 text-xs text-[var(--ink)]">
+        <div role="status" className="rounded-lg border border-[color:color-mix(in_srgb,var(--warn)_35%,transparent)] bg-[var(--warn-bg)] px-3 py-2 text-xs text-[var(--ink)]">
           Scan limit reached (50,000 resource rows). Insights totals reflect the scanned prefix only.
         </div>
       )}
@@ -88,6 +88,7 @@ export default function AdminInsightsPage() {
           </div>
 
           <LibraryHoursCalendar
+            shown={data.patternsShown}
             rangeDays={range}
             utcHeatmap={data.utcHeatmap}
             utcCalendar={data.utcCalendar}

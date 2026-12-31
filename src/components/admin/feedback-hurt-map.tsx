@@ -194,7 +194,7 @@ export function FeedbackHurtMap({ items, onSelectFeedback }: FeedbackHurtMapProp
                       <button
                         type="button"
                         onClick={() => onSelectFeedback(item.id)}
-                        className="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--rule)] bg-[var(--sunken)]/50 px-2.5 py-1.5 text-left text-xs transition-colors hover:border-[var(--accent)]/40"
+                        className="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--rule)] bg-[color:color-mix(in_srgb,var(--sunken)_50%,transparent)] px-2.5 py-1.5 text-left text-xs transition-colors hover:border-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]"
                       >
                         <span className="truncate font-medium text-[var(--ink)]">
                           {item.title}
