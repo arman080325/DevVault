@@ -22,6 +22,7 @@ import {
   getAdminFeedbackDetail,
   getAdminInsights,
   getAdminOverview,
+  ADMIN_LIST_LIMIT,
   listAdminAuditLog,
   listAdminFeedback,
   listAdminTesters,
@@ -133,7 +134,7 @@ export async function handleAdminFeedbackList(
       q: sp.get("q") || undefined,
     });
     return NextResponse.json(
-      { items },
+      { items: items.slice(0, ADMIN_LIST_LIMIT), total: items.length },
       { status: 200, headers: NO_STORE_HEADERS }
     );
   } catch {
@@ -883,11 +884,14 @@ export async function handleAdminAuditList(
 
   try {
     const sp = req.nextUrl.searchParams;
-    const result = await listAdminAuditLog(auth.adminSupabase, {
+    const { entries, migrationPending } = await listAdminAuditLog(auth.adminSupabase, {
       area: sp.get("area") || undefined,
       q: sp.get("q") || undefined,
     });
-    return NextResponse.json(result, { status: 200, headers: NO_STORE_HEADERS });
+    return NextResponse.json(
+      { entries: entries.slice(0, ADMIN_LIST_LIMIT), total: entries.length, migrationPending },
+      { status: 200, headers: NO_STORE_HEADERS }
+    );
   } catch {
     return internalErrorResponse("Unable to load audit log.");
   }

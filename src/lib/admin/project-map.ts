@@ -39,7 +39,7 @@ export const REPO_FACTS: ProjectRepoFacts = {
   apiRoutes: 21,
   migrations: 24,
   docs: 79,
-  ciScripts: 20,
+  ciScripts: 28,
 };
 
 export const PROJECT_MAP_COLS = [
@@ -227,4 +227,12 @@ export const CI_CHECKS_LIST = [
   "phase-07-ws3",
   "phase-07-ws4",
   "phase-07-ws5",
+  "admin-phase4",
+  "admin-stage2",
+  "admin-stage3",
+  "admin-stage4",
+  "admin-remediation",
+  "admin-complete",
+  "resend-emails",
+  "auth-review-regressions",
 ];

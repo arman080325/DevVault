@@ -16,33 +16,26 @@ import {
 import { createAdminSupabase } from "@/lib/supabase/admin";
 import { type SupabaseClient } from "@supabase/supabase-js";
 import { type AuditWriteResult, recordAuditLog } from "@/lib/admin/audit";
-import { fetchAllPages, isMissingRelationError } from "@/lib/admin/queries";
+import { envKeyStatuses } from "@/lib/admin/env-keys";
+import { probeServices } from "@/lib/admin/probes";
+import { isMissingRelationError } from "@/lib/admin/queries";
+import { readTelemetry, summarizeVitals, type TelemetryStatus, type VitalRow } from "@/lib/admin/telemetry";
 import { getEmailConfig } from "@/lib/email/config";
 import { getEmailOperationalMetrics } from "@/lib/email/resend-service";
 import {
+  BackupCheckRemoveSchema,
+  BackupCheckSchema,
   getStage4Overview,
   PlanLimitInputSchema,
   previewTurnBackTime,
+  recordBackupCheck,
+  removeBackupCheck,
   savePlanLimits,
   TurnBackTimePreviewSchema,
 } from "@/lib/admin/stage4";
 import { type Database } from "@/lib/supabase/types";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
-
-const ENV_KEY_NAMES = [
-  "NEXT_PUBLIC_SUPABASE_URL",
-  "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-  "SUPABASE_SERVICE_ROLE_KEY",
-  "NEXT_PUBLIC_SITE_URL",
-  "NEXT_PUBLIC_APP_ENV",
-  "SENTRY_DSN",
-  "NEXT_PUBLIC_SENTRY_DSN",
-  "RESEND_API_KEY",
-  "RESEND_FROM_EMAIL",
-  "ADMIN_NOTIFICATION_EMAILS",
-  "RESEND_WEBHOOK_SECRET",
-] as const;
 
 export async function handleAdminHealth(
   req: NextRequest,
@@ -56,153 +49,36 @@ export async function handleAdminHealth(
     );
   }
 
-  let dbStatus: "ok" | "error" = "error";
-  let storageStatus: "ok" | "error" = "error";
-  let storageBucketPrivate: boolean | null = null;
-  let dbDurationMs = 0;
-  let storageDurationMs = 0;
+  const probe = await probeServices(auth.adminSupabase);
 
-  const dbStart = Date.now();
-  try {
-    const { error } = await auth.adminSupabase
-      .from("profiles")
-      .select("id", { count: "exact", head: true });
-    if (!error) dbStatus = "ok";
-  } catch {
-    dbStatus = "error";
-  }
-  dbDurationMs = Math.max(0, Date.now() - dbStart);
-
-  const storageStart = Date.now();
-  try {
-    const { data, error } = await auth.adminSupabase.storage.getBucket(
-      "feedback-attachments"
-    );
-    if (!error && data) {
-      storageStatus = "ok";
-      storageBucketPrivate = data.public === false;
-    }
-  } catch {
-    storageStatus = "error";
-  }
-  storageDurationMs = Math.max(0, Date.now() - storageStart);
-
-  // Stage 3 persistent telemetry (distinguishes missing relation vs genuine DB error per panel)
-  type TelemetryStatus = "ready" | "migration_pending" | "error";
-  let emailEventsStatus: TelemetryStatus = "ready";
-  let emailEventsTruncated = false;
-  const emailCounts = { accepted: 0, delivered: 0, bounced: 0, complained: 0, failed: 0 };
-  try {
-    const sinceIso = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
-    const evResult = await fetchAllPages<{ event: string }>(async (from, to) => {
-      const res = await auth.adminSupabase
-        .from("email_events")
-        .select("event")
-        .gte("created_at", sinceIso)
-        .order("created_at", { ascending: false })
-        .range(from, to);
-      if (res.error) {
-        emailEventsStatus = isMissingRelationError(res.error)
-          ? "migration_pending"
-          : "error";
-        throw res.error;
-      }
-      return res;
-    });
-    emailEventsTruncated = evResult.truncated;
-    for (const row of evResult.items) {
-      if (row.event in emailCounts) {
-        emailCounts[row.event as keyof typeof emailCounts]++;
-      }
-    }
-  } catch {
-    if (emailEventsStatus === "ready") emailEventsStatus = "error";
-  }
-
-  let heartbeatsStatus: TelemetryStatus = "ready";
+  // Each source reports its own state: a missing table is not the same as a failed query.
+  let heartbeatsStatus: TelemetryStatus = probe.recorded;
   let heartbeats: Array<{ service: string; ok: boolean; duration_ms: number; created_at: string }> = [];
-  try {
-    const { error: insErr } = await auth.adminSupabase.from("service_checks").insert([
-      { service: "database", ok: dbStatus === "ok", duration_ms: dbDurationMs },
-      { service: "storage", ok: storageStatus === "ok", duration_ms: storageDurationMs },
-    ]);
-    if (insErr) {
-      heartbeatsStatus = isMissingRelationError(insErr) ? "migration_pending" : "error";
-    } else {
-      const { data: hbRows, error: hbErr } = await auth.adminSupabase
+  if (heartbeatsStatus === "ready") {
+    try {
+      const { data, error } = await auth.adminSupabase
         .from("service_checks")
         .select("service, ok, duration_ms, created_at")
         .order("created_at", { ascending: false })
         .limit(40);
-      if (hbErr) {
-        heartbeatsStatus = isMissingRelationError(hbErr) ? "migration_pending" : "error";
+      if (error) {
+        heartbeatsStatus = isMissingRelationError(error) ? "migration_pending" : "error";
       } else {
-        heartbeats = hbRows || [];
+        heartbeats = data || [];
       }
+    } catch {
+      heartbeatsStatus = "error";
     }
-  } catch {
-    heartbeatsStatus = "error";
   }
 
-  let vitalsStatus: TelemetryStatus = "ready";
-  let vitalsTruncated = false;
-  const vitalsSummary: Array<{
-    route: string;
-    device: "phone" | "desktop";
-    metric: string;
-    p75: number;
-    samples: number;
-  }> = [];
-  try {
-    const sinceIso = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
-    const vResult = await fetchAllPages<{
-      route: string;
-      device: string;
-      metric: string;
-      value: number;
-    }>(async (from, to) => {
-      const res = await auth.adminSupabase
-        .from("page_vitals")
-        .select("route, device, metric, value")
-        .gte("created_at", sinceIso)
-        .order("created_at", { ascending: false })
-        .range(from, to);
-      if (res.error) {
-        vitalsStatus = isMissingRelationError(res.error)
-          ? "migration_pending"
-          : "error";
-        throw res.error;
-      }
-      return res;
-    });
-    vitalsTruncated = vResult.truncated;
-    const grouped = new Map<string, number[]>();
-    for (const r of vResult.items) {
-      const key = `${r.route}|${r.device}|${r.metric}`;
-      const arr = grouped.get(key) || [];
-      arr.push(r.value);
-      grouped.set(key, arr);
-    }
-    for (const [key, vals] of grouped.entries()) {
-      const [route, device, metric] = key.split("|");
-      vals.sort((a, b) => a - b);
-      const p75Idx = Math.min(vals.length - 1, Math.floor(vals.length * 0.75));
-      vitalsSummary.push({
-        route,
-        device: device === "phone" ? "phone" : "desktop",
-        metric,
-        p75: Number(vals[p75Idx].toFixed(2)),
-        samples: vals.length,
-      });
-    }
-  } catch {
-    if (vitalsStatus === "ready") vitalsStatus = "error";
+  const [emailEvents, vitals] = await Promise.all([
+    readTelemetry<{ event: string }>(auth.adminSupabase, "email_events", "event", 30),
+    readTelemetry<VitalRow>(auth.adminSupabase, "page_vitals", "route, device, metric, value", 30),
+  ]);
+  const emailCounts = { accepted: 0, delivered: 0, bounced: 0, complained: 0, failed: 0 };
+  for (const row of emailEvents.items) {
+    if (row.event in emailCounts) emailCounts[row.event as keyof typeof emailCounts]++;
   }
-
-  const envKeys = ENV_KEY_NAMES.map((name) => ({
-    name,
-    status: (process.env[name] || "").trim().length > 0 ? "set" : "missing",
-  }));
 
   const emailConfig = getEmailConfig();
   const stage4 = await getStage4Overview(auth.adminSupabase);
@@ -211,9 +87,9 @@ export async function handleAdminHealth(
     {
       checkedAt: new Date().toISOString(),
       services: {
-        database: dbStatus,
-        storage: storageStatus,
-        storageBucketPrivate,
+        database: probe.database,
+        storage: probe.storage,
+        storageBucketPrivate: probe.storageBucketPrivate,
         emailProvider: emailConfig.configured
           ? "configured"
           : "not_configured",
@@ -230,11 +106,11 @@ export async function handleAdminHealth(
           : null,
         nodeVersion: process.version,
       },
-      envKeys,
+      envKeys: envKeyStatuses().map(({ name, status }) => ({ name, status })),
       stage3: {
-        emailEvents: { status: emailEventsStatus, truncated: emailEventsTruncated, counts: emailCounts },
+        emailEvents: { status: emailEvents.status, truncated: emailEvents.truncated, counts: emailCounts },
         heartbeats: { status: heartbeatsStatus, recent: heartbeats },
-        pageVitals: { status: vitalsStatus, truncated: vitalsTruncated, summary: vitalsSummary },
+        pageVitals: { status: vitals.status, truncated: vitals.truncated, summary: summarizeVitals(vitals.items) },
       },
       stage4,
     },
@@ -344,6 +220,8 @@ const OperationMutationSchema = z.discriminatedUnion("kind", [
   ReleaseCheckSchema,
   PlanLimitInputSchema,
   TurnBackTimePreviewSchema,
+  BackupCheckSchema,
+  BackupCheckRemoveSchema,
 ]);
 
 export const REQUIRED_RELEASE_CHECKS = [
@@ -1051,6 +929,22 @@ export async function handleAdminOperationsPost(
     const auditErr = opsAuditErrorResponse(res.audit);
     if (auditErr) return auditErr;
     return NextResponse.json({ ok: true, updatedAt: res.updatedAt }, { status: 200, headers: NO_STORE_HEADERS });
+  }
+
+  if (payload.kind === "backup_check" || payload.kind === "backup_check_remove") {
+    const res =
+      payload.kind === "backup_check"
+        ? await recordBackupCheck(auth.adminSupabase, auth.user, payload)
+        : await removeBackupCheck(auth.adminSupabase, auth.user, payload.id);
+    if (!res.ok) {
+      return NextResponse.json(
+        { error: res.status === 409 ? "Conflict" : "Request Failed", code: res.code, message: res.message },
+        { status: res.status, headers: NO_STORE_HEADERS }
+      );
+    }
+    const auditErr = opsAuditErrorResponse(res.audit);
+    if (auditErr) return auditErr;
+    return NextResponse.json({ ok: true, id: res.id }, { status: 200, headers: NO_STORE_HEADERS });
   }
 
   if (payload.kind === "turn_back_time_preview") {
