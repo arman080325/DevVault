@@ -1,0 +1,202 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>DevVault email animation</title>
+<!-- One vault, one moment per email. scripts/generate-email-assets.js calls draw(kind, seconds) for every frame. -->
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1200px; height: 480px; overflow: hidden; }
+  #stage { position: relative; width: 1200px; height: 480px; overflow: hidden; background: var(--wall); }
+  #camera { position: absolute; inset: 0; perspective: 1500px; perspective-origin: 50% 46%; }
+  #camera > svg { position: absolute; left: 0; top: 0; overflow: visible; }
+  #door { position: absolute; left: 0; top: 0; width: 1200px; height: 480px; transform-style: preserve-3d; transform-origin: 446px 240px; }
+  #door svg { position: absolute; inset: 0; overflow: visible; }
+  .dark { --wall: #29241F; --frame: #3B342D; --edge: #4B4239; --ring: #F1D9B8; }
+  .sand { --wall: #E8DAC2; --frame: #D5C3A5; --edge: #C2AD8B; --ring: #B94F37; }
+</style>
+<div id="stage"><div id="camera">
+  <svg id="back" width="1200" height="480"></svg>
+  <div id="door"></div>
+  <svg id="front" width="1200" height="480"></svg>
+</div></div>
+<script>
+const clamp = (v) => Math.max(0, Math.min(1, v));
+const span = (t, from, to) => clamp((t - from) / (to - from));
+const inOut = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
+const out = (x) => 1 - (1 - x) ** 3;
+const pop = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : 1 + 2.4 * (x - 1) ** 3 + 1.4 * (x - 1) ** 2);
+const mix = (a, b, x) => a + (b - a) * x;
+
+const INK = "#29241F", CREAM = "#FFFBF2", RUST = "#B94F37", BRIGHT = "#DD6E50", BRASS = "#C9A66B";
+const SCALE = 0.93;
+// Puts the logo's hinge side at x = 446 and centres it on the stage
+const PLACE = `translate(${446 - 116.56 * SCALE} ${240 - 250 * SCALE}) scale(${SCALE})`;
+let shapes;
+
+const at = (x, y, scale, turn, body, opacity = 1) =>
+  scale <= 0 || opacity <= 0 ? "" : `<g transform="translate(${x} ${y}) rotate(${turn}) scale(${scale})" opacity="${opacity}">${body}</g>`;
+const lift = (path, dy = 12) => `<path d="${path}" transform="translate(0 ${dy})" fill="#1C0F08" opacity=".3"/>`;
+const round = (w, h, r) => `M${-w / 2 + r} ${-h / 2}H${w / 2 - r}a${r} ${r} 0 0 1 ${r} ${r}V${h / 2 - r}a${r} ${r} 0 0 1 ${-r} ${r}H${-w / 2 + r}a${r} ${r} 0 0 1 ${-r} ${-r}V${-h / 2 + r}a${r} ${r} 0 0 1 ${r} ${-r}Z`;
+const tick = (x, size, colour, width) =>
+  `<path d="M${-size} 0L${-size * 0.25} ${size * 0.75}L${size} ${-size * 0.7}" fill="none" stroke="${colour}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="${1 - x}" ${x <= 0 ? 'opacity="0"' : ""}/>`;
+const badge = (x, y, grow, draw, colour = RUST) =>
+  at(x, y, pop(grow), 0, `<circle r="37" fill="${CREAM}"/><circle r="30" fill="${colour}"/>${tick(draw, 13, CREAM, 7)}`);
+const spark = (x, y, size, turn = 0) => at(x, y, size, turn, `<path d="M0-24C3-6 6-3 24 0C6 3 3 6 0 24C-3 6-6 3-24 0C-6-3-3-6 0-24Z" fill="${CREAM}"/>`);
+
+const envelope = (w = 250, h = 168) => `${lift(round(w, h, 16))}<path d="${round(w, h, 16)}" fill="${CREAM}"/>
+  <path d="M${-w / 2 + 14} ${-h / 2 + 16}L-12 20q12 10 24 0L${w / 2 - 14} ${-h / 2 + 16}" fill="none" stroke="${INK}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>`;
+const BUBBLE = "M-104-82H104a26 26 0 0 1 26 26V34a26 26 0 0 1-26 26H-28L-72 100V60H-104a26 26 0 0 1-26-26V-56a26 26 0 0 1 26-26Z";
+const bubble = (inside, fill = CREAM) => `${lift(BUBBLE)}<path d="${BUBBLE}" fill="${fill}"/>${inside}`;
+const line = (x, y, w, grow, colour = INK) =>
+  grow <= 0 ? "" : `<path d="M${x} ${y}h${w * grow}" stroke="${colour}" stroke-width="12" stroke-linecap="round"/>`;
+
+/** What each email brings out of the vault. t runs in seconds; x, y is the middle of the opening. */
+const THINGS = {
+  "verify-email": (t, x, y) => {
+    const e = pop(span(t, 1, 1.75));
+    return at(x + 22, mix(y + 40, y, e), e * 1.08, mix(-10, -3, e), envelope()) + badge(x + 150, y + 82, span(t, 1.8, 2.25), out(span(t, 2.1, 2.5)));
+  },
+  "reset-password": (t, x, y) => {
+    const e = pop(span(t, 1, 1.8)), turn = inOut(span(t, 1.95, 2.55));
+    const key = (c) => `<path fill-rule="evenodd" d="M-86-62a62 62 0 0 1 59 42H136a10 10 0 0 1 10 10V46a8 8 0 0 1-8 8H112a8 8 0 0 1-8-8V22H84V38a8 8 0 0 1-8 8H52a8 8 0 0 1-8-8V22H-28A62 62 0 1 1-86-62ZM-88-26a26 26 0 1 0 0 52a26 26 0 0 0 0-52Z" fill="${c}"/>`;
+    return at(x + 26, y, e * 1.12, mix(-70, -24, e) + Math.sin(turn * Math.PI) * 26, `<g transform="translate(0 12)" opacity=".3">${key("#1C0F08")}</g>${key(CREAM)}`)
+      + spark(x + 168, y - 104, pop(span(t, 2.35, 2.7)) * 1.1) + spark(x + 206, y - 58, pop(span(t, 2.5, 2.85)) * 0.6);
+  },
+  "magic-link": (t, x, y) => {
+    const e = pop(span(t, 1, 1.75)), join = inOut(span(t, 1.8, 2.3)), gap = mix(34, 0, join);
+    const half = (c, s) => `<path d="M${s * (18 + gap)}-46H${s * (74 + gap)}a46 46 0 0 1 0 92H${s * (18 + gap)}" ${s < 0 ? `transform="scale(1)"` : ""} fill="none" stroke="${c}" stroke-width="30" stroke-linecap="round"/>`.replace("a46 46 0 0 1 0 92", s < 0 ? "a46 46 0 0 0 0 92" : "a46 46 0 0 1 0 92");
+    const link = (c) => half(c, -1) + half(c, 1) + `<path d="M${-46 * join} 0H${46 * join}" stroke="${c}" stroke-width="30" stroke-linecap="round" opacity="${join > 0.05 ? 1 : 0}"/>`;
+    return at(x + 20, mix(y + 36, y, e), e * 1.06, -28, `<g transform="translate(-6 12)" opacity=".3">${link("#1C0F08")}</g>${link(CREAM)}`)
+      + spark(x + 146, y - 118, pop(span(t, 2.2, 2.55)) * 1.25) + spark(x + 188, y - 62, pop(span(t, 2.35, 2.7)) * 0.7) + spark(x - 108, y + 128, pop(span(t, 2.45, 2.8)) * 0.6);
+  },
+  "password-changed": (t, x, y) => {
+    const e = pop(span(t, 1, 1.7)), shut = pop(span(t, 1.85, 2.2)), jolt = Math.sin(span(t, 2.02, 2.3) * Math.PI) * 5;
+    const up = mix(-34, 0, shut);
+    const loop = (c) => `<path d="M-42 ${-20 + up}V${-58 + up}a42 42 0 0 1 84 0V${mix(-46, -14, shut) + up * 0.4}" fill="none" stroke="${c}" stroke-width="22" stroke-linecap="round"/>`;
+    const body = round(158, 122, 22);
+    return at(x + 20, mix(y + 60, y + 26, e) + jolt, e * 1.04, mix(-14, -4, e), `<g transform="translate(0 12)" opacity=".3">${loop("#1C0F08")}</g>${loop("#E9DCC5")}
+      <g transform="translate(0 30)">${lift(body)}<path d="${body}" fill="${CREAM}"/><circle cy="-10" r="15" fill="${INK}"/><path d="M0-6V24" stroke="${INK}" stroke-width="12" stroke-linecap="round"/></g>`)
+      + badge(x + 116, y + 112, span(t, 2.3, 2.7), out(span(t, 2.55, 2.95)));
+  },
+  "sign-in-removed": (t, x, y) => {
+    const e = pop(span(t, 1, 1.7)), part = pop(span(t, 1.95, 2.4)), tug = Math.sin(span(t, 1.7, 1.95) * Math.PI) * 4, gap = part * 30 - tug;
+    const half = (c, s) => `<path d="M${s * (18 + gap)}-46H${s * (74 + gap)}a46 46 0 0 ${s < 0 ? 0 : 1} 0 92H${s * (18 + gap)}" fill="none" stroke="${c}" stroke-width="30" stroke-linecap="round"/>`;
+    const bar = (c) => `<path d="M${-46 - gap} 0H${-10 - gap}M${10 + gap} 0H${46 + gap}" stroke="${c}" stroke-width="30" stroke-linecap="round"/>${part <= 0.02 ? `<path d="M-20 0H20" stroke="${c}" stroke-width="30"/>` : ""}`;
+    const link = (c) => half(c, -1) + half(c, 1) + bar(c);
+    const snap = span(t, 1.98, 2.5), fly = [-1, 0, 1].map((i) => `<path d="M${i * 26} ${-54 - 20 * out(snap)}v${-20 * (1 - snap)}M${i * 26} ${54 + 20 * out(snap)}v${20 * (1 - snap)}" stroke="${CREAM}" stroke-width="7" stroke-linecap="round"/>`).join("");
+    return at(x + 20, mix(y + 36, y, e), e, -28, `<g transform="translate(-6 12)" opacity=".3">${link("#1C0F08")}</g>${link(CREAM)}${snap > 0 && snap < 1 ? fly : ""}`);
+  },
+  "change-email": (t, x, y) => {
+    const e = pop(span(t, 1, 1.7)), swap = inOut(span(t, 1.75, 2.4));
+    const card = (fill, ink) => `${lift(round(236, 150, 18))}<path d="${round(236, 150, 18)}" fill="${fill}"/><text y="27" text-anchor="middle" font-family="Arial" font-weight="700" font-size="86" fill="${ink}">@</text>`;
+    const away = Math.sin(swap * Math.PI) * 74;
+    const old = at(x + 10 + mix(0, 30, swap) - away, y + mix(6, -34, swap), e * mix(1, 0.88, swap), mix(-3, 7, swap), card("#CDB99A", "#6B5B47"));
+    const next = at(x + 40 + mix(8, -22, swap) + away, y + mix(-34, 12, swap), e * mix(0.88, 1.04, swap), mix(7, -3, swap), card(CREAM, RUST));
+    return (swap < 0.5 ? next + old : old + next) + badge(x + 142, y + 88, span(t, 2.4, 2.8), out(span(t, 2.65, 3)));
+  },
+  "security-code": (t, x, y) => {
+    const e = pop(span(t, 1, 1.65));
+    let tiles = `${lift(round(388, 112, 24))}<path d="${round(388, 112, 24)}" fill="${CREAM}"/>`;
+    for (let i = 0; i < 6; i++) {
+      const on = pop(span(t, 1.6 + i * 0.15, 1.9 + i * 0.15)), cx = -150 + i * 60;
+      tiles += `<circle cx="${cx}" r="13" fill="none" stroke="#CDBFA9" stroke-width="5"/><circle cx="${cx}" r="${17 * on}" fill="${i === 5 ? BRIGHT : INK}"/>`;
+    }
+    return at(x + 24, mix(y + 40, y, e), e * 0.94, 0, tiles);
+  },
+  invitation: (t, x, y) => {
+    const e = pop(span(t, 1, 1.8));
+    const T = "M-136-78H136a14 14 0 0 1 14 14V-22a22 22 0 0 0 0 44V64a14 14 0 0 1-14 14H-136a14 14 0 0 1-14-14V22a22 22 0 0 0 0-44V-64a14 14 0 0 1 14-14Z";
+    const shine = mix(-260, 260, inOut(span(t, 2, 2.8)));
+    return at(x + 26, mix(y + 60, y, e), e * 1.06, mix(-26, -7, e), `${lift(T, 14)}<clipPath id="tk"><path d="${T}"/></clipPath><path d="${T}" fill="${INK}"/>
+      <g clip-path="url(#tk)"><path d="M${shine}-90h46l-50 180h-46Z" fill="#fff" opacity=".16"/></g>
+      <path d="M66-58V58" stroke="#8E7F6C" stroke-width="5" stroke-dasharray="3 14" stroke-linecap="round"/>
+      <text x="-42" y="19" text-anchor="middle" font-family="Georgia,'DejaVu Serif',serif" font-style="italic" font-size="62" fill="${CREAM}">Beta</text>
+      <g transform="translate(99 0) scale(.112) translate(-282 -250)"><path fill-rule="evenodd" d="${shapes.door}${shapes.opening}" fill="${BRIGHT}"/></g>`);
+  },
+  "feedback-new": (t, x, y) => {
+    const e = pop(span(t, 1, 1.75)), ring = span(t, 2.1, 2.8);
+    return at(x + 22, mix(y + 40, y + 2, e), e * 1.02, -3, bubble(line(-84, -38, 150, 1) + line(-84, 0, 168, 1) + line(-84, 36, 92, 1, "#CDBFA9")))
+      + (ring > 0 && ring < 1 ? `<circle cx="${x + 148}" cy="${y - 84}" r="${34 + ring * 34}" fill="none" stroke="${RUST}" stroke-width="5" opacity="${1 - ring}"/>` : "")
+      + at(x + 148, y - 84, pop(span(t, 1.8, 2.2)), 0, `<circle r="37" fill="${CREAM}"/><circle r="30" fill="${RUST}"/><path d="M0-14V3" stroke="${CREAM}" stroke-width="8" stroke-linecap="round"/><circle cy="15" r="5" fill="${CREAM}"/>`);
+  },
+  // Four stops: new, triaged, in progress, resolved. The line runs to the one the report has reached.
+  ...Object.fromEntries(["new", "triaged", "in-progress", "resolved", "wont-fix"].map((status, reached) => [`feedback-status-${status}`, (t, x, y) => {
+    const e = pop(span(t, 1, 1.7)), closed = status === "wont-fix", stop = closed ? 3 : reached;
+    const ink = closed ? "#6B5B47" : RUST, step = 78, from = -117, go = span(t, 1.7, 1.75 + stop * 0.3);
+    let dots = "";
+    for (let i = 0; i < 4; i++) {
+      const on = pop(span(t, 1.6 + i * 0.3, 1.9 + i * 0.3)) * (i <= stop ? 1 : 0), here = i === stop;
+      const grow = here ? mix(1, 1.5, pop(span(t, 1.8 + i * 0.3, 2.15 + i * 0.3))) : 1, draw = out(span(t, 2.05 + i * 0.3, 2.4 + i * 0.3));
+      const mark = !here ? "" : closed ? (draw > 0 ? `<path d="M${-8 * draw} 0H${8 * draw}" stroke="${CREAM}" stroke-width="5" stroke-linecap="round"/>` : "")
+        : status === "resolved" ? tick(draw, 8, CREAM, 5) : `<circle r="${6 * draw}" fill="${CREAM}"/>`;
+      dots += at(from + i * step, 0, grow, 0, `<circle r="17" fill="#E4D8C5"/><circle r="${17 * on}" fill="${ink}"/>${mark}`);
+    }
+    return at(x + 24, mix(y + 40, y, e), e * 0.96, 0, `${lift(round(366, 122, 26))}<path d="${round(366, 122, 26)}" fill="${CREAM}"/>
+      <path d="M${from} 0h${step * 3}" stroke="#E4D8C5" stroke-width="9"/><path d="M${from} 0h${step * stop * go}" stroke="${ink}" stroke-width="9"/>${dots}`);
+  }])),
+  "feedback-reply": (t, x, y) => {
+    const e = pop(span(t, 1, 1.75)), typing = t < 2.2;
+    const dots = [0, 1, 2].map((i) => `<circle cx="${-40 + i * 40}" cy="${-11 - Math.max(0, Math.sin((t - 1.5) * 9 - i * 0.8)) * 14}" r="12" fill="${INK}"/>`).join("");
+    const words = line(-84, -44, 164, out(span(t, 2.2, 2.5))) + line(-84, -10, 130, out(span(t, 2.4, 2.7))) + line(-84, 24, 88, out(span(t, 2.6, 2.9)), BRIGHT);
+    return at(x + 22, mix(y + 40, y + 2, e), e * 1.06, -2, bubble(typing ? dots : words));
+  },
+};
+
+function vault(open, t, dark) {
+  const cx = 446 + (331 * SCALE) / 2, cy = 240;
+  const D = (scale, extra) => `<g transform="translate(${cx} ${cy}) scale(${scale}) translate(${-cx} ${-cy})"><path transform="${PLACE}" d="${shapes.door}" ${extra}/></g>`;
+  let rings = "";
+  [0, 0.16, 0.32].forEach((delay, i) => {
+    const grow = out(span(t, 0.8 + delay, 1.9 + delay));
+    if (grow > 0) rings += D(mix(1.05, 1.42 + i * 0.36, grow), `fill="none" stroke="var(--ring)" stroke-width="${3 / (1 + i * 0.3)}" opacity="${(dark ? 0.3 : 0.34) * grow * open * (1 - i * 0.24)}"`);
+  });
+  return `<defs>
+      <clipPath id="right"><rect x="452" y="0" width="900" height="480"/></clipPath>
+      <clipPath id="hole"><path transform="${PLACE}" d="${shapes.door}"/></clipPath>
+    </defs><g clip-path="url(#right)">${rings}</g>
+    ${D(1.1, `fill="var(--frame)"`)}${D(1.045, `fill="var(--edge)"`)}
+    <g clip-path="url(#hole)"><rect x="430" y="60" width="340" height="360" fill="#D98650"/><circle cx="612" cy="228" r="176" fill="#E69C62"/><circle cx="612" cy="228" r="122" fill="#F0B47A"/><circle cx="612" cy="228" r="66" fill="#F8CC96"/>
+      <path d="M440 330H780V420H440Z" fill="#8E3D22" opacity=".28"/>
+      <rect x="430" y="60" width="340" height="360" fill="#FFF6E4" opacity="${1 - span(open, 0, 0.22)}"/>
+      <path d="M430 60h${mix(14, 34, open)}V420H430Z" fill="#5A2413" opacity=".4"/></g>`;
+}
+
+function door(open) {
+  const cut = `${shapes.door}${shapes.opening}`, layers = [];
+  for (let z = 0; z <= 8; z++) {
+    const face = z === 8, inside = z === 0;
+    const paint = face ? "#C6583D" : inside ? "#A9452E" : "#74291A";
+    const trim = face
+      ? `<clipPath id="face"><path clip-rule="evenodd" d="${cut}"/></clipPath><path clip-path="url(#face)" d="M60 40H330L170 460H60Z" fill="#D86F52"/><path d="${shapes.opening}" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="3"/><path d="${shapes.door}" fill="none" stroke="#fff" stroke-opacity=".34" stroke-width="3"/>`
+      : inside ? `<path d="${shapes.door}" fill="none" stroke="#7C2D1C" stroke-width="16" transform="translate(282 250) scale(.94) translate(-282 -250)"/>` : "";
+    layers.push(`<svg style="transform:translateZ(${z * 2.6}px)"><g transform="${PLACE}"><path fill-rule="evenodd" d="${cut}" fill="${paint}"/>${trim}</g></svg>`);
+  }
+  // Painting order has to flip once the back of the door faces us
+  return (open > 0.66 ? layers.reverse() : layers).join("");
+}
+
+const hinges = () => shapes.hinges.map((h) => `<g transform="${PLACE}"><rect x="${h.x + 4}" y="${h.y + 6}" width="78" height="${h.height}" rx="13" fill="#5C4B30"/><rect x="${h.x + 4}" y="${h.y}" width="78" height="${h.height}" rx="13" fill="${BRASS}"/><rect x="${h.x + 4}" y="${h.y}" width="78" height="${h.height * 0.45}" rx="13" fill="#E2C893"/><circle cx="${h.x + 62}" cy="${h.y + 27}" r="8" fill="#6B5533"/></g>`).join("");
+
+window.draw = (kind, t) => {
+  const inward = kind === "feedback-received";
+  const dark = !/^(feedback|invitation)/.test(kind);
+  document.getElementById("stage").className = dark ? "dark" : "sand";
+  // Outward: rest, a small push, then swing. Inward: the bubble goes in and the door shuts behind it.
+  const swing = inward ? 1 - inOut(span(t, 1.35, 2.35)) : pop(span(t, 0.45, 1.5) ** 1.35);
+  const nudge = inward ? Math.sin(span(t, 2.35, 2.6) * Math.PI) * 5 : -Math.sin(span(t, 0.22, 0.5) * Math.PI) * 5;
+  const x = 446 + (331 * SCALE) / 2, y = 240;
+  document.getElementById("camera").style.transform = `translateX(${mix(0, 64, clamp(swing))}px)`;
+  document.getElementById("back").innerHTML = vault(clamp(swing), inward ? 9 : t, dark);
+  const el = document.getElementById("door");
+  el.innerHTML = door(swing);
+  el.style.transform = `rotateY(${-122 * swing}deg) translateZ(${nudge}px)`;
+  let front = hinges();
+  if (inward) {
+    const go = inOut(span(t, 0.4, 1.3));
+    const body = at(mix(x + 270, x, go), y + 4 - Math.sin(go * Math.PI) * 46, mix(1, 0.62, go), mix(5, -4, go), bubble(line(-84, -38, 150, 1) + line(-84, 0, 168, 1) + line(-84, 36, 92, 1, "#CDBFA9")));
+    if (go < 1) front += body; else if (swing > 0) document.getElementById("back").insertAdjacentHTML("beforeend", body);
+    front += badge(x + 128, y + 118, span(t, 2.45, 2.85), out(span(t, 2.7, 3.05)));
+  } else front += THINGS[kind](t, x, y);
+  document.getElementById("front").innerHTML = front;
+};
+window.setShapes = (value) => { shapes = value; };
+</script>
