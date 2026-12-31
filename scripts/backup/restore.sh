@@ -3,7 +3,7 @@
 #
 #   TARGET_DB_URL='postgresql://...' bash restore.sh <folder with the opened backup>
 #
-# It never touches production and stops if the target already holds accounts or tables.
+# It never touches production and stops if the target already holds accounts, tables or files.
 set -Eeuo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,12 +17,17 @@ pack="${1:-}"
 [ -n "${TARGET_DB_URL:-}" ] || fail "TARGET_DB_URL is not set."
 case "$TARGET_DB_URL" in *"$PRODUCTION_REF"*) fail "the target is the production project." ;; esac
 
+# Saved avatar addresses name the project they came from
+target_ref="$(sed -nE 's#.*(//postgres\.|@db\.)([a-z]{20})[:.].*#\2#p' <<<"$TARGET_DB_URL")"
+[ -n "$target_ref" ] || echo "No project name in TARGET_DB_URL, so avatar addresses keep pointing at production."
+
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 (cd "$pack" && sha256sum --quiet -c SHA256SUMS) || fail "the files do not match their checksums."
 
 db() { psql "$TARGET_DB_URL" -X -q -v ON_ERROR_STOP=1 "$@"; }
-[ "$(db -A -t -c "SELECT (SELECT count(*) FROM auth.users) + (SELECT count(*) FROM pg_tables WHERE schemaname = 'public')")" = 0 ] \
+[ "$(db -A -t -c "SELECT (SELECT count(*) FROM auth.users) + (SELECT count(*) FROM pg_tables WHERE schemaname = 'public')
+  + (SELECT count(*) FROM storage.buckets) + (SELECT count(*) FROM storage.objects)")" = 0 ] \
   || fail "the target is not empty."
 
 # A new Supabase project already has the auth and storage tables, so only their rows are
@@ -41,9 +46,14 @@ grep -E ' (TRIGGER auth |POLICY storage )' "$work/all.list" >"$work/extras.list"
   done
   section --section=pre-data -L "$work/own.list" --schema=public --schema=supabase_migrations
   echo 'SET LOCAL session_replication_role = replica;'
-  section --section=data --schema=auth -L <(grep -vE ' (TABLE DATA|SEQUENCE SET) auth (schema_migrations|.*_seq)' "$work/all.list")
+  # Old refresh tokens are left out: everyone signs in again, and their numbers would clash with
+  # the ones a new project gives out from 1.
+  section --section=data --schema=auth -L <(grep -vE ' (TABLE DATA|SEQUENCE SET) auth (schema_migrations|refresh_tokens|.*_seq)' "$work/all.list")
   section --section=data --schema=storage -L <(grep -E ' TABLE DATA storage (buckets|objects) ' "$work/all.list")
   section --section=data --schema=public --schema=supabase_migrations
+  if [ -n "$target_ref" ]; then
+    echo "UPDATE public.profiles SET avatar_url = replace(avatar_url, '//$PRODUCTION_REF.supabase.co/', '//$target_ref.supabase.co/');"
+  fi
   section --section=post-data -L "$work/own.list" --schema=public --schema=supabase_migrations
   section -L "$work/extras.list"
   echo 'COMMIT;'
@@ -55,4 +65,4 @@ grep -E '^(public\.|supabase_migrations\.|auth\.(users|identities)|storage\.(buc
 grep -E '^(public\.|supabase_migrations\.|auth\.(users|identities)|storage\.(buckets|objects))' "$work/after.tsv" >"$work/have.tsv"
 cmp -s "$work/want.tsv" "$work/have.tsv" || fail "the row counts differ from the backup."
 echo "Database restored: every table matches the backup."
-echo "Next, upload the folders in $pack/files to the buckets with the same names."
+echo "Next, upload the files as docs/BACKUPS.md shows."

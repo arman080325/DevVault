@@ -31,12 +31,22 @@ console.log("PASS  [2] the repository holds the public key only");
 
 const order = ["pg_restore", "row-counts.tsv\" \"$WORK/restored-counts.tsv", "age -R", "put-object", "get-object"].map((s) => code(backup).indexOf(s));
 assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "restore check, compare, encrypt, upload, read back");
+assert.ok(code(backup).includes('\ncmp -s "$WORK/$archive" "$WORK/readback" || fail '), "the copy in R2 is compared");
 assert.match(code(backup), /put-object[^|]*--body "\$WORK\/\$archive"/);
 assert.doesNotMatch(code(backup), /s3 rm|delete-object|--delete|set -x|\bcat "?\$WORK/);
 console.log("PASS  [3] every archive is restored and encrypted before upload, and R2 files are never deleted");
 
-assert.match(code(restore), /PRODUCTION_REF=jjzwpydspnhpoxhckeko/);
-assert.match(code(restore), /the target is the production project/);
-assert.match(code(restore), /the target is not empty/);
+const guards = [
+  "\nPRODUCTION_REF=jjzwpydspnhpoxhckeko\n",
+  '\ncase "$TARGET_DB_URL" in *"$PRODUCTION_REF"*) fail ',
+  '\n[ "$(db -A -t -c "SELECT (SELECT count(*) FROM auth.users)',
+  ')" = 0 ] \\\n  || fail "the target is not empty."',
+  "\necho 'BEGIN;",
+].map((line) => code(restore).replace("\n{\n  echo", "\necho").indexOf(line));
+assert.ok(guards.every((at, i) => at > 0 && (i === 0 || at > guards[i - 1])), "both guards run before anything is written");
+for (const table of ["auth.users", "pg_tables", "storage.buckets", "storage.objects"]) {
+  assert.ok(code(restore).slice(guards[2], guards[4]).includes(`FROM ${table}`), `${table} must be empty`);
+}
+assert.match(code(restore), /\(schema_migrations\|refresh_tokens\|/, "old tokens would clash with new sign-ins");
 assert.match(code(restore), /ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL/);
 console.log("PASS  [4] a restore refuses production and used projects, and keeps permissions closed");

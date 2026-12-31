@@ -70,9 +70,23 @@ and a project that already holds data. It needs Docker Desktop:
 docker run --rm -it -v "${PWD}:/work" -v "D:\Projects\DevVault\scripts\backup:/backup:ro" -e TARGET_DB_URL="SESSION_POOLER_URL_OF_THE_NEW_PROJECT" postgres:17 bash /backup/restore.sh /work/opened
 ```
 
-Then upload the folders in `opened\files` to the buckets with the same names (Supabase → Storage), copy the
-dashboard settings, and point the keys in Vercel at the new project. Members keep their accounts and passwords,
-but have to sign in again.
+Then create a Storage key in the new project (as in step 2) and upload the files, once for `avatars` and once for
+`feedback-attachments`. Don't drag them into the dashboard: that can rename folders, and the app would lose the files.
+
+```powershell
+docker run --rm -v "${PWD}\opened\files:/files:ro" -e AWS_ACCESS_KEY_ID="KEY_ID" -e AWS_SECRET_ACCESS_KEY="SECRET" -e AWS_DEFAULT_REGION="REGION" amazon/aws-cli s3 cp /files/avatars s3://avatars --recursive --endpoint-url https://NEW_PROJECT_REF.storage.supabase.co/storage/v1/s3
+```
+
+Members keep their accounts and passwords, but have to sign in again.
+
+### Switch over to the restored project
+
+1. Copy the dashboard settings: auth providers, email templates, SMTP and URLs.
+2. Point the Supabase keys in Vercel at the new project and redeploy.
+3. **Point the backup at it too**, or it keeps backing up the old project: repeat the first-time setup there, replace
+   `BACKUP_DB_URL` and the two `STORAGE_S3_` secrets, change the endpoint and region in `.github/workflows/backup.yml`,
+   and change `PRODUCTION_REF` in `scripts/backup/restore.sh`.
+4. Run the backup once and open it.
 
 ## Good to know
 
