@@ -13,7 +13,9 @@ DevVault uses a centralized, server-only transactional email layer under `src/li
 
 - **`src/lib/email/config.ts`** (`server-only`): Reads `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `NEXT_PUBLIC_SITE_URL`, `ADMIN_NOTIFICATION_EMAILS`, and `RESEND_WEBHOOK_SECRET`. Validates sender formatting and canonical URLs without ever trusting arbitrary request `Host` headers.
 - **`src/lib/email/resend-service.ts`** (`server-only`): Maintains a single lazy `Resend` SDK client per API key, enforces a `5000ms` timeout and bounded retry (`2` attempts for transient `429`/`5xx`/timeouts only; permanent `4xx` errors are not retried), forwards `idempotencyKey`, deduplicates in-memory within a 10-minute window, and records privacy-safe telemetry + operational counters.
-- **`src/lib/email/templates.ts`**: Responsive editorial HTML templates + plain-text alternatives with zero external assets, strict `escapeHtml()`, and `sanitizeEmailUrl()` origin pinning.
+- **`src/lib/email/templates.ts`**: The 5 application emails, each with a plain-text alternative, strict `escapeHtml()`, and `sanitizeEmailUrl()` origin pinning.
+- **`src/lib/email/layout.ts`**: The shared look. Pictures load from `public/email` on the deployed site; every email still reads fully when images are blocked.
+- **`src/lib/email/auth-templates.ts`**: The emails Supabase Auth sends, in the same look. `node scripts/build-auth-emails.js` writes them to `supabase/templates` (see the README there for how to put them live).
 - **`src/lib/email/workflows.ts`** (`server-only`): Orchestrates the 5 application workflows and resolves recipients via `profiles` / `user_roles` without ever throwing into database mutation handlers.
 - **`src/app/api/webhooks/resend/route.ts`**: Verifies Svix `svix-id`, `svix-timestamp`, and `svix-signature` (`HMAC-SHA256`, 5-minute replay window) against `RESEND_WEBHOOK_SECRET` and updates delivery/bounce/complaint counters.
 
