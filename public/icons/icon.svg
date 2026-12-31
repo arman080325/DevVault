@@ -1,37 +1,51 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <!-- DevVault App Icon: Warm Espresso and Rust Keystone Vault -->
-  <rect width="512" height="512" rx="112" fill="#171512" />
-  <rect x="24" y="24" width="464" height="464" rx="88" stroke="#3c3730" stroke-width="4" stroke-opacity="0.6" fill="none" />
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFEFA"/><stop offset=".45" stop-color="#F6F1E8"/><stop offset="1" stop-color="#E0D6C3"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/><stop offset=".5" stop-color="#EAE4D8"/><stop offset="1" stop-color="#978E7F"/>
+    </linearGradient>
+    <linearGradient id="face" x1=".25" y1="0" x2=".6" y2="1">
+      <stop offset="0" stop-color="#E8876C"/><stop offset=".45" stop-color="#CC5B3F"/><stop offset="1" stop-color="#A53C27"/>
+    </linearGradient>
+    <linearGradient id="gleam" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".85"/><stop offset=".5" stop-color="#FFFFFF" stop-opacity=".12"/><stop offset="1" stop-color="#FFFFFF" stop-opacity=".1"/>
+    </linearGradient>
+    <linearGradient id="inside" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F3ECDF"/><stop offset="1" stop-color="#FFFEFB"/>
+    </linearGradient>
+    <linearGradient id="brass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#EFE0BE"/><stop offset=".55" stop-color="#C2A877"/><stop offset="1" stop-color="#957C51"/>
+    </linearGradient>
+    <filter id="cast" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="9"/></filter>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
+    <filter id="well" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="5"/></filter>
+    <clipPath id="cut"><path d="M191.11 159.27 270.15 356.88C271.63 360.58 275.21 363 279.19 363H308.81C312.79 363 316.37 360.58 317.85 356.88L396.89 159.27C397.81 156.96 397.53 154.35 396.14 152.29C394.75 150.23 392.42 149 389.94 149H340.25C336.93 149 334.01 151.18 333.07 154.36L299.74 266.61C298.98 269.15 296.65 270.89 294 270.89C291.35 270.89 289.02 269.15 288.26 266.61L254.93 154.36C253.99 151.18 251.07 149 247.75 149H198.06C195.58 149 193.25 150.23 191.86 152.29C190.47 154.35 190.19 156.96 191.11 159.27Z"/></clipPath>
+  </defs>
+  <rect width="512" height="512" rx="115" fill="url(#rim)"/>
+  <rect x="9" y="9" width="494" height="494" rx="106" fill="url(#plate)"/>
   
-  <!-- Outer Chamfered Vault Boundary -->
-  <path
-    d="M148 64 h216 l96 96 v192 l-96 96 H148 l-96-96 V160 l96-96 z"
-    stroke="#f1ece2"
-    stroke-width="24"
-    stroke-linejoin="round"
-    fill="#211e1a"
-  />
-
-  <!-- Vault Door Arch (D Monogram) -->
-  <path
-    d="M176 144 v224 h88 a112 112 0 0 0 0-224 H176 z"
-    stroke="#f1ece2"
-    stroke-width="20"
-    stroke-linejoin="round"
-    fill="#f1ece2"
-    fill-opacity="0.08"
-  />
-
-  <!-- Vault Locking Bolt (V Monogram) -->
-  <path
-    d="M256 244 L320 368 L384 244"
-    stroke="#b6503a"
-    stroke-width="26"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-  />
-
-  <!-- Central Tumbler Keystone -->
-  <circle cx="256" cy="256" r="32" fill="#b6503a" />
-  <circle cx="256" cy="256" r="14" fill="#171512" />
+  <path d="M155.28 74H271.44C368.64 74 447.44 152.8 447.44 250V270C447.44 367.2 368.64 446 271.44 446H155.28C133.9 446 116.56 428.66 116.56 407.28V112.72C116.56 91.34 133.9 74 155.28 74Z" transform="translate(2 12)" fill="#7A3A22" opacity=".42" filter="url(#cast)"/>
+  <path d="M155.28 74H271.44C368.64 74 447.44 152.8 447.44 250V270C447.44 367.2 368.64 446 271.44 446H155.28C133.9 446 116.56 428.66 116.56 407.28V112.72C116.56 91.34 133.9 74 155.28 74Z" fill="#6D2416"/>
+  <path d="M155.28 74H271.44C368.64 74 447.44 152.8 447.44 250C447.44 347.2 368.64 426 271.44 426H155.28C133.9 426 116.56 408.66 116.56 387.28V112.72C116.56 91.34 133.9 74 155.28 74Z" fill="url(#face)"/>
+  <path d="M155.28 74H271.44C368.64 74 447.44 152.8 447.44 250C447.44 347.2 368.64 426 271.44 426H155.28C133.9 426 116.56 408.66 116.56 387.28V112.72C116.56 91.34 133.9 74 155.28 74Z" fill="none" stroke="url(#gleam)" stroke-width="3"/>
+  <path d="M191.11 159.27 270.15 356.88C271.63 360.58 275.21 363 279.19 363H308.81C312.79 363 316.37 360.58 317.85 356.88L396.89 159.27C397.81 156.96 397.53 154.35 396.14 152.29C394.75 150.23 392.42 149 389.94 149H340.25C336.93 149 334.01 151.18 333.07 154.36L299.74 266.61C298.98 269.15 296.65 270.89 294 270.89C291.35 270.89 289.02 269.15 288.26 266.61L254.93 154.36C253.99 151.18 251.07 149 247.75 149H198.06C195.58 149 193.25 150.23 191.86 152.29C190.47 154.35 190.19 156.96 191.11 159.27Z" fill="url(#inside)"/>
+  <g clip-path="url(#cut)">
+    <path d="M0 0H512V512H0ZM191.11 159.27 270.15 356.88C271.63 360.58 275.21 363 279.19 363H308.81C312.79 363 316.37 360.58 317.85 356.88L396.89 159.27C397.81 156.96 397.53 154.35 396.14 152.29C394.75 150.23 392.42 149 389.94 149H340.25C336.93 149 334.01 151.18 333.07 154.36L299.74 266.61C298.98 269.15 296.65 270.89 294 270.89C291.35 270.89 289.02 269.15 288.26 266.61L254.93 154.36C253.99 151.18 251.07 149 247.75 149H198.06C195.58 149 193.25 150.23 191.86 152.29C190.47 154.35 190.19 156.96 191.11 159.27Z" fill-rule="evenodd" transform="translate(0 15)" fill="#2B1A12" opacity=".68" filter="url(#well)"/>
+  </g>
+  <path d="M191.11 159.27 270.15 356.88C271.63 360.58 275.21 363 279.19 363H308.81C312.79 363 316.37 360.58 317.85 356.88L396.89 159.27C397.81 156.96 397.53 154.35 396.14 152.29C394.75 150.23 392.42 149 389.94 149H340.25C336.93 149 334.01 151.18 333.07 154.36L299.74 266.61C298.98 269.15 296.65 270.89 294 270.89C291.35 270.89 289.02 269.15 288.26 266.61L254.93 154.36C253.99 151.18 251.07 149 247.75 149H198.06C195.58 149 193.25 150.23 191.86 152.29C190.47 154.35 190.19 156.96 191.11 159.27Z" fill="none" stroke="#FFFFFF" stroke-opacity=".3" stroke-width="2"/>
+  
+    <rect x="78" y="150" width="74" height="46" rx="12" fill="#4A2A17" opacity=".45" filter="url(#soft)"/>
+    <rect x="76" y="147" width="76" height="46" rx="12" fill="#5C4B30"/>
+    <rect x="76" y="142" width="76" height="46" rx="12" fill="url(#brass)"/>
+    <rect x="77.5" y="143.5" width="73" height="43" rx="10.5" fill="none" stroke="#FFF8E6" stroke-opacity=".55" stroke-width="2"/>
+    <circle cx="132" cy="166" r="6.5" fill="#6B5533"/>
+    <circle cx="132" cy="164" r="6.5" fill="#F4E8CB"/>
+    <rect x="78" y="320" width="74" height="46" rx="12" fill="#4A2A17" opacity=".45" filter="url(#soft)"/>
+    <rect x="76" y="317" width="76" height="46" rx="12" fill="#5C4B30"/>
+    <rect x="76" y="312" width="76" height="46" rx="12" fill="url(#brass)"/>
+    <rect x="77.5" y="313.5" width="73" height="43" rx="10.5" fill="none" stroke="#FFF8E6" stroke-opacity=".55" stroke-width="2"/>
+    <circle cx="132" cy="336" r="6.5" fill="#6B5533"/>
+    <circle cx="132" cy="334" r="6.5" fill="#F4E8CB"/>
 </svg>
