@@ -174,9 +174,9 @@ async function run() {
     return overview.whatStandsOut.find((f) => f.id === "evening-utc");
   };
   const fourSavers = await eveningFinding(4);
-  assert.ok(fourSavers, "the evening finding must exist for this data");
-  assert.equal(fourSavers.hours, undefined, "4 savers: hourly counts must not leave the server");
+  assert.equal(fourSavers, undefined, "4 savers: neither the share nor the hourly counts may leave the server");
   const fiveSavers = await eveningFinding(5);
+  assert.ok(fiveSavers, "the evening finding must exist for this data");
   assert.equal(fiveSavers.hours.length, 24);
   assert.equal(fiveSavers.hours[20], 20);
 
@@ -260,17 +260,35 @@ async function run() {
   const expectedMonZeroDay = (recentUtc.getUTCDay() + 6) % 7;
   const utcSample = recentUtc.toISOString();
   const insightsDb = makeMockSupabase({
-    resources: [
-      { platform: "GITHUB", category: "Frontend", status: "To explore", created_at: utcSample },
-    ],
+    resources: Array.from({ length: 5 }, (_, i) => ({
+      user_id: `saver-${i}`, platform: "GITHUB", category: "Frontend", status: "To explore", created_at: utcSample,
+    })),
     collections: [],
   });
   const insights = await queries.getAdminInsights(insightsDb, 30);
   assert.equal(insights.utcHeatmap.length, 7);
   assert.equal(insights.utcHeatmap[0].length, 24);
   assert.equal(insights.utcCalendar.length, 77);
-  assert.equal(insights.utcHeatmap[expectedMonZeroDay][19], 1);
+  assert.equal(insights.patternsShown, true);
+  assert.equal(insights.utcHeatmap[expectedMonZeroDay][19], 5);
   assert.equal(insights.eveningPctUtc, 100);
+
+  // Hours and days made by fewer than 5 people never leave the server.
+  const fewPeople = await queries.getAdminInsights(
+    makeMockSupabase({
+      resources: Array.from({ length: 40 }, (_, i) => ({
+        user_id: `saver-${i % 4}`, platform: "GITHUB", category: "Frontend", status: "To explore", created_at: utcSample,
+      })),
+      collections: [],
+    }),
+    30
+  );
+  assert.equal(fewPeople.patternsShown, false);
+  assert.equal(fewPeople.resourcesInRange, 40, "plain totals stay");
+  assert.ok(fewPeople.utcHeatmap.flat().every((n) => n === 0));
+  assert.ok(fewPeople.utcCalendar.every((d) => d.count === 0));
+  assert.equal(fewPeople.busiestUtcSlot, null);
+  assert.equal(fewPeople.eveningPctUtc, 0);
 
   const emptyDb = makeMockSupabase({ resources: [], collections: [] });
   const emptyInsights = await queries.getAdminInsights(emptyDb, 30);
