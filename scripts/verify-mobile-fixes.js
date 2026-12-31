@@ -115,8 +115,30 @@ test("52: a used email link checks for a session before showing the reset screen
   assert.ok(session < branch.indexOf('setAuthModalMode("reset")'));
 });
 
+test("52: a first visit doesn't reload and wipe the screen, but an update still reloads", () => {
+  const source = read("src/components/pwa/service-worker-register.tsx");
+  const from = source.indexOf("let refreshing = false;");
+  const body = source.slice(from, source.indexOf("navigator.serviceWorker.addEventListener", from));
+  const { outputText } = ts.transpileModule(`${body}\nreturn handleControllerChange;`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2020 },
+  });
+  const reloads = (controller, changes) => {
+    let count = 0;
+    const change = new Function("navigator", "window", outputText)(
+      { serviceWorker: { controller } },
+      { location: { reload: () => (count += 1) } }
+    );
+    for (let i = 0; i < changes; i += 1) change();
+    return count;
+  };
+  assert.equal(reloads(null, 1), 0, "first visit");
+  assert.equal(reloads(null, 2), 1, "update during a first visit");
+  assert.equal(reloads({}, 1), 1, "update on a later visit");
+  assert.equal(reloads({}, 3), 1, "never loops");
+});
+
 if (failed) {
   console.error(`\n${failed} failed`);
   process.exit(1);
 }
-console.log("\nPhone fixes verified: 8/8 passed");
+console.log("\nPhone fixes verified: 9/9 passed");

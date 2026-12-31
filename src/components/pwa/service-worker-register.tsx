@@ -19,9 +19,15 @@ export function ServiceWorkerRegister() {
     }
 
     let refreshing = false;
+    let hadController = Boolean(navigator.serviceWorker.controller);
 
     // Handle controller change safely without reload loops
     const handleControllerChange = () => {
+      // The first worker taking over isn't an update, and reloading would lose what's on screen
+      if (!hadController) {
+        hadController = true;
+        return;
+      }
       if (refreshing) return;
       refreshing = true;
       window.location.reload();
