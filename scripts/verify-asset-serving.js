@@ -66,6 +66,8 @@ async function run() {
     { path: "/icons/apple-touch-icon.png", expectedType: "image/png" },
     { path: "/apple-touch-icon.png", expectedType: "image/png" },
     { path: "/icons/icon.svg", expectedType: "image/svg+xml" },
+    { path: "/icons/favicon.svg", expectedType: "image/svg+xml" },
+    { path: "/favicon.ico", expectedType: "image/x-icon" },
   ];
 
   let passed = true;

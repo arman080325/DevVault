@@ -1,25 +1,29 @@
 /**
  * DevVault — Branded Responsive Transactional Email Templates
  *
- * Uses DevVault's editorial parchment, espresso, and rust palette with zero
- * external asset dependencies, strict HTML escaping, URL validation, and
- * plain-text alternatives for every email.
+ * The app's own emails, sent through Resend. The shared look is in layout.ts.
+ * Every value is escaped, every link is pinned to the site's origin, and every
+ * email has a plain-text version.
  */
+import {
+  escapeHtml,
+  renderButton,
+  renderDetails,
+  renderEmailLayout,
+  renderMessage,
+  renderNotice,
+  renderParagraph,
+  renderStrong,
+  resolveEmailAssetBase,
+  type EmailPicture,
+} from "./layout";
+
+export { escapeHtml };
 
 export interface RenderedEmail {
   subject: string;
   html: string;
   text: string;
-}
-
-export function escapeHtml(raw: string | null | undefined): string {
-  if (!raw) return "";
-  return String(raw)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 /**
@@ -53,90 +57,68 @@ export function sanitizeEmailUrl(
   return base.origin;
 }
 
-function renderInfoBlock(rows: Array<{ label: string; value: string }>): string {
-  const items = rows
-    .map(
-      (r) => `
-      <tr>
-        <td style="padding:6px 0;font-size:12px;color:#6E655E;width:130px;vertical-align:top;">${escapeHtml(r.label)}</td>
-        <td style="padding:6px 0;font-size:13px;color:#1E1915;font-weight:600;">${escapeHtml(r.value)}</td>
-      </tr>`
-    )
-    .join("");
+const STATUSES: Record<string, { label: string; heading: string; message: string; picture: EmailPicture; pictureAlt: string }> = {
+  new: {
+    label: "new",
+    heading: "Your report is back in the queue",
+    message: "We've moved your report back to new and will look at it again.",
+    picture: "feedback-status-new",
+    pictureAlt: "Progress: step one of four, new",
+  },
+  triaged: {
+    label: "triaged",
+    heading: "We've read your report",
+    message: "Your report has been read and sorted. Next, someone picks it up.",
+    picture: "feedback-status-triaged",
+    pictureAlt: "Progress: step two of four, triaged",
+  },
+  in_progress: {
+    label: "in progress",
+    heading: "We're working on it",
+    message: "Someone has picked up your report and is working on it now.",
+    picture: "feedback-status-in-progress",
+    pictureAlt: "Progress: step three of four, in progress",
+  },
+  resolved: {
+    label: "resolved",
+    heading: "Your report is resolved",
+    message: "Your report is marked resolved. If you still see the problem, send another report from the app.",
+    picture: "feedback-status-resolved",
+    pictureAlt: "Progress: step four of four, resolved",
+  },
+  wont_fix: {
+    label: "won't fix",
+    heading: "We've closed your report",
+    message: "We looked at your report and decided not to make this change. Thank you for taking the time to send it.",
+    picture: "feedback-status-wont-fix",
+    pictureAlt: "Progress: closed without a change",
+  },
+};
 
-  return `
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:18px 0;background-color:#FAF8F4;border:1px solid #E5DDD2;border-radius:10px;padding:14px 16px;">
-      ${items}
-    </table>`;
+const CATEGORIES: Record<string, string> = { ux: "UX" };
+
+const statusLabel = (status: string) => STATUSES[status]?.label ?? status.replace(/_/g, " ");
+const sentenceCase = (value: string) => value.charAt(0).toUpperCase() + value.slice(1).replace(/_/g, " ");
+const categoryLabel = (category: string) => CATEGORIES[category] ?? sentenceCase(category);
+
+function formatSubmittedAt(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const text = new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "UTC",
+  }).format(date);
+  return `${text} UTC`;
 }
 
-function renderButton(label: string, href: string): string {
-  const safeHref = escapeHtml(href);
-  return `
-    <table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0 10px;">
-      <tr>
-        <td style="background-color:#B4532A;border-radius:8px;">
-          <a href="${safeHref}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:12px 22px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:14px;font-weight:600;color:#FFFFFF;text-decoration:none;">
-            ${escapeHtml(label)}
-          </a>
-        </td>
-      </tr>
-    </table>`;
-}
+const reference = (input: { feedbackId: string; reportNumber?: number | null }) =>
+  input.reportNumber ? `#${input.reportNumber} (${input.feedbackId.slice(0, 8)})` : input.feedbackId;
 
-function renderSecurityNotice(notice: string): string {
-  return `
-    <p style="margin:18px 0 0;padding:12px 14px;background-color:#F5F1E9;border-left:3px solid #B4532A;border-radius:4px;font-size:12px;line-height:1.5;color:#5A524C;">
-      ${escapeHtml(notice)}
-    </p>`;
-}
-
-function renderEmailLayout(params: {
-  preheader: string;
-  heading: string;
-  bodyHtml: string;
-  siteUrl: string;
-}): string {
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1.0" />
-  <title>${escapeHtml(params.heading)}</title>
-</head>
-<body style="margin:0;padding:0;background-color:#F5F1E9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1E1915;">
-  <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(params.preheader)}</div>
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#F5F1E9;padding:28px 14px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:580px;background-color:#FFFFFF;border:1px solid #E5DDD2;border-radius:14px;overflow:hidden;">
-          <tr>
-            <td style="padding:22px 28px;border-bottom:1px solid #EFE9DF;background-color:#FAF8F4;">
-              <span style="font-family:Georgia,'Times New Roman',serif;font-size:20px;font-weight:700;letter-spacing:-0.02em;color:#1E1915;">DevVault</span>
-              <span style="display:inline-block;margin-left:8px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#B4532A;">Notifications</span>
-            </td>
-          </tr>
-          <tr>
-            <td style="padding:28px;">
-              <h1 style="margin:0 0 14px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:1.3;font-weight:600;color:#1E1915;">
-                ${escapeHtml(params.heading)}
-              </h1>
-              ${params.bodyHtml}
-            </td>
-          </tr>
-          <tr>
-            <td style="padding:18px 28px;border-top:1px solid #EFE9DF;background-color:#FAF8F4;font-size:12px;line-height:1.5;color:#6E655E;">
-              <p style="margin:0;">DevVault — Personal Developer Knowledge Vault · <a href="${escapeHtml(params.siteUrl)}" style="color:#B4532A;text-decoration:none;">${escapeHtml(params.siteUrl)}</a></p>
-              <p style="margin:4px 0 0;">This is an automated transactional notification. Do not reply to this address.</p>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`;
-}
+const FEEDBACK_REASON = "You got this because you sent feedback from your DevVault account.";
 
 export function buildBetaInvitationEmail(input: {
   recipientEmail: string;
@@ -149,36 +131,31 @@ export function buildBetaInvitationEmail(input: {
     ? `Hi ${input.recipientName.trim()},`
     : "Hello,";
 
-  const infoRows = [
-    { label: "Invited account", value: input.recipientEmail },
-    ...(input.cohort ? [{ label: "Beta cohort", value: input.cohort }] : []),
-    { label: "Access level", value: "In-app Beta Feedback & Early Features" },
-  ];
-
-  const bodyHtml = `
-    <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#332C27;">${escapeHtml(greeting)}</p>
-    <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#332C27;">
-      You have been invited to join the DevVault Beta program. Your account has been enabled for early beta testing and direct in-app feedback submission.
-    </p>
-    ${renderInfoBlock(infoRows)}
-    <p style="margin:0 0 10px;font-size:14px;line-height:1.6;color:#332C27;">
-      Sign in or create your DevVault account using <strong>${escapeHtml(input.recipientEmail)}</strong> (with a verified email address) to activate your beta access automatically.
-    </p>
-    ${renderButton("Open DevVault", signInUrl)}
-    ${renderSecurityNotice(
-      "If you were not expecting a DevVault beta invitation, you can safely ignore this email. No account changes are made unless you sign in with this verified email address."
-    )}`;
+  const bodyHtml = [
+    renderParagraph(escapeHtml(greeting)),
+    renderParagraph(
+      "You're in the DevVault beta. You'll see new features early, and you can send us feedback from inside the app."
+    ),
+    renderParagraph(
+      `Sign in or create an account with ${renderStrong(escapeHtml(input.recipientEmail))}. Once that address is verified, your beta access turns on by itself.`
+    ),
+    input.cohort ? renderDetails([{ label: "Beta cohort", value: input.cohort }]) : "",
+    renderButton("Open DevVault", escapeHtml(signInUrl)),
+    renderNotice("Weren't expecting this? Ignore this email. Nothing changes unless you sign in with this address."),
+  ].join("");
 
   const text = [
     greeting,
     "",
-    "You have been invited to join the DevVault Beta program.",
+    "You're in the DevVault beta. You'll see new features early, and you can send us feedback from inside the app.",
+    "",
     `Invited account: ${input.recipientEmail}`,
     input.cohort ? `Beta cohort: ${input.cohort}` : null,
     "",
-    `Sign in or create your account using ${input.recipientEmail} (verified email required) at: ${signInUrl}`,
+    `Sign in or create an account with ${input.recipientEmail}: ${signInUrl}`,
+    "Once that address is verified, your beta access turns on by itself.",
     "",
-    "Security notice: If you did not expect this invitation, please ignore this email.",
+    "Weren't expecting this? Ignore this email. Nothing changes unless you sign in with this address.",
   ]
     .filter((line): line is string => line !== null)
     .join("\n");
@@ -186,10 +163,14 @@ export function buildBetaInvitationEmail(input: {
   return {
     subject: "You're invited to the DevVault Beta",
     html: renderEmailLayout({
-      preheader: "Your DevVault beta access is ready.",
-      heading: "Welcome to DevVault Beta",
+      picture: "invitation",
+      pictureAlt: "The DevVault door opens on a beta ticket",
+      preheader: "Your beta access is ready.",
+      heading: "Welcome to the DevVault beta",
       bodyHtml,
       siteUrl: signInUrl,
+      assetBase: resolveEmailAssetBase(signInUrl),
+      reason: "You got this because someone at DevVault invited this address.",
     }),
     text,
   };
@@ -205,45 +186,42 @@ export function buildFeedbackConfirmationEmail(input: {
   siteUrl: string;
 }): RenderedEmail {
   const appUrl = sanitizeEmailUrl("/", input.siteUrl);
-  const refLabel = input.reportNumber ? `#${input.reportNumber} (${input.feedbackId.slice(0, 8)})` : input.feedbackId;
-
-  const bodyHtml = `
-    <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#332C27;">
-      Thank you for helping improve DevVault. We have received your beta feedback report.
-    </p>
-    ${renderInfoBlock([
-      { label: "Title", value: input.title },
-      { label: "Reference", value: refLabel },
-      { label: "Category", value: input.category },
-      { label: "Severity", value: input.severity },
-      { label: "Submitted", value: input.submittedAt },
-    ])}
-    <p style="margin:0 0 10px;font-size:14px;line-height:1.6;color:#332C27;">
-      Our team reviews every beta report and will notify you when its status changes or an administrator replies.
-    </p>
-    ${renderButton("Return to DevVault", appUrl)}`;
-
-  const text = [
-    "Thank you for helping improve DevVault. Your beta feedback report has been received.",
-    "",
-    `Title: ${input.title}`,
-    `Reference: ${refLabel}`,
-    `Category: ${input.category}`,
-    `Severity: ${input.severity}`,
-    `Submitted: ${input.submittedAt}`,
-    "",
-    `Open DevVault: ${appUrl}`,
-  ].join("\n");
+  const refLabel = reference(input);
+  const rows = [
+    { label: "Title", value: input.title },
+    { label: "Reference", value: refLabel },
+    { label: "Category", value: categoryLabel(input.category) },
+    { label: "Severity", value: sentenceCase(input.severity) },
+    { label: "Sent", value: formatSubmittedAt(input.submittedAt) },
+  ];
+  const next = "We read every report. We'll email you when its status changes or someone replies.";
 
   return {
     subject: `[DevVault] Feedback received: ${input.title.slice(0, 80)}`,
     html: renderEmailLayout({
-      preheader: `Feedback ${refLabel} has been received.`,
-      heading: "Feedback received",
-      bodyHtml,
+      picture: "feedback-received",
+      pictureAlt: "Your feedback goes into the vault and the door closes",
+      preheader: `Your report ${refLabel} is safely with us.`,
+      heading: "We've got your feedback",
+      bodyHtml: [
+        renderParagraph("Thank you for helping make DevVault better. Your report is safely in the vault."),
+        renderDetails(rows),
+        renderParagraph(next),
+        renderButton("Open DevVault", escapeHtml(appUrl)),
+      ].join(""),
       siteUrl: appUrl,
+      assetBase: resolveEmailAssetBase(appUrl),
+      reason: FEEDBACK_REASON,
     }),
-    text,
+    text: [
+      "Thank you for helping make DevVault better. We've got your feedback.",
+      "",
+      ...rows.map((row) => `${row.label}: ${row.value}`),
+      "",
+      next,
+      "",
+      `Open DevVault: ${appUrl}`,
+    ].join("\n"),
   };
 }
 
@@ -256,49 +234,44 @@ export function buildAdminNewFeedbackEmail(input: {
   submittedAt: string;
   siteUrl: string;
 }): RenderedEmail {
+  const appUrl = sanitizeEmailUrl("/", input.siteUrl);
   const adminDetailUrl = sanitizeEmailUrl(
     `/admin/feedback?selected=${encodeURIComponent(input.feedbackId)}`,
     input.siteUrl
   );
-  const refLabel = input.reportNumber ? `#${input.reportNumber} (${input.feedbackId.slice(0, 8)})` : input.feedbackId;
-
-  const bodyHtml = `
-    <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#332C27;">
-      A new beta feedback report was submitted and is ready for triage in the DevVault Admin Console.
-    </p>
-    ${renderInfoBlock([
-      { label: "Title", value: input.title },
-      { label: "Reference", value: refLabel },
-      { label: "Category", value: input.category },
-      { label: "Severity", value: input.severity },
-      { label: "Submitted", value: input.submittedAt },
-    ])}
-    ${renderButton("Review in Admin Console", adminDetailUrl)}
-    ${renderSecurityNotice(
-      "For privacy and security, private screenshots and user diagnostics are only accessible inside the authenticated Admin Console."
-    )}`;
-
-  const text = [
-    "New DevVault beta feedback submitted:",
-    "",
-    `Title: ${input.title}`,
-    `Reference: ${refLabel}`,
-    `Category: ${input.category}`,
-    `Severity: ${input.severity}`,
-    `Submitted: ${input.submittedAt}`,
-    "",
-    `Review in Admin Console: ${adminDetailUrl}`,
-  ].join("\n");
+  const refLabel = reference(input);
+  const rows = [
+    { label: "Title", value: input.title },
+    { label: "Severity", value: sentenceCase(input.severity) },
+    { label: "Category", value: categoryLabel(input.category) },
+    { label: "Reference", value: refLabel },
+    { label: "Sent", value: formatSubmittedAt(input.submittedAt) },
+  ];
 
   return {
     subject: `[DevVault Admin] New ${input.severity} ${input.category} feedback: ${input.title.slice(0, 70)}`,
     html: renderEmailLayout({
-      preheader: `New ${input.severity} feedback (${refLabel}) awaiting triage.`,
-      heading: "New beta feedback report",
-      bodyHtml,
-      siteUrl: sanitizeEmailUrl("/", input.siteUrl),
+      picture: "feedback-new",
+      pictureAlt: "The DevVault door opens on a new message",
+      preheader: `${sentenceCase(input.severity)} severity, ready to triage.`,
+      heading: "New beta feedback",
+      bodyHtml: [
+        renderParagraph("A tester sent a report. It's ready for you to triage."),
+        renderDetails(rows),
+        renderButton("Review report", escapeHtml(adminDetailUrl)),
+        renderNotice("Screenshots and device details stay in the admin console and are never sent by email."),
+      ].join(""),
+      siteUrl: appUrl,
+      assetBase: resolveEmailAssetBase(appUrl),
+      reason: "You got this because you're a DevVault admin.",
     }),
-    text,
+    text: [
+      "A tester sent a report. It's ready for you to triage.",
+      "",
+      ...rows.map((row) => `${row.label}: ${row.value}`),
+      "",
+      `Review report: ${adminDetailUrl}`,
+    ].join("\n"),
   };
 }
 
@@ -311,40 +284,47 @@ export function buildFeedbackStatusUpdateEmail(input: {
   siteUrl: string;
 }): RenderedEmail {
   const appUrl = sanitizeEmailUrl("/", input.siteUrl);
-  const refLabel = input.reportNumber ? `#${input.reportNumber} (${input.feedbackId.slice(0, 8)})` : input.feedbackId;
-
-  const bodyHtml = `
-    <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#332C27;">
-      The status of your DevVault beta feedback report has been updated.
-    </p>
-    ${renderInfoBlock([
-      { label: "Title", value: input.title },
-      { label: "Reference", value: refLabel },
-      { label: "Previous status", value: input.previousStatus },
-      { label: "New status", value: input.newStatus },
-    ])}
-    ${renderButton("Open DevVault", appUrl)}`;
-
-  const text = [
-    "Your DevVault beta feedback status has been updated.",
-    "",
-    `Title: ${input.title}`,
-    `Reference: ${refLabel}`,
-    `Previous status: ${input.previousStatus}`,
-    `New status: ${input.newStatus}`,
-    "",
-    `Open DevVault: ${appUrl}`,
-  ].join("\n");
+  const refLabel = reference(input);
+  const before = statusLabel(input.previousStatus);
+  const now = statusLabel(input.newStatus);
+  const status = STATUSES[input.newStatus] ?? {
+    heading: "Your report has a new status",
+    message: `Your report is now marked ${now}.`,
+    picture: "feedback-reply" as const,
+    pictureAlt: "The DevVault door opens on a message",
+  };
+  const rows = [
+    { label: "Title", value: input.title },
+    { label: "Reference", value: refLabel },
+    { label: "Status", value: `${sentenceCase(now)} (was ${before})` },
+  ];
 
   return {
-    subject: `[DevVault] Feedback status updated to ${input.newStatus}: ${input.title.slice(0, 70)}`,
+    subject: `[DevVault] Feedback status updated to ${now}: ${input.title.slice(0, 70)}`,
     html: renderEmailLayout({
-      preheader: `Feedback ${refLabel} is now ${input.newStatus}.`,
-      heading: "Feedback status updated",
-      bodyHtml,
+      picture: status.picture,
+      pictureAlt: status.pictureAlt,
+      preheader: `Report ${refLabel} is now ${now}.`,
+      heading: status.heading,
+      bodyHtml: [
+        renderParagraph(escapeHtml(status.message)),
+        renderDetails(rows),
+        renderButton("Open DevVault", escapeHtml(appUrl)),
+      ].join(""),
       siteUrl: appUrl,
+      assetBase: resolveEmailAssetBase(appUrl),
+      reason: FEEDBACK_REASON,
     }),
-    text,
+    text: [
+      status.message,
+      "",
+      `Title: ${input.title}`,
+      `Reference: ${refLabel}`,
+      `Previous status: ${before}`,
+      `New status: ${now}`,
+      "",
+      `Open DevVault: ${appUrl}`,
+    ].join("\n"),
   };
 }
 
@@ -356,39 +336,35 @@ export function buildAdminFeedbackReplyEmail(input: {
   siteUrl: string;
 }): RenderedEmail {
   const appUrl = sanitizeEmailUrl("/", input.siteUrl);
-  const refLabel = input.reportNumber ? `#${input.reportNumber} (${input.feedbackId.slice(0, 8)})` : input.feedbackId;
-
-  const bodyHtml = `
-    <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#332C27;">
-      A DevVault administrator replied to your beta feedback report.
-    </p>
-    ${renderInfoBlock([
-      { label: "Title", value: input.title },
-      { label: "Reference", value: refLabel },
-    ])}
-    <div style="margin:16px 0;padding:14px 16px;background-color:#FAF8F4;border:1px solid #E5DDD2;border-radius:10px;font-size:14px;line-height:1.6;color:#1E1915;white-space:pre-wrap;">${escapeHtml(input.replyBody)}</div>
-    ${renderButton("Open DevVault", appUrl)}`;
-
-  const text = [
-    "A DevVault administrator replied to your beta feedback report.",
-    "",
-    `Title: ${input.title}`,
-    `Reference: ${refLabel}`,
-    "",
-    "Reply:",
-    input.replyBody,
-    "",
-    `Open DevVault: ${appUrl}`,
-  ].join("\n");
+  const refLabel = reference(input);
 
   return {
     subject: `[DevVault] Reply on your feedback: ${input.title.slice(0, 70)}`,
     html: renderEmailLayout({
-      preheader: `New administrator reply on feedback ${refLabel}.`,
-      heading: "New reply on your feedback",
-      bodyHtml,
+      picture: "feedback-reply",
+      pictureAlt: "The DevVault door opens on a reply being typed",
+      preheader: input.replyBody.replace(/\s+/g, " ").trim().slice(0, 110),
+      heading: "You have a reply",
+      bodyHtml: [
+        renderParagraph(`We answered your report ${renderStrong(escapeHtml(input.title))}.`),
+        renderMessage(input.replyBody),
+        renderDetails([{ label: "Reference", value: refLabel }]),
+        renderButton("Open DevVault", escapeHtml(appUrl)),
+      ].join(""),
       siteUrl: appUrl,
+      assetBase: resolveEmailAssetBase(appUrl),
+      reason: FEEDBACK_REASON,
     }),
-    text,
+    text: [
+      "We answered your DevVault feedback report.",
+      "",
+      `Title: ${input.title}`,
+      `Reference: ${refLabel}`,
+      "",
+      "Reply:",
+      input.replyBody,
+      "",
+      `Open DevVault: ${appUrl}`,
+    ].join("\n"),
   };
 }
