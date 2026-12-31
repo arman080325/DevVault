@@ -31,11 +31,38 @@ function test(name, check) {
 }
 
 const css = read("src/app/globals.css").replace(/\/\*[\s\S]*?\*\//g, "");
+const allRules = [];
+const open = [];
+for (const [, text, end] of css.matchAll(/([^{};]*(?:;[^{}]*)?)([{}])/g)) {
+  if (end === "{") {
+    open.push(text.split(";").pop().trim());
+  } else {
+    const selector = open.pop() ?? "";
+    if (!selector.startsWith("@")) {
+      allRules.push({
+        selectors: selector.split(",").map((one) => one.trim()),
+        body: text,
+        media: open.filter((one) => one.startsWith("@media")),
+      });
+    }
+  }
+}
 /** Every rule body whose selector is exactly this one, in order */
 const rules = (selector) =>
-  [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    .filter((rule) => rule[1].split(",").some((one) => one.trim() === selector))
-    .map((rule) => rule[2]);
+  allRules.filter((rule) => rule.selectors.includes(selector)).map((rule) => rule.body);
+/** The same, but only the rules that apply on a screen this wide */
+const rulesAt = (width, selector) =>
+  allRules
+    .filter((rule) => rule.selectors.includes(selector))
+    .filter((rule) =>
+      rule.media.every((media) => {
+        const max = Number(media.match(/max-width:\s*([\d.]+)px/)?.[1] ?? Infinity);
+        const min = Number(media.match(/min-width:\s*([\d.]+)px/)?.[1] ?? 0);
+        return width >= min && width <= max;
+      })
+    )
+    .map((rule) => rule.body);
+const PHONES = [320, 344, 360, 381, 390, 412, 430, 767];
 const layer = (selector) =>
   Number(rules(selector).map((body) => body.match(/z-index:\s*(\d+)/)?.[1]).filter(Boolean).pop());
 
@@ -53,19 +80,36 @@ test("17: sync notices stay below dialogs", () => {
 });
 
 test("20: the icon-only + button has no gap beside the icon", () => {
-  const iconOnly = rules(".library-add").find((body) => /font-size:\s*0/.test(body));
-  assert.match(iconOnly ?? "", /(^|\s)gap:\s*0;/);
+  for (const width of PHONES) {
+    const iconOnly = rulesAt(width, ".library-add").find((body) => /font-size:\s*0/.test(body));
+    assert.match(iconOnly ?? "", /(^|\s)gap:\s*0;/, `${width}px`);
+  }
 });
 
-test("23: the full name is hidden while Sign In needs the room", () => {
-  const [body] = rules(".topbar:has(.top-signin-btn) .brand-wordmark");
-  assert.match(body ?? "", /display:\s*none/);
+test("23: the full logo stays, and Sign In gets smaller to make room", () => {
+  const hidden = allRules.filter(
+    (rule) => /display:\s*none/.test(rule.body) && rule.selectors.some((one) => /brand-wordmark/.test(one))
+  );
+  assert.deepEqual(hidden, [], "the wordmark is hidden somewhere");
+  const display = (width, part) =>
+    rulesAt(width, `.topbar .top-signin-btn ${part}`).pop()?.match(/display:\s*(\w+)/)?.[1] ?? "shown";
+  for (const width of [360, 381, 390, 412, 430]) {
+    assert.equal(display(width, "svg"), "none", `icon at ${width}px`);
+    assert.equal(display(width, "span"), "shown", `text at ${width}px`);
+  }
+  for (const width of [320, 344]) {
+    assert.equal(display(width, "svg"), "block", `icon at ${width}px`);
+    assert.equal(display(width, "span"), "none", `text at ${width}px`);
+  }
 });
 
 test("51: settings menus open from the left on phones", () => {
-  const phone = rules(".settings-dropdown-menu").pop();
-  assert.match(phone, /left:\s*0/);
-  assert.match(phone, /right:\s*auto/);
+  for (const width of PHONES) {
+    const phone = rulesAt(width, ".settings-dropdown-menu").pop();
+    assert.match(phone, /left:\s*0/, `${width}px`);
+    assert.match(phone, /right:\s*auto/, `${width}px`);
+  }
+  assert.doesNotMatch(rulesAt(1280, ".settings-dropdown-menu").pop(), /left:\s*0/);
 });
 
 test("50: people never see the extractor's own diagnostics", () => {
@@ -91,19 +135,32 @@ test("50: people never see the extractor's own diagnostics", () => {
 
 test("52: an unfinished password reset is remembered for that person only", () => {
   const store = new Map();
-  global.window = { location: { hash: "", search: "" } };
-  global.sessionStorage = {
+  global.window = {};
+  global.localStorage = {
     getItem: (key) => store.get(key) ?? null,
     setItem: (key, value) => store.set(key, value),
     removeItem: (key) => store.delete(key),
   };
-  const { isPasswordResetPending, setPasswordResetPending } = load("src/lib/auth/recovery-url.ts");
+  const { isPasswordResetPending, setPasswordResetPending } = load("src/lib/auth/pending-reset.ts");
   assert.equal(isPasswordResetPending("a"), false);
   setPasswordResetPending("a");
   assert.equal(isPasswordResetPending("a"), true);
   assert.equal(isPasswordResetPending("b"), false);
+  const now = Date.now;
+  Date.now = () => now() + 61 * 60 * 1000;
+  assert.equal(isPasswordResetPending("a"), false, "forgotten after an hour");
+  Date.now = now;
   setPasswordResetPending(null);
   assert.equal(isPasswordResetPending("a"), false);
+});
+
+test("52: only a saved password finishes a reset, not any profile change", () => {
+  const page = read("src/app/page.tsx");
+  const from = page.indexOf('if (event === "USER_UPDATED")');
+  assert.doesNotMatch(page.slice(from, page.indexOf("return;", from)), /setPasswordResetPending/);
+  const service = read("src/services/auth-service.ts");
+  const update = service.slice(service.indexOf("async updatePassword("), service.indexOf("async markWelcomeCompleted("));
+  assert.ok(update.indexOf("setPasswordResetPending(null)") > update.indexOf("if (error) throw error;"));
 });
 
 test("52: a used email link checks for a session before showing the reset screen", () => {
@@ -122,11 +179,12 @@ test("52: a first visit doesn't reload and wipe the screen, but an update still 
   const { outputText } = ts.transpileModule(`${body}\nreturn handleControllerChange;`, {
     compilerOptions: { target: ts.ScriptTarget.ES2020 },
   });
-  const reloads = (controller, changes) => {
+  const reloads = (controller, changes, requested = false) => {
     let count = 0;
-    const change = new Function("navigator", "window", outputText)(
+    const change = new Function("navigator", "window", "updateRequested", outputText)(
       { serviceWorker: { controller } },
-      { location: { reload: () => (count += 1) } }
+      { location: { reload: () => (count += 1) } },
+      { current: requested }
     );
     for (let i = 0; i < changes; i += 1) change();
     return count;
@@ -135,10 +193,15 @@ test("52: a first visit doesn't reload and wipe the screen, but an update still 
   assert.equal(reloads(null, 2), 1, "update during a first visit");
   assert.equal(reloads({}, 1), 1, "update on a later visit");
   assert.equal(reloads({}, 3), 1, "never loops");
+  assert.equal(reloads(null, 1, true), 1, "update asked for after a forced refresh");
+  assert.match(
+    source.slice(source.indexOf("const handleApplyUpdate")),
+    /updateRequested\.current = true;\s*waitingWorker\.postMessage/
+  );
 });
 
 if (failed) {
   console.error(`\n${failed} failed`);
   process.exit(1);
 }
-console.log("\nPhone fixes verified: 9/9 passed");
+console.log("\nPhone fixes verified: 10/10 passed");
