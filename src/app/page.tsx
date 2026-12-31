@@ -42,7 +42,11 @@ import {
   SANITIZED_RECOVERY_ERROR_MESSAGE,
   shouldSuppressWelcomeForRecovery,
 } from "@/lib/auth/recovery-url";
-import { isPasswordResetPending, setPasswordResetPending } from "@/lib/auth/pending-reset";
+import {
+  isPasswordResetPending,
+  onPasswordResetFinished,
+  setPasswordResetPending,
+} from "@/lib/auth/pending-reset";
 import { avatarService } from "@/services/avatar-service";
 import { resourceService } from "@/services/resource-service";
 import { collectionService } from "@/services/collection-service";
@@ -643,6 +647,17 @@ function DashboardContent() {
     setToastMessage(message);
     window.setTimeout(() => setToastMessage(null), 3000);
   }, []);
+
+  React.useEffect(
+    () =>
+      onPasswordResetFinished((userId) => {
+        if (!isAuthModalOpen || authModalMode !== "update-password" || authUser?.id !== userId) return;
+        setIsAuthModalOpen(false);
+        setAuthNotice(null);
+        showToast("Your new password was saved in another tab.");
+      }),
+    [authModalMode, authUser?.id, isAuthModalOpen, showToast],
+  );
 
   const isSameAuthSession = React.useCallback(
     (epoch: number, userId: string | null) =>
@@ -2009,7 +2024,7 @@ function DashboardContent() {
         <AuthModal
           isOpen={isAuthModalOpen}
           onClose={() => {
-            setPasswordResetPending(null);
+            if (authModalMode === "update-password") setPasswordResetPending(null);
             setIsAuthModalOpen(false);
             setAuthNotice(null);
             setAuthWelcome(null);

@@ -160,7 +160,47 @@ test("52: only a saved password finishes a reset, not any profile change", () =>
   assert.doesNotMatch(page.slice(from, page.indexOf("return;", from)), /setPasswordResetPending/);
   const service = read("src/services/auth-service.ts");
   const update = service.slice(service.indexOf("async updatePassword("), service.indexOf("async markWelcomeCompleted("));
-  assert.ok(update.indexOf("setPasswordResetPending(null)") > update.indexOf("if (error) throw error;"));
+  assert.ok(update.indexOf("finishPasswordReset(") > update.indexOf("if (error) throw error;"));
+});
+
+test("52: resets stay in step across tabs", () => {
+  // Two tabs: writing in one sends a storage event to the other
+  const store = new Map();
+  const listeners = new Set();
+  const write = (key, newValue) => {
+    if (newValue === null) store.delete(key);
+    else store.set(key, newValue);
+    listeners.forEach((listener) => listener({ key, newValue }));
+  };
+  global.window = {
+    addEventListener: (_, listener) => listeners.add(listener),
+    removeEventListener: (_, listener) => listeners.delete(listener),
+  };
+  global.localStorage = {
+    getItem: (key) => store.get(key) ?? null,
+    setItem: write,
+    removeItem: (key) => write(key, null),
+  };
+  const reset = load("src/lib/auth/pending-reset.ts");
+  const finished = [];
+  const stop = reset.onPasswordResetFinished((userId) => finished.push(userId));
+  reset.setPasswordResetPending("a");
+  reset.setPasswordResetPending(null);
+  assert.deepEqual(finished, [], "starting or dismissing isn't finishing");
+  reset.setPasswordResetPending("a");
+  reset.finishPasswordReset("a");
+  assert.deepEqual(finished, ["a"]);
+  assert.equal(reset.isPasswordResetPending("a"), false);
+  stop();
+  assert.equal(listeners.size, 0);
+
+  const page = read("src/app/page.tsx");
+  const close = page.slice(page.indexOf("onClose={", page.indexOf("<AuthModal")));
+  assert.match(
+    close.slice(0, close.indexOf("}}")),
+    /if \(authModalMode === "update-password"\) setPasswordResetPending\(null\);/,
+    "closing another sign-in screen must not end a reset"
+  );
 });
 
 test("52: a used email link checks for a session before showing the reset screen", () => {
@@ -204,4 +244,4 @@ if (failed) {
   console.error(`\n${failed} failed`);
   process.exit(1);
 }
-console.log("\nPhone fixes verified: 10/10 passed");
+console.log("\nPhone fixes verified: 11/11 passed");
