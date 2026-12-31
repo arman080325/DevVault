@@ -1,5 +1,5 @@
 /**
- * Phone bugs found in beta testing (issues 17, 20, 23, 50, 51 and 52).
+ * Phone bugs found in beta testing (issues 17, 20, 23, 50, 51 and 52), and the theme switch.
  */
 
 const assert = require("node:assert/strict");
@@ -240,8 +240,18 @@ test("52: a first visit doesn't reload and wipe the screen, but an update still 
   );
 });
 
+test("theme switch: the reveal is the only thing that moves", () => {
+  const still = rules("html.theme-revealing.theme-revealing *");
+  assert.match(still[0] ?? "", /transition:\s*none !important/, "elements fade on their own");
+  const source = read("src/lib/theme-transition.ts");
+  const reveal = source.slice(source.indexOf('classList.add("theme-revealing")'));
+  assert.ok(reveal.indexOf("flushSync(applyTheme)") > 0, "React updates after the new theme is captured");
+  assert.ok(reveal.indexOf('classList.remove("theme-revealing")') > reveal.indexOf("finally"));
+  assert.match(read("src/components/ui/lightfall.tsx"), /revealing && heldLightMode === s\.lightMode/);
+});
+
 if (failed) {
   console.error(`\n${failed} failed`);
   process.exit(1);
 }
-console.log("\nPhone fixes verified: 11/11 passed");
+console.log("\nPhone fixes verified: 12/12 passed");

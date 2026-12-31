@@ -648,6 +648,7 @@ export const Lightfall: React.FC<LightfallProps> = ({
     let animStreakWidth = settingsRef.current.streakWidth;
     let animStreakLength = settingsRef.current.streakLength;
     let animLightMode = settingsRef.current.lightMode ? 1 : 0;
+    let heldLightMode: boolean | null = null;
 
     const render = () => {
       const s = settingsRef.current;
@@ -774,6 +775,14 @@ export const Lightfall: React.FC<LightfallProps> = ({
       raf = 0;
       if (!visible || document.hidden) return;
       const s = settingsRef.current;
+      // During a theme reveal, draw the new colours once and hold still until it's over
+      const revealing = document.documentElement.classList.contains("theme-revealing");
+      if (revealing && heldLightMode === s.lightMode) {
+        last = now;
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      heldLightMode = revealing ? s.lightMode : null;
       const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
       last = now;
       if (!s.intro || reduce) state.intro = 1;
@@ -782,7 +791,7 @@ export const Lightfall: React.FC<LightfallProps> = ({
 
       // Smooth palette & shader uniform interpolation
       const lerp = (a: number, b: number, factor: number) => a + (b - a) * factor;
-      const tFactor = reduce ? 1 : Math.min(1, 1 - Math.exp(-dt * 4.2));
+      const tFactor = reduce || revealing ? 1 : Math.min(1, 1 - Math.exp(-dt * 4.2));
 
       animGlow = lerp(animGlow, s.glow, tFactor);
       animBloom = lerp(animBloom, s.bloom, tFactor);
