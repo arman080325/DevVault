@@ -47,6 +47,7 @@ export interface ResendClientLike {
         subject: string;
         html: string;
         text: string;
+        tags?: Array<{ name: string; value: string }>;
       },
       options?: { idempotencyKey?: string }
     ) => Promise<{
@@ -272,6 +273,8 @@ export async function sendTransactionalEmail(
             subject: request.subject.slice(0, 200),
             html: request.html,
             text: request.text,
+            // Comes back in every webhook, so deliveries can be counted by kind of email.
+            tags: [{ name: "workflow", value: request.category }],
           },
           request.idempotencyKey
             ? { idempotencyKey: request.idempotencyKey }

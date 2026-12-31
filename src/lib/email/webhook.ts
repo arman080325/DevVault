@@ -123,9 +123,8 @@ function mapWebhookEventKind(
   if (eventType === "email.delivered") return "delivered";
   if (eventType === "email.bounced") return "bounced";
   if (eventType === "email.complained") return "complained";
-  if (eventType === "email.failed" || eventType === "email.delivery_delayed") {
-    return "failed";
-  }
+  if (eventType === "email.failed") return "failed";
+  // "email.delivery_delayed" is not an outcome: Resend keeps trying, then sends one of the above.
   return null;
 }
 
