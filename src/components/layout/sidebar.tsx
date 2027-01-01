@@ -6,6 +6,7 @@ import { Brand } from "./brand";
 import { Icon, type IconName } from "@/components/shared/icon";
 import { DesktopSidebar, MobileSidebar, useSidebar } from "@/components/ui/sidebar";
 import { motion, AnimatePresence } from "motion/react";
+import { profileLabel, SYNC_LABELS } from "@/lib/user-messages";
 
 export type NavPage = "home" | "library" | "explore" | "collections" | "activity" | "settings";
 
@@ -55,13 +56,7 @@ export function Sidebar({
 }: SidebarProps) {
   const { open, setOpen } = useSidebar();
 
-  const syncLabel = {
-    synced: "Synced Vault",
-    syncing: "Syncing Vault...",
-    offline: "Offline Vault",
-    error: "Sync Issue",
-    local: "Local Vault",
-  }[syncStatus || "synced"];
+  const syncLabel = SYNC_LABELS[syncStatus || "synced"];
 
   const syncDotColor = {
     synced: "bg-emerald-500",
@@ -79,7 +74,7 @@ export function Sidebar({
     local: "text-amber-600 dark:text-amber-400",
   }[syncStatus || "synced"];
 
-  const displayName = userProfile?.name || "Alex Lin";
+  const displayName = profileLabel(userProfile);
   const displayRole = userProfile?.role || "Personal vault";
   const initials =
     displayName
@@ -88,7 +83,7 @@ export function Sidebar({
       .filter(Boolean)
       .slice(0, 2)
       .join("")
-      .toUpperCase() || "AL";
+      .toUpperCase() || "G";
 
   const navItems: NavItem[] = [
     { id: "home", label: "Home", icon: "home" },
@@ -393,7 +388,7 @@ export function Sidebar({
                   </span>
                   <div className="sidebar-signin-text">
                     <b>Sign In</b>
-                    <small>Sync to cloud vault</small>
+                    <small>Use your vault anywhere</small>
                   </div>
                   <span className="sidebar-signin-pill">Login</span>
                 </button>
@@ -576,7 +571,7 @@ export function Sidebar({
                   </span>
                   <div className="sidebar-signin-text">
                     <b>Sign In</b>
-                    <small>Sync to cloud vault</small>
+                    <small>Use your vault anywhere</small>
                   </div>
                   <span className="sidebar-signin-pill">Login</span>
                 </button>

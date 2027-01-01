@@ -78,8 +78,8 @@ function isValidUuid(val) {
 
 // Re-implemented Partitioned Storage Engine mirroring src/lib/storage/partitioned-storage.ts
 const DEFAULT_GUEST_PROFILE = {
-  name: "Alex Lin",
-  email: "alex@devvault.app",
+  name: "",
+  email: "",
   role: "Personal vault",
   avatar_url: null,
   avatar_path: null,
@@ -306,8 +306,8 @@ async function runSuite() {
     global.localStorage.clear();
     const guestProfile = getUserProfile(null);
     assert.ok(guestProfile, "Guest profile must exist");
-    assert.strictEqual(guestProfile.name, "Alex Lin");
-    assert.strictEqual(guestProfile.email, "alex@devvault.app");
+    assert.strictEqual(guestProfile.name, "");
+    assert.strictEqual(guestProfile.email, "");
     assert.strictEqual(guestProfile.role, "Personal vault");
     assert.strictEqual(guestProfile.avatar_url, null);
     assert.strictEqual(guestProfile.avatar_path, null);
@@ -329,10 +329,10 @@ async function runSuite() {
     assert.strictEqual(userAProfile.name, "Alice Cooper");
     assert.strictEqual(userAProfile.email, "alice@example.com");
 
-    // Check guest partition remains default Alex Lin
+    // Check guest partition remains the empty default
     const guestProfile = getUserProfile(null);
-    assert.strictEqual(guestProfile.name, "Alex Lin", "Guest profile must not be affected by User A");
-    assert.strictEqual(guestProfile.email, "alex@devvault.app");
+    assert.strictEqual(guestProfile.name, "", "Guest profile must not be affected by User A");
+    assert.strictEqual(guestProfile.email, "");
   });
 
   test("1.4: Cross-account profile isolation between User A and User B", () => {

@@ -4045,36 +4045,6 @@ html.dark .profile-unified-card {
   color: var(--faint);
 }
 
-.profile-status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-family: "IBM Plex Mono", monospace;
-  font-size: 11px;
-  font-weight: 500;
-  padding: 2px 8px;
-  border-radius: 999px;
-  letter-spacing: 0.02em;
-  border: 1px solid var(--rule);
-}
-
-.profile-status-pill.synced {
-  background: rgba(16, 185, 129, 0.08);
-  color: #059669;
-  border-color: rgba(16, 185, 129, 0.25);
-}
-
-html.dark .profile-status-pill.synced {
-  background: rgba(16, 185, 129, 0.15);
-  color: #34d399;
-  border-color: rgba(16, 185, 129, 0.3);
-}
-
-.profile-status-pill.local {
-  background: var(--hover);
-  color: var(--muted);
-}
-
 .profile-compact-feedback {
   display: inline-flex;
   align-items: center;
@@ -6259,6 +6229,33 @@ html.dark .save-toast button {
 
 html.dark .save-toast button:hover {
   background: rgba(90, 158, 120, 0.15);
+}
+
+/* Problems must not look like successes */
+.save-toast.save-toast[data-tone="error"] {
+  border-left-color: var(--accent);
+}
+
+.save-toast.save-toast[data-tone="error"]>span {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+
+.save-toast.save-toast[data-tone="info"] {
+  border-left-color: var(--muted);
+}
+
+.save-toast.save-toast[data-tone="info"]>span {
+  background: color-mix(in srgb, var(--muted) 16%, transparent);
+  color: var(--muted);
+}
+
+.save-toast.save-toast:is([data-tone="error"], [data-tone="info"]) button {
+  color: var(--ink);
+}
+
+.save-toast.save-toast:is([data-tone="error"], [data-tone="info"]) button:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
 
 /* ==========================================================================
@@ -8612,32 +8609,7 @@ html.theme-transitioning .vault-card {
 .install-setting-row {
   border-top: 1px solid var(--rule);
   padding-top: 18px;
-  margin-top: 6px;
-}
-
-.pwa-status-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 9999px;
-}
-
-.pwa-status-installed {
-  background: rgba(16, 185, 129, 0.12);
-  color: #10b981;
-}
-
-.pwa-status-ready {
-  background: rgba(245, 158, 11, 0.12);
-  color: #d97706;
-}
-
-.pwa-status-safari {
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
-  color: var(--faint);
+  margin-top: 18px;
 }
 
 @keyframes slideUpBanner {

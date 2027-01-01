@@ -55,6 +55,7 @@ import { migrationService } from "@/services/migration-service";
 import { offlineSyncService } from "@/services/offline-sync-service";
 import { offlineQueueDB } from "@/lib/offline/offline-queue-db";
 import { partitionedStorage, DEFAULT_GUEST_PROFILE } from "@/lib/storage/partitioned-storage";
+import { plainError, type ShowToast, type SyncStatus, type ToastTone } from "@/lib/user-messages";
 import { storageReliability } from "@/lib/storage/storage-reliability";
 import { crossTabSync } from "@/lib/sync/cross-tab-sync";
 import { resourceCache } from "@/lib/cache/resource-cache";
@@ -91,7 +92,7 @@ function resolveProfileDisplayName(
 ): UserProfile {
   const meta = (user?.user_metadata || {}) as Record<string, any>;
   const metaName = (meta.full_name || meta.name || meta.display_name || meta.first_name) as string | undefined;
-  const email = remoteProfile?.email || user?.email || "alex@devvault.app";
+  const email = remoteProfile?.email || user?.email || "";
   const emailHandle = email.split("@")[0]?.toLowerCase();
 
   let nameCandidate = (remoteProfile?.full_name || metaName || "").trim();
@@ -127,7 +128,7 @@ function resolveProfileDisplayName(
   }
 
   return {
-    name: nameCandidate || remoteProfile?.full_name || "Alex Lin",
+    name: nameCandidate || remoteProfile?.full_name || "",
     email,
     role: remoteProfile?.role_title || cachedProfile?.role || "Personal vault",
     avatar_url: avatarUrl,
@@ -158,8 +159,19 @@ function DashboardContent() {
     setSearchRefreshTrigger((prev) => prev + 1);
   }, []);
   const [toast, setToast] = React.useState(false);
-  const [toastMessage, setToastMessage] = React.useState<string | null>(null);
+  const [toastMessage, setToastMessage] = React.useState<{ text: string; tone: ToastTone } | null>(null);
+  const toastTimerRef = React.useRef<number | undefined>(undefined);
   const [showReplayHint, setShowReplayHint] = React.useState(false);
+  const showToast = React.useCallback<ShowToast>((text, tone = "success") => {
+    setShowReplayHint(false);
+    setToastMessage({ text, tone });
+    window.clearTimeout(toastTimerRef.current);
+    // Longer sentences stay long enough to be read
+    toastTimerRef.current = window.setTimeout(
+      () => setToastMessage(null),
+      Math.max(tone === "error" ? 5000 : 3000, text.length * 60),
+    );
+  }, []);
   const [betaEligibility, setBetaEligibility] =
     React.useState<BetaEligibilityState | null>(null);
   const [isFeedbackOpen, setIsFeedbackOpen] = React.useState(false);
@@ -197,11 +209,7 @@ function DashboardContent() {
   const recoveryStateRef = React.useRef<AccountRecoveryState>(createAccountRecoveryState());
 
   // User Profile State
-  const [userProfile, setUserProfile] = React.useState<UserProfile>({
-    name: "Alex Lin",
-    email: "alex@devvault.app",
-    role: "Personal vault",
-  });
+  const [userProfile, setUserProfile] = React.useState<UserProfile>(DEFAULT_GUEST_PROFILE);
 
   // Synchronize theme from URL or localStorage and respond to OS changes when preference is "system"
   React.useEffect(() => {
@@ -312,9 +320,10 @@ function DashboardContent() {
       if (isMountedRef.current && authEpochRef.current === epoch) {
         setResources(cachedRes);
         setCollections(cachedCols);
-        if (cachedProfile) {
-          setUserProfile(cachedProfile);
-        }
+        // On a new device the sign-in itself already carries a name, so nobody is greeted as a guest
+        setUserProfile(
+          cachedProfile?.name ? cachedProfile : resolveProfileDisplayName(null, session.user),
+        );
       }
 
       // Fetch cloud profile, resources, and collections in parallel
@@ -545,8 +554,7 @@ function DashboardContent() {
           : errorClassification.linkingConflict
             ? `This ${PROVIDER_NAMES[errorClassification.provider]} account is already linked to another DevVault user.`
             : `${PROVIDER_NAMES[errorClassification.provider]} could not be linked. Try again from Settings.`;
-        setToastMessage(msg);
-        window.setTimeout(() => setToastMessage(null), 4000);
+        showToast(msg, errorClassification.cancelled ? "info" : "error");
       } else {
         setAuthNotice(
           errorClassification.cancelled
@@ -567,8 +575,7 @@ function DashboardContent() {
         if (!isMountedRef.current) return;
         if (session?.user) {
           if (isPasswordResetPending(session.user.id)) return;
-          setToastMessage("That email link was already used or has expired. You’re still signed in.");
-          window.setTimeout(() => setToastMessage(null), 5000);
+          showToast("That email link was already used or has expired. You’re still signed in.", "info");
           return;
         }
         setAuthNotice(recoveryErrorSnapshot?.message ?? SANITIZED_RECOVERY_ERROR_MESSAGE);
@@ -591,8 +598,7 @@ function DashboardContent() {
         if (providerReturn && !hasRecoveryError && !providerReturn.hasError && isMountedRef.current) {
           if (providerReturn.mode === "link") {
             if (providerReturn.expectedUserId && session?.user?.id !== providerReturn.expectedUserId) {
-              setToastMessage(`Account changed before ${providerName} linking could be verified.`);
-              window.setTimeout(() => setToastMessage(null), 4000);
+              showToast(`You switched accounts, so ${providerName} wasn’t linked. Try again from Settings.`, "error");
             } else if (isVerifiedOAuthExchange(providerReturn, session, hasRecoveryError)) {
               const identities = await authService.getLinkedIdentities().catch(() => []);
               const confirmedLinked =
@@ -604,20 +610,16 @@ function DashboardContent() {
                   .map((id) => id.provider)
                   .filter((p): p is AuthProvider => p === "github" || p === "google");
                 if (linkedList.length > 0) setVerifiedLinkedProviders(linkedList);
-                setToastMessage(`${providerName} linked to your DevVault account`);
-                window.setTimeout(() => setToastMessage(null), 3500);
+                showToast(`${providerName} linked to your DevVault account`);
               } else {
-                setToastMessage(`${providerName} could not be linked. Try again from Settings.`);
-                window.setTimeout(() => setToastMessage(null), 3500);
+                showToast(`${providerName} could not be linked. Try again from Settings.`, "error");
               }
             } else if (providerReturn.answered && !providerReturn.expired) {
-              setToastMessage(`${providerName} could not be linked. Try again from Settings.`);
-              window.setTimeout(() => setToastMessage(null), 3500);
+              showToast(`${providerName} could not be linked. Try again from Settings.`, "error");
             }
           } else if (isVerifiedOAuthExchange(providerReturn, session, hasRecoveryError)) {
             rememberSignInMethod(providerReturn.provider);
-            setToastMessage(`Signed in with ${providerName}`);
-            window.setTimeout(() => setToastMessage(null), 3000);
+            showToast(`Signed in with ${providerName}`);
           } else if (providerReturn.answered && !providerReturn.expired && !session) {
             setAuthNotice(`${providerName} sign-in didn’t finish. Try again or use your email.`);
             setAuthModalMode("sign-in");
@@ -640,13 +642,7 @@ function DashboardContent() {
       isMountedRef.current = false;
       unsubscribe();
     };
-  }, []);
-
-  const showToast = React.useCallback((message: string) => {
-    setShowReplayHint(false);
-    setToastMessage(message);
-    window.setTimeout(() => setToastMessage(null), 3000);
-  }, []);
+  }, [showToast]);
 
   React.useEffect(
     () =>
@@ -676,10 +672,11 @@ function DashboardContent() {
       lastShownAt = now;
       if (err.quotaExceeded) {
         showToast(
-          "Browser storage quota exceeded — changes are in memory only and may not survive refresh."
+          "This browser’s storage is full. Recent changes could be lost if you close this page.",
+          "error"
         );
       } else {
-        showToast("Local cache write failed — changes remain in memory only.");
+        showToast("Recent changes couldn’t be saved on this device. They could be lost if you close this page.", "error");
       }
     });
   }, [showToast]);
@@ -751,7 +748,7 @@ function DashboardContent() {
     };
   }, [authUser, triggerSearchRefresh, showToast]);
 
-  const syncStatus: "synced" | "local" | "syncing" | "error" | "offline" = React.useMemo(() => {
+  const syncStatus: SyncStatus = React.useMemo(() => {
     if (!isOnline) return "offline";
     if (isMigrating || isSyncEngineActive) return "syncing";
     if (syncError) return "error";
@@ -829,7 +826,7 @@ function DashboardContent() {
 
   const handleLinkProvider = React.useCallback(async (provider: AuthProvider) => {
     if (!authUser) {
-      showToast("Sign in to your DevVault account before linking another provider.");
+      showToast("Sign in to DevVault before you link another account.", "info");
       return;
     }
     setLinkingProvider(provider);
@@ -837,8 +834,7 @@ function DashboardContent() {
       await authService.linkIdentityWithProvider(provider);
     } catch (err) {
       setLinkingProvider(null);
-      const message = err instanceof Error ? err.message : `Could not link ${PROVIDER_NAMES[provider]}.`;
-      showToast(message);
+      showToast(plainError(err, `link ${PROVIDER_NAMES[provider]}`), "error");
     }
   }, [authUser, showToast]);
 
@@ -879,7 +875,7 @@ function DashboardContent() {
         avatar_path: guestProfile?.avatar_path ?? null,
       });
 
-      showToast("Signed out of vault");
+      showToast("You’re signed out");
     } catch (err) {
       console.warn("Sign out error:", err);
     }
@@ -943,7 +939,7 @@ function DashboardContent() {
 
     if (resources.length > 0 || authStatus === "guest" || (typeof navigator !== "undefined" && !navigator.onLine)) {
       resolvedUrlResourceRef.current = urlResourceId;
-      showToast("Requested resource was not found locally");
+      showToast("That link isn’t in your vault", "error");
     }
   }, [urlResourceId, authStatus, authUser, resources, showToast]);
 
@@ -973,12 +969,13 @@ function DashboardContent() {
         console.warn("Migration incomplete or encountered errors:", res.errors);
         setSyncError(true);
         showToast(
-          `Migration incomplete: ${res.unresolvedCount} unresolved, ${res.errors.length} error(s).`
+          "Some links couldn’t be added to your account. They’re still on this device, so you can try again.",
+          "error"
         );
       } else {
         setMigrationAvailable(false);
         setSyncError(false);
-        showToast(`Migrated ${res.migratedCount} resources to cloud vault`);
+        showToast(`${res.migratedCount} link${res.migratedCount === 1 ? "" : "s"} added to your account`);
       }
 
       // Reload fresh data from PostgreSQL
@@ -994,7 +991,7 @@ function DashboardContent() {
       console.warn("Migration failed:", err);
       if (isMountedRef.current && authEpochRef.current === migrationEpoch) {
         setSyncError(true);
-        showToast("Migration failed. Please check network.");
+        showToast("Your links couldn’t be added to your account. Check your connection and try again.", "error");
       }
     } finally {
       if (isMountedRef.current && authEpochRef.current === migrationEpoch) {
@@ -1116,13 +1113,15 @@ function DashboardContent() {
     if (authUser) {
       try {
         await authService.updateProfile(authUser.id, {
-          full_name: updated.name,
+          ...(updated.name ? { full_name: updated.name } : {}),
           role_title: updated.role,
           avatar_url: updated.avatar_url ?? null,
           avatar_path: updated.avatar_path ?? null,
         });
       } catch (err) {
         console.warn("Error persisting profile update to Supabase:", err);
+        showToast("Your profile changed on this device only. We couldn’t update your account, so try again later.", "error");
+        return;
       }
     }
 
@@ -1169,7 +1168,7 @@ function DashboardContent() {
       const isDupe = await resourceService.checkDuplicateUrl(capturedUserId, newRes.url);
       if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
       if (isDupe) {
-        showToast("Notice: URL already in your vault");
+        showToast("This link is already in your vault", "info");
       }
     }
 
@@ -1180,9 +1179,7 @@ function DashboardContent() {
       });
     } catch (err) {
       if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
-      console.warn("Failed to capture resource:", err);
-      const message = err instanceof Error ? err.message : "Failed to capture resource";
-      showToast(message);
+      showToast(plainError(err, "save this link"), "error");
       throw err;
     }
 
@@ -1200,12 +1197,17 @@ function DashboardContent() {
     triggerSearchRefresh();
 
     if (!writeRes.ok) {
-      showToast("Saved in memory only — browser storage quota exceeded.");
+      showToast(
+        capturedUserId && !created.isPendingSync
+          ? "Link saved to your account. This browser’s storage is full, so it may not open offline."
+          : "This browser’s storage is full, so this link could be lost if you close the page.",
+        "error",
+      );
     } else if (!isOnline || created.isPendingSync) {
       if (!offlineQueueDB.isDurable()) {
-        showToast("Saved in-memory only (will not survive refresh). Reconnect to sync.");
+        showToast("This link isn’t fully saved yet. Keep this page open until you’re back online.", "error");
       } else {
-        showToast("Saved locally (pending cloud sync)");
+        showToast("Saved on this device. It will sync when the connection is back.", "info");
       }
       if (capturedUserId) {
         setPendingSyncCount((c) => c + 1);
@@ -1218,7 +1220,7 @@ function DashboardContent() {
         setToastMessage(null);
         setShowReplayHint(true);
       } else {
-        showToast("Resource captured to vault");
+        showToast("Link saved to your vault");
       }
     }
 
@@ -1259,10 +1261,7 @@ function DashboardContent() {
     } catch (err) {
       return {
         status: "failed",
-        message:
-          err instanceof Error
-            ? err.message
-            : "Your link couldn’t be saved. Try again, or open your vault and add it there.",
+        message: plainError(err, "save your link"),
       };
     }
 
@@ -1277,7 +1276,7 @@ function DashboardContent() {
       return {
         status: "memory_only",
         message:
-          "Saved in memory only — browser storage isn’t durable right now. Reconnect and try again, or open your vault.",
+          "Your link isn’t fully saved yet. Check your connection and try again, or open your vault.",
       };
     }
 
@@ -1332,7 +1331,7 @@ function DashboardContent() {
         if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
         setResources(previous);
         triggerSearchRefresh();
-        showToast("Update failed. Reverting changes.");
+        showToast(plainError(err, "save your changes"), "error");
       }
     },
     [authUser, resources, selectedResource, showToast, triggerSearchRefresh, isSameAuthSession]
@@ -1380,7 +1379,7 @@ function DashboardContent() {
         if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
         setResources(previous);
         triggerSearchRefresh();
-        showToast("Delete failed. Reverting.");
+        showToast(plainError(err, "delete this link"), "error");
       }
     },
     [authUser, resources, selectedResource, showToast, triggerSearchRefresh, isSameAuthSession]
@@ -1401,7 +1400,7 @@ function DashboardContent() {
       } catch (err) {
         if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
         console.warn("Failed to create collection:", err);
-        showToast("Failed to create shelf.");
+        showToast(plainError(err, "create the shelf"), "error");
       }
     },
     [authUser, collections, showToast, triggerSearchRefresh, isSameAuthSession]
@@ -1448,7 +1447,7 @@ function DashboardContent() {
       } catch (err) {
         if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
         console.warn("Failed to update collection:", err);
-        showToast("Failed to update shelf.");
+        showToast(plainError(err, "update the shelf"), "error");
       }
     },
     [authUser, collections, resources, selectedCollection, showToast, triggerSearchRefresh, isSameAuthSession]
@@ -1484,7 +1483,7 @@ function DashboardContent() {
       } catch (err) {
         if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
         console.warn("Failed to delete collection:", err);
-        showToast("Failed to delete shelf.");
+        showToast(plainError(err, "delete the shelf"), "error");
       }
     },
     [authUser, collections, resources, selectedCollection, showToast, triggerSearchRefresh, isSameAuthSession]
@@ -1537,7 +1536,7 @@ function DashboardContent() {
       setResources(previous);
       setSelectedResource(prevSelected);
       triggerSearchRefresh();
-      showToast("Status update failed. Reverting changes.");
+      showToast(plainError(err, "update the status"), "error");
     }
   };
 
@@ -1584,7 +1583,7 @@ function DashboardContent() {
       setResources(previous);
       setSelectedResource(prevSelected);
       triggerSearchRefresh();
-      showToast("Bookmark update failed. Reverting changes.");
+      showToast(plainError(err, "update the bookmark"), "error");
     }
   };
 
@@ -1628,7 +1627,7 @@ function DashboardContent() {
       setResources(previous);
       setSelectedResource(prevSelected);
       triggerSearchRefresh();
-      showToast("Notes update failed. Reverting changes.");
+      showToast(plainError(err, "save your notes"), "error");
     }
   };
 
@@ -1670,7 +1669,7 @@ function DashboardContent() {
       if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
       setResources(prevResources);
       triggerSearchRefresh();
-      showToast("Failed to update resource");
+      showToast(plainError(err, "mark this as explored"), "error");
     }
   }, [authUser, resources, showToast, triggerSearchRefresh, isSameAuthSession]);
 
@@ -1695,7 +1694,7 @@ function DashboardContent() {
     if (!file) return;
 
     if (!file.name.endsWith(".json") && file.type && file.type !== "application/json") {
-      showToast("Please select a valid JSON backup file");
+      showToast("That isn’t a DevVault backup. Choose a file you downloaded from Settings.", "error");
       return;
     }
 
@@ -1713,7 +1712,8 @@ function DashboardContent() {
           parsedBackup = parseAndNormalizeVaultBackup(text, baseResources, baseCollections);
         } catch (parseErr) {
           if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
-          showToast(parseErr instanceof Error ? parseErr.message : "Failed to parse backup file");
+          console.warn("[ImportData] Unreadable backup:", parseErr);
+          showToast("This file isn’t a DevVault backup we can read. Choose one you downloaded from Settings.", "error");
           return;
         }
 
@@ -1728,11 +1728,11 @@ function DashboardContent() {
         if (validImportedResources.length === 0 && validImportedCollections.length === 0) {
           if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
           if (skippedDuplicateCount > 0) {
-            showToast(`All ${skippedDuplicateCount} resources already exist in your vault`);
+            showToast("Everything in this backup is already in your vault", "info");
           } else if (skippedInvalidCount > 0) {
-            showToast(`Skipped ${skippedInvalidCount} invalid records; nothing imported`);
+            showToast("Nothing was imported. The links in this file couldn’t be read.", "error");
           } else {
-            showToast("Backup file contains no resources or collections to import");
+            showToast("This backup is empty, so nothing was imported", "info");
           }
           return;
         }
@@ -1760,12 +1760,12 @@ function DashboardContent() {
           }
 
           if (!resWrite.ok || !colWrite.ok) {
-            showToast("Imported in memory only — browser storage quota exceeded.");
+            showToast("This browser’s storage is full, so the imported links could be lost if you close the page.", "error");
             return;
           }
 
-          const resSummary = `${validImportedResources.length} resource${validImportedResources.length === 1 ? "" : "s"}`;
-          const skipSummary = skippedDuplicateCount > 0 ? ` (${skippedDuplicateCount} duplicates skipped)` : "";
+          const resSummary = `${validImportedResources.length} link${validImportedResources.length === 1 ? "" : "s"}`;
+          const skipSummary = skippedDuplicateCount > 0 ? ` (${skippedDuplicateCount} already in your vault)` : "";
           showToast(`Imported ${resSummary}${skipSummary}`);
           return;
         }
@@ -1852,33 +1852,35 @@ function DashboardContent() {
         }
 
         if (!resWrite.ok || !colWrite.ok) {
-          showToast("Import finished, but local cache write failed (storage quota exceeded).");
+          showToast("Import finished, but this browser’s storage is full. Some links may not open offline.", "error");
           return;
         }
 
         if (failedCloudCount > 0 || failedCollectionsCount > 0) {
           showToast(
-            `Imported ${finalizedResources.length} locally; ${failedCloudCount + failedCollectionsCount} failed cloud sync (preserved locally).`
+            "Your backup is on this device, but some of it couldn’t be added to your account.",
+            "error"
           );
         } else if (queuedPendingCount > 0) {
           showToast(
-            `Imported ${finalizedResources.length} resources locally (${queuedPendingCount} pending cloud sync).`
+            "Your backup is on this device. It will sync when the connection is back.",
+            "info"
           );
         } else {
-          const resSummary = `${finalizedResources.length} resource${finalizedResources.length === 1 ? "" : "s"}`;
-          const skipSummary = skippedDuplicateCount > 0 ? ` (${skippedDuplicateCount} duplicates skipped)` : "";
+          const resSummary = `${finalizedResources.length} link${finalizedResources.length === 1 ? "" : "s"}`;
+          const skipSummary = skippedDuplicateCount > 0 ? ` (${skippedDuplicateCount} already in your vault)` : "";
           showToast(`Imported ${resSummary}${skipSummary}`);
         }
       } catch (err) {
         if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
         console.error("[ImportData] Unexpected import error:", err);
-        showToast("Failed to process backup file");
+        showToast("The backup couldn’t be imported. Please try again.", "error");
       }
     };
 
     reader.onerror = () => {
       if (!isSameAuthSession(capturedEpoch, capturedUserId)) return;
-      showToast("Error reading backup file");
+      showToast("The file couldn’t be opened. Please try again.", "error");
     };
 
     reader.readAsText(file);
@@ -2006,6 +2008,8 @@ function DashboardContent() {
           isAuthenticated={Boolean(authUser)}
           authUserId={authUser?.id || null}
           authEmail={authUser?.email || null}
+          accountCreatedAt={authUser?.created_at || null}
+          syncStatus={syncStatus}
           onOpenAuth={handleOpenAuth}
           onSignOut={handleSignOut}
           enabledProviders={enabledProviders}
@@ -2041,9 +2045,9 @@ function DashboardContent() {
           onFirstLink={handleSaveFirstLink}
           onSuccess={() => {
             if (authModalMode === "update-password") {
-              showToast("Password updated successfully. Vault synchronized!");
+              showToast("Your new password is saved");
             } else {
-              showToast("Vault synchronized");
+              showToast("You’re signed in");
             }
           }}
         />
@@ -2096,7 +2100,7 @@ function DashboardContent() {
             </div>
             <div className="vault-sync-toast-body">
               <div className="vault-sync-toast-header">
-                <span className="vault-sync-toast-title">Local resources waiting to sync</span>
+                <span className="vault-sync-toast-title">Add your links to your account</span>
                 <button
                   type="button"
                   className="vault-sync-toast-close"
@@ -2113,7 +2117,7 @@ function DashboardContent() {
                 </button>
               </div>
               <p className="vault-sync-toast-text">
-                You have resources saved in this browser that aren&apos;t in your cloud vault yet.
+                Some links are saved only on this device. Add them to your account to use them everywhere.
               </p>
               {isMigrating && (
                 <div className="vault-sync-toast-progress">
@@ -2133,8 +2137,8 @@ function DashboardContent() {
                   onClick={handleRunMigration}
                 >
                   {isMigrating
-                    ? `Syncing (${migrationProgress.current}/${migrationProgress.total})...`
-                    : "Sync now"}
+                    ? `Adding ${migrationProgress.current} of ${migrationProgress.total}…`
+                    : "Add links"}
                 </button>
                 <button
                   type="button"
@@ -2164,7 +2168,7 @@ function DashboardContent() {
             </div>
             <div className="vault-sync-toast-body">
               <div className="vault-sync-toast-header">
-                <span className="vault-sync-toast-title">Local Vault Active</span>
+                <span className="vault-sync-toast-title">You’re not signed in</span>
                 <button
                   type="button"
                   className="vault-sync-toast-close"
@@ -2181,7 +2185,7 @@ function DashboardContent() {
                 </button>
               </div>
               <p className="vault-sync-toast-text">
-                Your resources are saved in this browser. Sign in or create an account for persistent cloud sync.
+                Your links are saved on this device only. Sign in or create an account to back them up and use them everywhere.
               </p>
               <div className="vault-sync-toast-actions">
                 <button
@@ -2230,13 +2234,17 @@ function DashboardContent() {
 
       {/* Generic Feedback Toast */}
       {toastMessage && (
-        <div className="save-toast" role="status" aria-live="polite">
+        <div
+          className="save-toast"
+          data-tone={toastMessage.tone}
+          role={toastMessage.tone === "error" ? "alert" : "status"}
+          aria-live={toastMessage.tone === "error" ? "assertive" : "polite"}
+        >
           <span>
-            <Icon name="check" />
+            <Icon name={toastMessage.tone === "success" ? "check" : toastMessage.tone === "error" ? "alert-circle" : "info"} />
           </span>
           <div>
-            <b>{toastMessage}</b>
-            <small>DevVault index updated</small>
+            <b>{toastMessage.text}</b>
           </div>
           <button onClick={() => setToastMessage(null)}>Dismiss</button>
         </div>

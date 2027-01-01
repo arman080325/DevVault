@@ -157,7 +157,7 @@ global.window = {
   currentUser = null;
   await assert.rejects(
     () => authService.linkIdentityWithProvider("github"),
-    /Sign in to your DevVault account/
+    /Sign in to DevVault before you link/
   );
   assert.equal(linkIdentityCalls.length, 0);
 
@@ -279,7 +279,7 @@ global.window = {
   linkIdentityError = { message: "Manual linking is disabled" };
   await assert.rejects(
     () => authService.linkIdentityWithProvider("github"),
-    /Enable Manual Linking in Auth Settings/
+    /Linking GitHub isn’t available right now/
   );
   assert.equal(sessionStore.has("devvault-auth-provider"), false);
   linkIdentityError = null;

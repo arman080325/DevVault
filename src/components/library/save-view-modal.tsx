@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { Icon } from "@/components/shared/icon";
 import { savedSearchService } from "@/services/saved-search-service";
+import { plainError } from "@/lib/user-messages";
 import {
   SavedSearchItem,
   AdvancedSortOption,
@@ -212,8 +213,8 @@ export function SaveViewModal({
 
       onSaved(created);
       onClose();
-    } catch (err: any) {
-      setErrorMsg(err?.message || "Failed to save view. Please try again.");
+    } catch (err) {
+      setErrorMsg(plainError(err, "save this view"));
       setIsSaving(false);
       inputRef.current?.focus();
     }

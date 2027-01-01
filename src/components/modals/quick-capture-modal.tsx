@@ -302,36 +302,36 @@ export function QuickCaptureModal({
           // Warnings and status
           setExtractionWarning(linkNotice(data));
           if (data.extractionStatus === "manual_required") {
-            setExtractionSource("manual required");
+            setExtractionSource("manual");
           } else {
             setExtractionSource(
               data.platform !== "WEBSITE"
                 ? `${data.platform.toLowerCase()}`
-                : "web metadata"
+                : "link details"
             );
           }
           setAuthNotice(null);
         } else if (res.status === 401) {
           if (session) {
-            setAuthNotice("Session expired. Please log in again to sync, or save locally.");
+            setAuthNotice("Your session has ended. Sign in again to fill in details automatically, or add them yourself.");
           } else {
-            setAuthNotice("Sign in to enable automatic extraction, or enter details manually.");
+            setAuthNotice("Sign in to fill in details automatically, or add them yourself.");
           }
-          setExtractionSource("manual / local");
+          setExtractionSource("manual");
         } else if (res.status === 429) {
-          setExtractionWarning("Rate limit reached. Enter details manually or wait a moment.");
-          setExtractionSource("manual / local");
+          setExtractionWarning("Too many links at once. Wait a minute, or add the details yourself.");
+          setExtractionSource("manual");
         } else {
           setExtractionWarning(linkNotice({ extractionStatus: "failed" }));
-          setExtractionSource("manual / local");
+          setExtractionSource("manual");
         }
       } catch (err: unknown) {
         if ((err as Error)?.name === "AbortError") return;
         if (reqId !== requestIdRef.current) return;
         setExtractionWarning(
-          "Network request could not be completed. You can enter details manually."
+          "We couldn’t reach this link. Check your connection, or add the details yourself."
         );
-        setExtractionSource("manual / local");
+        setExtractionSource("manual");
       } finally {
         if (reqId === requestIdRef.current) {
           setIsExtracting(false);
@@ -564,12 +564,12 @@ export function QuickCaptureModal({
                 <span>
                   <i className={isExtracting ? "pulse-dot" : ""} />
                   {isExtracting
-                    ? "ANALYZING LINK..."
-                    : extractionSource
-                    ? `METADATA FOUND (${extractionSource.toUpperCase()})`
-                    : "METADATA READY"}
+                    ? "READING LINK…"
+                    : extractionSource === "manual"
+                    ? "ADD THE DETAILS YOURSELF"
+                    : "LINK DETAILS"}
                 </span>
-                <small>{isExtracting ? "Live inspection" : "Detected from link"}</small>
+                <small>{isExtracting ? "One moment" : extractionSource === "manual" ? "" : "You can edit these"}</small>
               </div>
 
               {/* Preview Card with Editable Title & Description */}

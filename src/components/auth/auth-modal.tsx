@@ -141,7 +141,11 @@ function friendlyError(error: unknown): string {
     return "Choose a password that is different from your old one.";
   if (text.includes("session") || text.includes("expired") || text.includes("missing"))
     return "This reset link has expired. Request a new one.";
-  return raw;
+  if (text.includes("only request this after")) return "Please wait a minute, then try again.";
+  if (text.includes("email") && text.includes("invalid")) return "That email address can’t be used. Check it and try again.";
+  if (text.includes("password")) return "Choose a longer password that’s harder to guess.";
+  console.warn("[DevVault] Sign-in problem:", error);
+  return "Something went wrong on our side. Please try again in a minute.";
 }
 
 const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -500,7 +504,7 @@ function AuthScreen({
 
     if (!isConfigured) {
       return refuse(
-        "Cloud sync isn’t set up on this copy of DevVault. Add the Supabase keys to .env.local to sign in.",
+        "Signing in isn’t available on this copy of DevVault.",
       );
     }
 

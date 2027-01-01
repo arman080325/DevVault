@@ -483,7 +483,7 @@ async function main() {
 
   it("[Static] LS-02 page.tsx subscribes to storage quota errors and alerts user", () => {
     assert(pageSource.includes("subscribeStorageErrors"), "page.tsx must subscribe to partitionedStorage quota errors");
-    assert(pageSource.includes("storage quota exceeded"), "page.tsx must show actionable quota warning toast");
+    assert(pageSource.includes("This browser’s storage is full."), "page.tsx must show actionable quota warning toast");
   });
 
   // ── 3. LS-03 & DM-03: Import/Export Versioning, Normalization & Single Write ──

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Icon } from "@/components/shared/icon";
 import { savedSearchService } from "@/services/saved-search-service";
+import { plainError } from "@/lib/user-messages";
 import { SavedSearchItem, AdvancedSortOption } from "@/data/figmaResources";
 
 export interface SavedViewsDropdownProps {
@@ -62,7 +63,7 @@ export function SavedViewsDropdown({
       if (onViewsCountChange) {
         onViewsCountChange(views.length);
       }
-    } catch (err: any) {
+    } catch (err) {
       console.warn("Failed to load saved views:", err);
       setErrorMessage("Unable to load views");
     } finally {
@@ -184,8 +185,8 @@ export function SavedViewsDropdown({
       } else {
         setRenameError("Failed to rename view. Please try again.");
       }
-    } catch (err: any) {
-      setRenameError(err.message || "Failed to rename view.");
+    } catch (err) {
+      setRenameError(plainError(err, "rename this view"));
     } finally {
       setActionInProgress(false);
     }
@@ -220,9 +221,8 @@ export function SavedViewsDropdown({
       } else {
         alert("Unable to delete view.");
       }
-    } catch (err: any) {
-      console.warn("Delete view error:", err);
-      alert(err.message || "Unable to delete view.");
+    } catch (err) {
+      alert(plainError(err, "delete this view"));
     } finally {
       setActionInProgress(false);
     }

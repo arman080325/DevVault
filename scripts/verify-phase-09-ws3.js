@@ -267,7 +267,7 @@ async function main() {
 
     assert.ok(bannerSrc.includes('role={isCritical ? "alert" : "status"}'));
     assert.ok(bannerSrc.includes('aria-live={isCritical ? "assertive" : "polite"}'));
-    assert.ok(bannerSrc.includes("Retry recovery"));
+    assert.ok(bannerSrc.includes("Try again"));
     assert.ok(bannerSrc.includes("{isRecovered && ("));
     assert.ok(shellSrc.includes("<DegradedStorageBanner />"));
     assert.ok(pageSrc.includes("storageReliability.setActiveUser"));

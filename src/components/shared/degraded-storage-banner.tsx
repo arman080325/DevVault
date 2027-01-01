@@ -42,22 +42,22 @@ export function DegradedStorageBanner() {
     storageReliability.acknowledgeRecovery(snapshot.userId);
   };
 
-  let title = "Temporary memory storage active";
+  let title = "Some changes aren’t saved yet";
   let description =
-    "Some changes are currently stored only in this browser's temporary memory. Keep this tab open until storage recovers and synchronization completes.";
+    "Keep this page open until they’re saved, or you could lose them.";
 
   if (snapshot.status === "quota_exceeded") {
-    title = "Browser storage is full";
+    title = "This browser’s storage is full";
     description =
-      "Browser storage is full. Some changes may not be safely stored. Free up browser storage before relying on offline access.";
+      "Some changes may not be saved on this device. Free up some space, then try again.";
   } else if (isRecovering) {
-    title = "Restoring offline storage";
+    title = "Saving your changes";
     description =
-      "Promoting pending changes to durable browser storage and verifying synchronization…";
+      "This should only take a moment.";
   } else if (isRecovered) {
-    title = "Offline storage recovered";
+    title = "All set";
     description =
-      "Durable browser storage is restored and pending changes are safely persisted.";
+      "Your recent changes are saved on this device.";
   }
 
   return (
@@ -96,7 +96,7 @@ export function DegradedStorageBanner() {
           <span className="opacity-90">{description}</span>
           {snapshot.memoryOnlyCount > 0 && isCritical && (
             <span className="ml-1.5 inline-block text-xs font-medium opacity-80">
-              ({snapshot.memoryOnlyCount} pending in memory)
+              ({snapshot.memoryOnlyCount} not saved)
             </span>
           )}
         </div>
@@ -119,7 +119,7 @@ export function DegradedStorageBanner() {
               className={`h-3.5 w-3.5 ${retrying || isRecovering ? "animate-spin" : ""}`}
               aria-hidden="true"
             />
-            {retrying || isRecovering ? "Recovering…" : "Retry recovery"}
+            {retrying || isRecovering ? "Saving…" : "Try again"}
           </button>
         )}
 
