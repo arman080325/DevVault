@@ -72,7 +72,7 @@ check("it moves to the corner when there is no room beside the words", () => {
   assert.match(styles, /@container home-intro \(max-width: 740px\) \{\n  \.signature \{\n    top: -29px/);
 });
 
-check("it is tilted and pressed in, and doesn't move with reduced motion", () => {
+check("it is tilted and engraved, and doesn't move with reduced motion", () => {
   assert.match(styles, /rotate\(-8deg\)/);
   assert.equal(styles.match(/text-shadow:/g).length, 2);
   assert.match(styles.slice(styles.indexOf("prefers-reduced-motion")), /mask: none;\n    animation: none/);
