@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { requireAdmin } from "@/lib/auth/admin-guard";
+import { getAdminIdentity } from "@/lib/admin/identity";
 import { AdminShell } from "@/components/admin/admin-shell";
 import "./admin.css";
 
@@ -53,14 +54,10 @@ export default async function AdminLayout({
     );
   }
 
-  const adminName =
-    typeof auth.user.user_metadata?.full_name === "string" &&
-    auth.user.user_metadata.full_name.trim()
-      ? auth.user.user_metadata.full_name.trim()
-      : auth.user.email?.split("@")[0] || "Admin";
+  const { name, photo } = await getAdminIdentity(auth.adminSupabase, auth.user);
 
   return (
-    <AdminShell adminName={adminName} adminEmail={auth.user.email ?? null}>
+    <AdminShell adminName={name} adminPhoto={photo} adminEmail={auth.user.email ?? null}>
       {children}
     </AdminShell>
   );

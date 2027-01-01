@@ -44,6 +44,7 @@ import {
   useAdminMotion,
 } from "@/components/admin/admin-motion-context";
 import { AdminShortcutsDialog } from "@/components/admin/admin-shortcuts-dialog";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   AdminToastProvider,
   AdminToasts,
@@ -52,6 +53,7 @@ import {
 
 interface AdminShellProps {
   adminName: string;
+  adminPhoto: string | null;
   adminEmail: string | null;
   children: React.ReactNode;
 }
@@ -121,6 +123,7 @@ export function AdminShell(props: AdminShellProps) {
 
 function AdminShellInner({
   adminName,
+  adminPhoto,
   adminEmail,
   children,
 }: AdminShellProps) {
@@ -574,9 +577,10 @@ function AdminShellInner({
               setBellOpen(false);
             }}
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent-ink)]">
-              {initials}
-            </span>
+            <Avatar className="border-0">
+              {adminPhoto && <AvatarImage src={adminPhoto} alt="" referrerPolicy="no-referrer" />}
+              <AvatarFallback className="bg-[var(--accent-soft)] text-[var(--accent-ink)]">{initials}</AvatarFallback>
+            </Avatar>
             <span className="min-w-0 flex-1">
               <b className="truncate text-sm font-semibold">{adminName}</b>
               <small className="truncate">{adminEmail || "Administrator"}</small>

@@ -13,6 +13,7 @@
  *  8. A delayed email is not a failure, and every email is tagged with its kind
  *  9. Daily check: closed without its secret, refuses a wrong one, reports failures
  * 10. Key names only, never values; migration and project map match the repository
+ * 11. The console and the audit log show the name and photo from the DevVault profile
  */
 
 const assert = require("node:assert/strict");
@@ -35,6 +36,8 @@ const speed = load("src/lib/admin/speed.ts");
 const backups = load("src/lib/admin/backups.ts");
 const probes = load("src/lib/admin/probes.ts");
 const stage4 = load("src/lib/admin/stage4.ts");
+const { getAdminIdentity } = load("src/lib/admin/identity.ts");
+const { listAdminAuditLog } = load("src/lib/admin/queries.ts");
 const usage = load("src/lib/metadata/usage-log.ts");
 const { MetadataError } = load("src/lib/metadata/index.ts");
 const { handleResendWebhook } = load("src/lib/email/webhook.ts");
@@ -55,7 +58,10 @@ function mockDb({ tables = {}, settings = {}, errors = {}, beforeUpdate, bucketE
       return { data: null, error: rpcError ?? null };
     },
     storage: {
-      from: () => ({ list: async () => ({ data: [], error: null }) }),
+      from: () => ({
+        list: async () => ({ data: [], error: null }),
+        getPublicUrl: (file) => ({ data: { publicUrl: `https://files.test/${file}` } }),
+      }),
       getBucket: async () => ({ data: bucketError ? null : { public: false }, error: bucketError ?? null }),
     },
     from(table) {
@@ -68,6 +74,7 @@ function mockDb({ tables = {}, settings = {}, errors = {}, beforeUpdate, bucketE
         order: () => chain,
         gte: () => chain,
         gt: () => chain,
+        in: () => chain,
         eq: (col, value) => ((filters[col] = value), chain),
         range: async (from, to) =>
           errors[table]
@@ -75,6 +82,7 @@ function mockDb({ tables = {}, settings = {}, errors = {}, beforeUpdate, bucketE
             : { data: rows().slice(from, to + 1), error: null },
         maybeSingle: async () => {
           if (table === "user_roles") return { data: { role: "admin" }, error: null };
+          if (table === "profiles") return { data: rows().find((r) => r.id === filters.id) ?? null, error: errors[table] ?? null };
           if (table !== "app_settings") return { data: null, error: null };
           if (!update) return { data: settings[filters.key] ?? null, error: null };
           beforeUpdate?.(settings);
@@ -332,7 +340,27 @@ async function run() {
   assert.equal(projectMap.REPO_FACTS.ciScripts, projectMap.CI_CHECKS_LIST.length);
   console.log("PASS  [10] only key names leave the server, and the project map matches CI");
 
-  console.log("\nAll 10 completion checks passed.\n");
+  // [11] One name and photo for an account
+  const google = { ...ADMIN, user_metadata: { full_name: "Google Name", avatar_url: "https://google.test/a.png" } };
+  const profile = (row) => mockDb({ tables: { profiles: [{ id: ADMIN.id, full_name: null, avatar_url: null, avatar_path: null, ...row }] } });
+  assert.deepEqual(await getAdminIdentity(profile({ full_name: "Vault Name", avatar_url: "https://files.test/me.webp" }), google), {
+    name: "Vault Name",
+    photo: "https://files.test/me.webp",
+  });
+  assert.equal((await getAdminIdentity(profile({ full_name: "admin" }), google)).name, "Google Name", "the start of the email is not a name");
+  assert.equal((await getAdminIdentity(profile({ avatar_path: "a/b.webp" }), ADMIN)).photo, "https://files.test/a/b.webp");
+  assert.deepEqual(await getAdminIdentity(mockDb(), ADMIN), { name: "admin", photo: null });
+  const broken = { from: () => { throw new Error("down"); } };
+  assert.equal((await getAdminIdentity(broken, google)).name, "Google Name", "the console still opens without the profile");
+
+  const entry = { id: 1, actor_id: ADMIN.id, actor_name: "Google Name", area: "users", action: "Looked", target_id: null };
+  const gone = { ...entry, id: 2, actor_id: null, actor_name: "Old Admin" };
+  const log = (q) => listAdminAuditLog(mockDb({ tables: { admin_audit_log: [entry, gone], profiles: [{ id: ADMIN.id, full_name: "Vault Name" }] } }), { q });
+  assert.deepEqual((await log()).entries.map((e) => e.actor_name), ["Vault Name", "Old Admin"]);
+  assert.equal((await log("vault")).entries.length, 1);
+  console.log("PASS  [11] the console and the audit log show the DevVault name and photo");
+
+  console.log("\nAll 11 completion checks passed.\n");
 }
 
 run().catch((err) => {
