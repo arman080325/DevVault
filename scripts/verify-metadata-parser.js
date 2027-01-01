@@ -1,10 +1,12 @@
 /**
- * DevVault — Link preview reader and form rule checks.
+ * DevVault — Link preview reader, form rule and build tool checks.
  *
  * Covers the move from cheerio to parse5 and from zod 3 to zod 4:
  * 1. Page metadata is still read with the same priorities.
  * 2. A deeply nested page is read quickly instead of holding up the server.
  * 3. Missing feedback fields still get their plain messages.
+ * 4. Sentry's upload filter works with the glob version pinned in package.json.
+ *    Only the production build, which has Sentry's key, runs that filter.
  */
 
 const assert = require("assert");
@@ -111,4 +113,18 @@ check("missing fields keep their plain messages", () => {
   assert.strictEqual(messageFor({ ...valid, category: undefined }), "Category is required.");
 });
 
-console.log(`\nAll ${passed} link preview and form rule checks passed.`);
+console.log("Build tools");
+
+check("Sentry can choose which files to upload with the pinned glob version", () => {
+  const { createUploadFilter } = require(
+    path.join(root, "node_modules/@sentry/bundler-plugins/build/cjs/core/upload-filter.js")
+  );
+  const shouldUpload = createUploadFilter({
+    sourcemaps: { assets: [".next/static/**"], ignore: ["**/webpack-*"] },
+  });
+  assert.strictEqual(shouldUpload(".next/static/chunks/main.js"), true);
+  assert.strictEqual(shouldUpload(".next/static/chunks/webpack-1.js"), false);
+  assert.strictEqual(shouldUpload("other/main.js"), false);
+});
+
+console.log(`\nAll ${passed} link preview, form rule and build tool checks passed.`);
