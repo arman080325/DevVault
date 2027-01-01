@@ -197,25 +197,25 @@ export interface CollectionItem {
 export const INITIAL_COLLECTIONS: CollectionItem[] = [
   {
     name: "Frontend inspiration",
-    count: 12,
+    count: 0,
     note: "Interfaces, motion and details worth borrowing.",
     tone: "rust",
   },
   {
     name: "Backend engineering",
-    count: 28,
+    count: 0,
     note: "Systems thinking, APIs and resilient architecture.",
     tone: "ink",
   },
   {
     name: "Learning roadmaps",
-    count: 9,
+    count: 0,
     note: "Long-form paths for the skills still in progress.",
     tone: "sage",
   },
   {
     name: "Weekend experiments",
-    count: 6,
+    count: 0,
     note: "Small ideas that deserve a quiet afternoon.",
     tone: "sand",
   },

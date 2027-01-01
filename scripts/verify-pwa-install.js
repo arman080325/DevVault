@@ -219,14 +219,14 @@ async function runTests() {
 
   // Suite 5: Mobile Safe Areas & Viewport Constraints
   console.log(`\n${YELLOW}5. Mobile Safe Areas & Viewport Constraints${RESET}`);
-  it("Verifies banner bottom spacing clears mobile-nav (68px + env safe-area)", () => {
-    // mobile-nav height is 68px + env(safe-area-inset-bottom)
-    // banner bottom is calc(76px + env(safe-area-inset-bottom, 12px))
-    // clearance = 76px - 68px = 8px margin above mobile nav
-    const mobileNavHeight = 68;
-    const bannerBottomOffset = 76;
-    const clearance = bannerBottomOffset - mobileNavHeight;
+  it("Verifies banner bottom spacing clears the floating mobile-nav", () => {
+    const css = fs.readFileSync(path.join(__dirname, "../src/app/globals.css"), "utf8").replace(/\r\n/g, "\n");
+    const number = (pattern) => Number(css.match(pattern)?.[1]);
+    const navTop =
+      number(/\n  \.mobile-nav \{[^}]*?bottom: calc\((\d+)px/) + number(/\n  \.mobile-nav \{[^}]*?height: (\d+)px/);
+    const clearance = number(/--above-mobile-nav: calc\((\d+)px/) - navTop;
 
+    assert(/\.mobile-install-banner \{[^}]*bottom: var\(--above-mobile-nav\)/.test(css), "Banner must use the shared offset");
     assert(clearance >= 8, `Clearance above mobile nav (${clearance}px) must be >= 8px`);
   });
 

@@ -289,7 +289,7 @@ it("Req 8: Sidebar navigation elements have focus-visible styles", () => {
   assert(
     globalsCss.includes(".sidebar-nav-button:focus-visible") &&
       globalsCss.includes(".sidebar-capture:focus-visible") &&
-      globalsCss.includes(".sidebar-profile-compact:focus-visible"),
+      globalsCss.includes(".sidebar-profile-card .profile:focus-visible"),
     "globals.css must declare focus-visible for sidebar interactive controls"
   );
 });

@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { Icon } from "@/components/shared/icon";
 import { ResourceArt } from "@/components/resources/resource-art";
 import { FigmaResource, CollectionItem } from "@/data/figmaResources";
 import { type NavPage, type UserProfile } from "@/components/layout/sidebar";
+import { getVaultGlance } from "@/lib/vault/summary";
 
 function getGreetingByHour(hour: number): string {
   if (hour >= 5 && hour < 12) return "Good morning";
@@ -89,11 +90,14 @@ export function HomeView({
   // Stable server fallback prevents hydration mismatches; resolved to browser-local on client mount
   const [greeting, setGreeting] = useState<string>("Good morning");
   const [dateLabel, setDateLabel] = useState<string>("TODAY");
+  const [monthLabel, setMonthLabel] = useState<string>("");
+  const glance = useMemo(() => getVaultGlance(resources), [resources]);
 
   useEffect(() => {
     const now = new Date();
     setGreeting(getGreetingByHour(now.getHours()));
     setDateLabel(getFormattedDate(now));
+    setMonthLabel(now.toLocaleDateString("en-US", { month: "long" }).toUpperCase());
   }, []);
 
   const getSourceShort = (kind: FigmaResource["kind"]) => {
@@ -266,7 +270,7 @@ export function HomeView({
               <article className={`collection-mini ${col.tone}`} key={col.name}>
                 <div>
                   <span>{String(idx + 1).padStart(2, "0")}</span>
-                  <small>{col.count} pieces</small>
+                  <small>{col.count} {col.count === 1 ? "piece" : "pieces"}</small>
                 </div>
                 <h3>
                   {col.name.split(" ")[0]}
@@ -286,21 +290,21 @@ export function HomeView({
           onClick={() => onNavigate("activity")}
           aria-label="View activity at a glance"
         >
-          <span className="date-label">YOUR VAULT / MAY</span>
+          <span className="date-label">YOUR VAULT{monthLabel && ` / ${monthLabel}`}</span>
           <h2>At a glance</h2>
           <div>
-            <b>248</b>
+            <b>{glance.saved}</b>
             <span>Resources saved</span>
           </div>
           <div>
-            <b>7</b>
+            <b>{glance.waiting}</b>
             <span>Waiting to explore</span>
           </div>
           <div>
-            <b>18</b>
-            <span>Completed this month</span>
+            <b>{glance.explored}</b>
+            <span>Explored</span>
           </div>
-          <p>Five more discoveries explored than last month.</p>
+          <p>{glance.note}</p>
           <span className="at-glance-link">
             View activity <Icon name="arrow" size={14} />
           </span>

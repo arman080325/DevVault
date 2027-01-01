@@ -68,6 +68,8 @@ import {
 } from "@/lib/storage/backup-codec";
 import { getBrowserSupabase } from "@/lib/supabase/client";
 import { MobileInstallBanner } from "@/components/pwa/mobile-install-banner";
+import { LocalVaultCard } from "@/components/shared/local-vault-card";
+import { withLinkCounts } from "@/lib/vault/summary";
 import { IOSInstallModal } from "@/components/pwa/ios-install-modal";
 import { executeThemeTransition } from "@/lib/theme-transition";
 import { SavedLinkHint } from "@/components/how-it-works/saved-link-hint";
@@ -156,6 +158,8 @@ function DashboardContent() {
   const [isCaptureOpen, setIsCaptureOpen] = React.useState(isModalParam);
   const [searchQuery, setSearchQuery] = React.useState("");
   const [selectedCollection, setSelectedCollection] = React.useState<string>("All");
+  const [starterCollection, setStarterCollection] = React.useState<CollectionItem | null>(null);
+  const clearStarterCollection = React.useCallback(() => setStarterCollection(null), []);
   const [searchRefreshTrigger, setSearchRefreshTrigger] = React.useState<number>(0);
 
   const triggerSearchRefresh = React.useCallback(() => {
@@ -1201,6 +1205,11 @@ function DashboardContent() {
     }, 60);
   }, []);
 
+  const countedCollections = React.useMemo(
+    () => withLinkCounts(collections, resources),
+    [collections, resources]
+  );
+
   const handleSelectCollection = React.useCallback((name: string) => {
     setSelectedCollection(name);
     setSearchQuery("");
@@ -1974,7 +1983,12 @@ function DashboardContent() {
       onCapture={() => setIsCaptureOpen(true)}
       onSearch={handleOpenSearch}
       exploreCount={exploreCount}
+      collections={countedCollections}
       onSelectCollection={handleSelectCollection}
+      onStartCollection={(collection) => {
+        setStarterCollection(collection);
+        handleNavigate("collections");
+      }}
       userProfile={userProfile}
       theme={theme}
       onTheme={handleToggleTheme}
@@ -1988,7 +2002,7 @@ function DashboardContent() {
       {page === "home" && (
         <HomeView
           resources={resources}
-          collections={collections}
+          collections={countedCollections}
             onCapture={() => setIsCaptureOpen(true)}
             onOpenResource={setSelectedResource}
             onNavigate={handleNavigate}
@@ -2024,7 +2038,9 @@ function DashboardContent() {
 
       {page === "collections" && (
         <CollectionsView
-          collections={collections}
+          collections={countedCollections}
+          starter={starterCollection}
+          onStarterUsed={clearStarterCollection}
           onOpenCollection={(col) => handleSelectCollection(col.name)}
           onCreateCollection={handleCreateCollection}
           onUpdateCollection={handleUpdateCollection}
@@ -2221,53 +2237,18 @@ function DashboardContent() {
         </div>
       )}
 
-      {/* Local Mode Invitation Toast */}
+      {/* Shown until dismissed to people who aren't signed in */}
       {!authUser && !isLocalBannerDismissed && (
-        <div className="vault-sync-toast local-mode-toast" role="status" aria-live="polite">
-          <div className="vault-sync-toast-content">
-            <div className="vault-sync-toast-icon">
-              <Icon name="log-in" size={17} />
-            </div>
-            <div className="vault-sync-toast-body">
-              <div className="vault-sync-toast-header">
-                <span className="vault-sync-toast-title">You’re not signed in</span>
-                <button
-                  type="button"
-                  className="vault-sync-toast-close"
-                  onClick={() => {
-                    setIsLocalBannerDismissed(true);
-                    try {
-                      sessionStorage.setItem("devvault-dismiss-local-banner", "true");
-                    } catch { }
-                  }}
-                  aria-label="Dismiss notice"
-                  title="Dismiss"
-                >
-                  <Icon name="x" size={14} />
-                </button>
-              </div>
-              <p className="vault-sync-toast-text">
-                Your links are saved on this device only. Sign in or create an account to back them up and use them everywhere.
-              </p>
-              <div className="vault-sync-toast-actions">
-                <button
-                  type="button"
-                  className="vault-sync-btn-primary"
-                  onClick={() => handleOpenAuth("sign-in")}
-                >
-                  Sign In
-                </button>
-                <button
-                  type="button"
-                  className="vault-sync-btn-secondary"
-                  onClick={() => handleOpenAuth("sign-up")}
-                >
-                  Create Account
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <LocalVaultCard
+          onSignIn={() => handleOpenAuth("sign-in")}
+          onCreateAccount={() => handleOpenAuth("sign-up")}
+          onDismiss={() => {
+            setIsLocalBannerDismissed(true);
+            try {
+              sessionStorage.setItem("devvault-dismiss-local-banner", "true");
+            } catch { }
+          }}
+        />
       )}
 
       {/* Save Resource Toast */}
