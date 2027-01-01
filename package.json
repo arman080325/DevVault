@@ -55,7 +55,7 @@
       "postcss": "$postcss"
     },
     "@sentry/bundler-plugins": {
-      "glob": "^15.0.21"
+      "glob": "15.0.14"
     }
   }
 }
