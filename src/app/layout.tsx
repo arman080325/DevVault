@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import "./fonts";
 import "./globals.css";
 import { ServiceWorkerRegister } from "@/components/pwa/service-worker-register";
 import { PWAInstallProvider } from "@/components/pwa/pwa-install-provider";

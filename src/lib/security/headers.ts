@@ -4,7 +4,7 @@
  * Built strictly from verified repository origins:
  * - Self ('self') for app scripts, API routes (/api/metadata/extract, /api/health),
  *   PWA manifest (/manifest.json), and Service Worker (/sw.js).
- * - Google Fonts (fonts.googleapis.com, fonts.gstatic.com) imported by src/app/globals.css.
+ * - Fonts, served from the site itself (src/app/fonts.ts).
  * - Supabase (*.supabase.co HTTPS & WSS) for Auth, PostgREST, Storage, and Realtime.
  * - HTTPS remote images (https:) for user-captured article/GitHub/YouTube/avatar previews.
  * - 'unsafe-inline' in script-src for synchronous theme initialization in layout.tsx
@@ -97,8 +97,8 @@ export function buildContentSecurityPolicy(
   const directives = [
     "default-src 'self'",
     scriptSrc,
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com data:",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self' data:",
     "img-src 'self' data: blob: https:",
     connectSrc,
     "worker-src 'self'",
