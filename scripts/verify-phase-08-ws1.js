@@ -846,14 +846,17 @@ async function main() {
 
     assert.deepStrictEqual(
       [...vaultPurge.VAULT_CLOUD_TABLES],
-      ["activity_events", "resources", "collections", "saved_searches"],
-      "VAULT_CLOUD_TABLES must cover all 4 user-owned remote tables"
+      ["resources", "collections", "saved_searches", "tags", "activity_events"],
+      "VAULT_CLOUD_TABLES must cover all 5 user-owned remote tables"
     );
 
-    const confirmIdx = settingsSource.indexOf("Confirm delete");
-    const confirmArea = settingsSource.slice(Math.max(0, confirmIdx - 900), confirmIdx + 100);
-    assert(confirmArea.includes("await onClearData?.()"), "SettingsView Confirm delete button must await onClearData before reporting success");
-    assert(confirmArea.includes("setClearVaultError(plainError(err,"), "SettingsView must surface partial/failed purge errors explicitly");
+    assert(settingsSource.includes("onClearData={onClearData}"), "SettingsView must hand onClearData to the Danger zone");
+    const dangerSource = readSource("src/components/settings/danger-zone.tsx");
+    const confirmIdx = dangerSource.indexOf("const deleteVault");
+    const confirmArea = dangerSource.slice(confirmIdx, dangerSource.indexOf("const deleteAccount", confirmIdx));
+    assert(confirmArea.includes("if (!vaultReady)"), "Nothing may be deleted before the phrase is typed");
+    assert(confirmArea.includes("await onClearData?.()"), "Delete vault must await onClearData before reporting success");
+    assert(confirmArea.includes("setMessage(plainError(err,"), "The Danger zone must surface partial/failed purge errors explicitly");
   });
 
   await itAsync("[Unit / Mocked PostgREST] DB-04 searchResourcesPaginated PostgREST fallback honors collection and tags (AND semantics)", async () => {

@@ -12,6 +12,7 @@ import {
   requireAdmin,
 } from "@/lib/auth/admin-guard";
 import { type AuditWriteResult, recordAuditLog } from "@/lib/admin/audit";
+import { feedbackCategoryLabel } from "@/lib/beta/feedback-categories";
 import {
   type EmailWorkflowDependencies,
   sendAdminFeedbackReplyEmail,
@@ -965,7 +966,7 @@ export async function handleAdminExport(
         rows.map((r) => [
           r.id,
           r.title,
-          r.category,
+          feedbackCategoryLabel(r.category, r.custom_category),
           r.severity,
           r.status,
           r.reporter_name,

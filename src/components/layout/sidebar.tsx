@@ -133,7 +133,7 @@ export function Sidebar({
       >
         <div className="flex flex-col h-full w-full justify-between">
           {/* Top section: Brand, Capture, and Nav Links */}
-          <div className="flex flex-col w-full">
+          <div className="sidebar-scroll-area flex flex-col w-full">
             {/* Brand Logo */}
             <div
               className={`sidebar-brand-wrapper h-10 flex items-center overflow-hidden transition-all duration-200 ${
@@ -291,7 +291,7 @@ export function Sidebar({
           </div>
 
           {/* Bottom Profile / Authentication Section */}
-          <div className="sidebar-bottom-section pt-3 border-t border-[var(--rule)] w-full">
+          <div className="sidebar-bottom-section shrink-0 pt-3 border-t border-[var(--rule)] w-full">
             {canSubmitBetaFeedback && onOpenFeedback && (
               <button
                 type="button"
@@ -415,7 +415,7 @@ export function Sidebar({
       {/* Mobile Navigation Drawer */}
       <MobileSidebar>
         <div className="flex flex-col h-full justify-between">
-          <div className="flex flex-col">
+          <div className="sidebar-scroll-area flex flex-col">
             {/* Drawer Brand */}
             <div className="mb-6">
               <button
@@ -496,7 +496,7 @@ export function Sidebar({
           </div>
 
           {/* Drawer Profile/Auth */}
-          <div className="sidebar-bottom-section pt-4 border-t border-[var(--rule)]">
+          <div className="sidebar-bottom-section shrink-0 pt-4 border-t border-[var(--rule)]">
             {canSubmitBetaFeedback && onOpenFeedback && (
               <button
                 type="button"

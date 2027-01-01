@@ -1,3 +1,5 @@
+import { type FeedbackCategory } from "@/lib/beta/feedback-categories";
+
 export type Json =
   | string
   | number
@@ -471,7 +473,8 @@ export interface Database {
           id: string;
           user_id: string;
           beta_tester_id: string | null;
-          category: "bug" | "ux" | "feature" | "performance" | "other";
+          category: FeedbackCategory;
+          custom_category: string | null;
           severity: "low" | "medium" | "high" | "critical";
           title: string;
           description: string;
@@ -497,7 +500,8 @@ export interface Database {
           id?: string;
           user_id: string;
           beta_tester_id?: string | null;
-          category: "bug" | "ux" | "feature" | "performance" | "other";
+          category: FeedbackCategory;
+          custom_category?: string | null;
           severity?: "low" | "medium" | "high" | "critical";
           title: string;
           description: string;
@@ -523,7 +527,8 @@ export interface Database {
           id?: string;
           user_id?: string;
           beta_tester_id?: string | null;
-          category?: "bug" | "ux" | "feature" | "performance" | "other";
+          category?: FeedbackCategory;
+          custom_category?: string | null;
           severity?: "low" | "medium" | "high" | "critical";
           title?: string;
           description?: string;

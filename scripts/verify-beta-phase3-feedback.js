@@ -508,6 +508,49 @@ async function main() {
     assert.strictEqual(res.status, 201);
   });
 
+  await itAsync("answers before any email goes out and keeps the person's own category", async () => {
+    const env = createMockFeedbackEnv({ user: makeFakeUser(), isBetaTester: true });
+    const later = [];
+    const deps = {
+      getServerSupabase: async () => env.serverClient,
+      getAdminSupabase: () => env.adminClient,
+      rateLimiter: new SlidingWindowRateLimiter(10, 60000),
+      runAfterResponse: (task) => {
+        later.push(task);
+      },
+    };
+    const own = { title: "Shortcuts", description: "A key to open the library.", category: "other" };
+    const res = await handleCreateFeedback(makeJsonRequest({ ...own, customCategory: "  Keyboard   shortcuts " }), deps);
+    assert.strictEqual(res.status, 201);
+    assert.strictEqual(later.length, 1);
+    assert.ok(env.feedbackRows.some((row) => row.custom_category === "Keyboard shortcuts"));
+
+    for (const extra of [
+      { customCategory: "x" },
+      { customCategory: "y".repeat(201) },
+      { customCategory: "Colours", category: "bug" },
+    ]) {
+      const bad = await handleCreateFeedback(makeJsonRequest({ ...own, ...extra }), deps);
+      assert.strictEqual(bad.status, 400);
+    }
+    for (const category of ["account", "sync", "mobile", "content"]) {
+      const ok = await handleCreateFeedback(makeJsonRequest({ ...own, category }), deps);
+      assert.strictEqual(ok.status, 201, category);
+    }
+  });
+
+  await itAsync("the database change allows exactly the categories the form offers", async () => {
+    const fs = require("fs");
+    const { FEEDBACK_CATEGORIES, MAX_CUSTOM_CATEGORY } = jiti("@/lib/beta/feedback-categories");
+    const sql = fs.readFileSync(
+      path.join(ROOT_DIR, "supabase/migrations/20270101000000_add_feedback_categories.sql"),
+      "utf8"
+    );
+    const allowed = sql.split("CHECK (category IN (")[1].split("))")[0].match(/'([a-z]+)'/g).map((x) => x.slice(1, -1));
+    assert.deepStrictEqual(allowed, [...FEEDBACK_CATEGORIES]);
+    assert.ok(sql.includes(`BETWEEN 2 AND ${MAX_CUSTOM_CATEGORY}`));
+  });
+
   await itAsync("rejects invalid title, description, category, severity, and forged fields (400)", async () => {
     const env = createMockFeedbackEnv({
       user: makeFakeUser(),

@@ -34,6 +34,8 @@ export type TelemetryEventName =
   | 'offline.storage.memory_fallback'
   | 'offline.storage.idb_recovered'
   | 'offline.lease.failed'
+  | 'account.delete.succeeded'
+  | 'account.delete.failed'
   | 'auth.session.error'
   | 'auth.user.error'
   | 'pwa.sw.registration_failed'

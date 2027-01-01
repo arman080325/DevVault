@@ -776,7 +776,7 @@ export async function listAdminFeedback(
     let query = adminSupabase
       .from("beta_feedback")
       .select(
-        "id, user_id, beta_tester_id, category, severity, title, description, status, app_version, route_context, viewport, browser_info, is_online, sync_status, admin_notes, triaged_by, triaged_at, resolved_at, created_at, updated_at"
+        "id, user_id, beta_tester_id, category, custom_category, severity, title, description, status, app_version, route_context, viewport, browser_info, is_online, sync_status, admin_notes, triaged_by, triaged_at, resolved_at, created_at, updated_at"
       )
       .order("created_at", { ascending: false })
       .order("id", { ascending: true });

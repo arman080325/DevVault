@@ -3,19 +3,19 @@
  *
  * Handles `/api/beta/status` eligibility checks (fail-closed), privacy-safe
  * diagnostics collection, client-side attachment pre-validation, and
- * idempotent feedback + sequential screenshot upload orchestration.
+ * idempotent feedback + parallel screenshot upload orchestration.
  */
 
+import { FEEDBACK_CATEGORIES, type FeedbackCategory } from "@/lib/beta/feedback-categories";
 import {
   ALLOWED_ATTACHMENT_MIME_TYPES,
-  FEEDBACK_CATEGORIES,
   FEEDBACK_SEVERITIES,
   MAX_FEEDBACK_ATTACHMENT_SIZE,
   MAX_FEEDBACK_ATTACHMENTS,
   type AllowedAttachmentMime,
 } from "@/lib/beta/feedback-validation";
 
-export type FeedbackCategory = (typeof FEEDBACK_CATEGORIES)[number];
+export type { FeedbackCategory };
 export type FeedbackSeverity = (typeof FEEDBACK_SEVERITIES)[number];
 
 export interface BetaEligibilityState {
@@ -37,6 +37,8 @@ export interface FeedbackFormValues {
   title: string;
   description: string;
   category: FeedbackCategory;
+  /** The person's own words, only together with the category "other". */
+  customCategory?: string;
   severity: FeedbackSeverity;
 }
 
@@ -299,7 +301,7 @@ export async function submitFeedbackWithAttachments(params: {
 
   // Step 1: Create feedback record only if not already created for this attempt
   if (!feedbackId) {
-    params.onProgressLabel?.("Submitting feedback report...");
+    params.onProgressLabel?.("Sending your feedback…");
     try {
       const res = await fetchFn("/api/feedback", {
         method: "POST",
@@ -309,6 +311,9 @@ export async function submitFeedbackWithAttachments(params: {
           title: params.values.title.trim(),
           description: params.values.description.trim(),
           category: params.values.category,
+          ...(params.values.customCategory
+            ? { customCategory: params.values.customCategory }
+            : {}),
           severity: params.values.severity,
           idempotencyKey: params.idempotencyKey,
           diagnostics: params.diagnostics,
@@ -346,18 +351,22 @@ export async function submitFeedbackWithAttachments(params: {
     }
   }
 
-  // Step 2: Sequentially upload pending or previously failed screenshots
+  // Step 2: Upload pending or previously failed screenshots, all at the same time
   const toUpload = params.attachments.filter((a) => a.status !== "uploaded");
   let uploadedCount = params.attachments.filter(
     (a) => a.status === "uploaded"
   ).length;
   const failedAttachments: SubmitFeedbackResult["failedAttachments"] = [];
 
-  for (let i = 0; i < toUpload.length; i++) {
-    const item = toUpload[i];
+  if (toUpload.length > 0) {
     params.onProgressLabel?.(
-      `Uploading screenshot ${i + 1} of ${toUpload.length}...`
+      toUpload.length === 1
+        ? "Uploading your screenshot…"
+        : `Uploading ${toUpload.length} screenshots…`
     );
+  }
+
+  const uploadOne = async (item: FeedbackAttachmentItem) => {
     params.onAttachmentStatus?.(item.localId, "uploading");
 
     try {
@@ -397,7 +406,8 @@ export async function submitFeedbackWithAttachments(params: {
         message: msg,
       });
     }
-  }
+  };
+  await Promise.all(toUpload.map(uploadOne));
 
   if (failedAttachments.length > 0) {
     return {

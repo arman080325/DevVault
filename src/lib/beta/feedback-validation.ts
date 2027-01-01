@@ -7,18 +7,13 @@
  */
 
 import { z } from "zod";
+import { cleanCustomCategory, FEEDBACK_CATEGORIES, MAX_CUSTOM_CATEGORY } from "@/lib/beta/feedback-categories";
 import { redactSensitiveString } from "@/lib/observability/redaction";
 
 export const MAX_FEEDBACK_ATTACHMENTS = 3;
 export const MAX_FEEDBACK_ATTACHMENT_SIZE = 4 * 1024 * 1024; // 4 MiB
 
-export const FEEDBACK_CATEGORIES = [
-  "bug",
-  "ux",
-  "feature",
-  "performance",
-  "other",
-] as const;
+export { FEEDBACK_CATEGORIES };
 
 export const FEEDBACK_SEVERITIES = [
   "low",
@@ -84,11 +79,24 @@ export const CreateFeedbackSchema = z
     category: z.enum(FEEDBACK_CATEGORIES, {
       error: requiredMessage("Category is required."),
     }),
+    customCategory: z
+      .string()
+      .max(200)
+      .transform(cleanCustomCategory)
+      .refine(
+        (name) => name.length >= 2 && name.length <= MAX_CUSTOM_CATEGORY,
+        `Your own category must be 2 to ${MAX_CUSTOM_CATEGORY} characters.`
+      )
+      .optional(),
     severity: z.enum(FEEDBACK_SEVERITIES).default("medium"),
     idempotencyKey: z.guid("Invalid idempotency key.").optional(),
     diagnostics: FeedbackDiagnosticsSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine((input) => !input.customCategory || input.category === "other", {
+    message: "Choose one category.",
+    path: ["customCategory"],
+  });
 
 export type CreateFeedbackInput = z.infer<typeof CreateFeedbackSchema>;
 

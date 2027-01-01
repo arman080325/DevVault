@@ -8,6 +8,7 @@ import { type UserProfile } from "@/components/layout/sidebar";
 import { PROVIDER_NAMES, type AuthProvider } from "@/lib/auth/sign-in-method";
 import { avatarService } from "@/services/avatar-service";
 import { AvatarCropModal } from "@/components/modals/avatar-crop-modal";
+import { DangerZone, type DeleteAccountInput } from "@/components/settings/danger-zone";
 import { usePwaInstall } from "@/hooks/use-pwa-install";
 import { plainError, profileLabel, SYNC_LABELS, type ShowToast, type SyncStatus } from "@/lib/user-messages";
 
@@ -17,7 +18,8 @@ export type SettingsTab =
   | "capture"
   | "notifications"
   | "data"
-  | "shortcuts";
+  | "shortcuts"
+  | "danger";
 
 interface SettingsViewProps {
   theme: "light" | "dark";
@@ -25,6 +27,12 @@ interface SettingsViewProps {
   onExportData?: () => void;
   onImportData?: (file: File) => void;
   onClearData?: () => void | Promise<void>;
+  onDeleteAccount?: (input: DeleteAccountInput) => Promise<void>;
+  onConfirmWithProvider?: (provider: AuthProvider) => Promise<void>;
+  hasPassword?: boolean;
+  isConfirmedByProvider?: boolean;
+  startWithAccountDelete?: boolean;
+  onAccountDeleteStarted?: () => void;
   onToast?: ShowToast;
   userProfile?: UserProfile;
   onUpdateProfile?: (profile: UserProfile) => void;
@@ -68,6 +76,12 @@ export function SettingsView({
   onExportData,
   onImportData,
   onClearData,
+  onDeleteAccount,
+  onConfirmWithProvider,
+  hasPassword = false,
+  isConfirmedByProvider = false,
+  startWithAccountDelete = false,
+  onAccountDeleteStarted,
   onToast,
   userProfile,
   onUpdateProfile,
@@ -91,7 +105,21 @@ export function SettingsView({
   isMigrating = false,
   migrationProgress = { current: 0, total: 0 },
 }: SettingsViewProps) {
-  const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
+  const [activeTab, setActiveTab] = useState<SettingsTab>(startWithAccountDelete ? "danger" : "profile");
+
+  useEffect(() => {
+    if (startWithAccountDelete) setActiveTab("danger");
+  }, [startWithAccountDelete]);
+
+  // Phones show the tabs in one row that scrolls sideways: keep the chosen one in view
+  const mobileTabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = mobileTabsRef.current;
+    const tab = row?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!row || !tab) return;
+    const offset = tab.getBoundingClientRect().left - row.getBoundingClientRect().left;
+    row.scrollLeft += offset - (row.clientWidth - tab.offsetWidth) / 2;
+  }, [activeTab]);
 
   // Profile Edit State
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -134,10 +162,7 @@ export function SettingsView({
   const [digestSchedule, setDigestSchedule] = useState("Sunday morning (9:00 AM)");
   const [notificationPermission, setNotificationPermission] = useState<string>("default");
 
-  // Data / Confirmation State
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [isClearingVault, setIsClearingVault] = useState(false);
-  const [clearVaultError, setClearVaultError] = useState<string | null>(null);
+  // Backup file
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Avatar Handlers
@@ -392,6 +417,7 @@ export function SettingsView({
     { id: "notifications", label: "Notifications", icon: "bell" },
     { id: "data", label: "Data & Storage", icon: "database" },
     { id: "shortcuts", label: "Shortcuts", icon: "command" },
+    { id: "danger", label: "Danger zone", icon: "trash" },
   ];
 
   return (
@@ -405,14 +431,14 @@ export function SettingsView({
       </header>
 
       {/* Mobile Horizontal Tabs */}
-      <div className="settings-mobile-tabs" role="tablist" aria-label="Settings navigation">
+      <div ref={mobileTabsRef} className="settings-mobile-tabs" role="tablist" aria-label="Settings navigation">
         {tabs.map((tab) => (
           <button
             key={tab.id}
             type="button"
             role="tab"
             aria-selected={activeTab === tab.id}
-            className={activeTab === tab.id ? "active" : ""}
+            className={`${activeTab === tab.id ? "active" : ""} ${tab.id === "danger" ? "is-danger" : ""}`.trim()}
             onClick={() => setActiveTab(tab.id)}
           >
             <Icon name={tab.icon} size={15} />
@@ -430,7 +456,7 @@ export function SettingsView({
               type="button"
               role="tab"
               aria-selected={activeTab === tab.id}
-              className={`settings-nav-item ${activeTab === tab.id ? "active" : ""}`}
+              className={`settings-nav-item ${activeTab === tab.id ? "active" : ""} ${tab.id === "danger" ? "is-danger" : ""}`}
               onClick={() => setActiveTab(tab.id)}
             >
               <Icon name={tab.icon} size={16} />
@@ -1214,7 +1240,7 @@ export function SettingsView({
               <div className="settings-section-head">
                 <span className="date-label">DATA & PRIVACY</span>
                 <h2>Your data</h2>
-                <p>Download, restore or delete what’s in your vault.</p>
+                <p>Download or restore what’s in your vault.</p>
               </div>
 
               {/* Vault Storage Stats */}
@@ -1281,72 +1307,27 @@ export function SettingsView({
                   </button>
                 </div>
               </div>
-
-              {/* Danger Zone: Clear Vault */}
-              <div className="danger-row">
-                <div>
-                  <b>Delete all vault data</b>
-                  <small>Permanently delete every link, collection, saved view and activity.</small>
-                  {clearVaultError && (
-                    <div
-                      role="alert"
-                      style={{
-                        marginTop: 8,
-                        fontSize: 12,
-                        color: "var(--danger, #e11d48)",
-                        fontWeight: 500,
-                      }}
-                    >
-                      {clearVaultError}
-                    </div>
-                  )}
-                </div>
-                {confirmingDelete ? (
-                  <div className="confirm-actions">
-                    <button
-                      type="button"
-                      className="outline-button"
-                      disabled={isClearingVault}
-                      onClick={() => setConfirmingDelete(false)}
-                    >
-                      Keep vault
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-danger-confirm"
-                      disabled={isClearingVault}
-                      onClick={async () => {
-                        setIsClearingVault(true);
-                        setClearVaultError(null);
-                        try {
-                          await onClearData?.();
-                          setConfirmingDelete(false);
-                          onToast?.("Your vault is empty now");
-                        } catch (err) {
-                          setClearVaultError(plainError(err, "delete your whole vault"));
-                        } finally {
-                          setIsClearingVault(false);
-                        }
-                      }}
-                    >
-                      <Icon name="trash" size={14} />
-                      {isClearingVault ? "Deleting..." : "Confirm delete"}
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn-danger-outline"
-                    onClick={() => {
-                      setClearVaultError(null);
-                      setConfirmingDelete(true);
-                    }}
-                  >
-                    Delete vault
-                  </button>
-                )}
-              </div>
             </section>
+          )}
+
+          {/* TAB 7: DANGER ZONE */}
+          {activeTab === "danger" && (
+            <DangerZone
+              isAuthenticated={isAuthenticated}
+              email={authEmail}
+              linksCount={resourcesCount}
+              collectionsCount={collectionsCount}
+              hasPassword={hasPassword}
+              providers={linkedProviders}
+              isConfirmedByProvider={isConfirmedByProvider}
+              startWithAccount={startWithAccountDelete}
+              onStarted={onAccountDeleteStarted}
+              onExportData={onExportData}
+              onClearData={onClearData}
+              onDeleteAccount={onDeleteAccount}
+              onConfirmWithProvider={onConfirmWithProvider}
+              onToast={onToast}
+            />
           )}
 
           {/* TAB 6: KEYBOARD SHORTCUTS */}

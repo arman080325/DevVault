@@ -10,6 +10,7 @@ import {
 } from "@/components/admin/feedback-triage-deck";
 import { FeedbackHurtMap } from "@/components/admin/feedback-hurt-map";
 import { FlipGroup } from "@/components/admin/admin-effects";
+import { FEEDBACK_CATEGORIES, feedbackCategoryLabel } from "@/lib/beta/feedback-categories";
 import { useAdminToast } from "@/components/admin/admin-toast";
 
 interface FeedbackRow {
@@ -17,6 +18,7 @@ interface FeedbackRow {
   title: string;
   description: string;
   category: string;
+  custom_category?: string | null;
   severity: string;
   status: string;
   reporter_name: string;
@@ -464,9 +466,9 @@ export default function AdminFeedbackPage() {
           className="h-9 rounded-md border border-[var(--rule)] bg-[var(--surface)] px-2.5 text-xs"
         >
           <option value="">All categories</option>
-          {["bug", "ux", "feature", "performance", "other"].map((c) => (
+          {FEEDBACK_CATEGORIES.map((c) => (
             <option key={c} value={c}>
-              {c}
+              {feedbackCategoryLabel(c)}
             </option>
           ))}
         </select>
@@ -524,7 +526,7 @@ export default function AdminFeedbackPage() {
                           {item.title}
                         </p>
                         <p className="mt-0.5 text-xs text-[var(--muted)]">
-                          {item.reporter_name} · {item.category} ·{" "}
+                          {item.reporter_name} · {feedbackCategoryLabel(item.category, item.custom_category)} ·{" "}
                           {item.created_at.slice(0, 10)}
                         </p>
                       </div>
@@ -611,9 +613,9 @@ export default function AdminFeedbackPage() {
                       onChange={(e) => updateReport({ category: e.target.value })}
                       className="h-9 w-full rounded-md border border-[var(--rule)] bg-[var(--canvas)] px-2"
                     >
-                      {["bug", "ux", "feature", "performance", "other"].map((c) => (
+                      {FEEDBACK_CATEGORIES.map((c) => (
                         <option key={c} value={c}>
-                          {c}
+                          {feedbackCategoryLabel(c, detail.feedback.custom_category)}
                         </option>
                       ))}
                     </select>
@@ -787,7 +789,7 @@ export default function AdminFeedbackPage() {
                     >
                       <p className="text-xs font-medium text-[var(--ink)]">{item.title}</p>
                       <p className="mt-1 text-[11px] text-[var(--muted)]">
-                        {item.severity} · {item.category}
+                        {item.severity} · {feedbackCategoryLabel(item.category, item.custom_category)}
                       </p>
                     </button>
                   ))}
