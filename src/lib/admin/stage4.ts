@@ -78,7 +78,7 @@ export const BackupCheckSchema = z
 export const BackupCheckRemoveSchema = z
   .object({
     kind: z.literal("backup_check_remove"),
-    id: z.string().uuid(),
+    id: z.guid(),
   })
   .strict();
 

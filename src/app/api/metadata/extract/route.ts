@@ -39,8 +39,8 @@ export const maxDuration = 10;
 const ExtractRequestSchema = z.object({
   url: z
     .string({
-      required_error: 'URL is required.',
-      invalid_type_error: 'URL must be a string.',
+      error: (issue) =>
+        issue.input === undefined ? 'URL is required.' : 'URL must be a string.',
     })
     .url('The provided string is not a valid URL format.'),
   skipCache: z.boolean().optional().default(false),
@@ -161,7 +161,7 @@ export async function POST(req: NextRequest) {
 
     const parseResult = ExtractRequestSchema.safeParse(bodyJson);
     if (!parseResult.success) {
-      const firstError = parseResult.error.errors[0]?.message || 'Invalid request body.';
+      const firstError = parseResult.error.issues[0]?.message || 'Invalid request body.';
       emitTelemetry({
         event: 'metadata.request.rejected',
         level: 'info',
@@ -177,7 +177,7 @@ export async function POST(req: NextRequest) {
           error: 'Bad Request',
           code: 'VALIDATION_ERROR',
           message: firstError,
-          details: parseResult.error.flatten(),
+          details: z.flattenError(parseResult.error),
         },
         { status: 400, headers: rateLimitHeaders }
       );

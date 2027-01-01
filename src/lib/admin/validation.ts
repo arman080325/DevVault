@@ -34,7 +34,7 @@ export const RangeDaysSchema = z.union([
   z.literal(90),
 ]);
 
-export const UuidSchema = z.string().uuid();
+export const UuidSchema = z.guid();
 
 export const UpdateFeedbackSchema = z
   .object({
@@ -43,15 +43,15 @@ export const UpdateFeedbackSchema = z
     severity: z.enum(FEEDBACK_SEVERITIES).optional(),
     category: z.enum(FEEDBACK_CATEGORIES).optional(),
     adminNotes: z.string().max(4000).nullable().optional(),
-    assigneeId: z.string().uuid().nullable().optional(),
-    duplicateOf: z.string().uuid().nullable().optional(),
+    assigneeId: z.guid().nullable().optional(),
+    duplicateOf: z.guid().nullable().optional(),
   })
   .strict();
 
 export const CreateFeedbackReplySchema = z
   .object({
     body: z.string().trim().min(1).max(1000),
-    idempotencyKey: z.string().uuid().optional().nullable(),
+    idempotencyKey: z.guid().optional().nullable(),
   })
   .strict();
 
@@ -73,7 +73,7 @@ export const UpdateTesterSchema = z
 
 export const UpdateAdminRoleSchema = z
   .object({
-    userId: z.string().uuid(),
+    userId: z.guid(),
     action: z.enum(["grant", "revoke"]),
   })
   .strict();

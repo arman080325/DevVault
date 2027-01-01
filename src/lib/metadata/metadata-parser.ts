@@ -1,12 +1,23 @@
 /**
  * DevVault — Metadata HTML Parser
  * 
- * Cheerio-based parser extracting Open Graph, Twitter Cards, Schema.org JSON-LD,
+ * parse5-based parser extracting Open Graph, Twitter Cards, Schema.org JSON-LD,
  * and semantic HTML metadata with confidence scoring and entity resolution.
  */
 
-import * as cheerio from 'cheerio';
+import { parse, type DefaultTreeAdapterMap } from 'parse5';
 import { DetectedPlatform, ExtractionStatus, NormalizedMetadata } from './types';
+
+type HtmlNode = DefaultTreeAdapterMap['node'];
+type HtmlElement = DefaultTreeAdapterMap['element'];
+
+/** The tags in a page that can hold metadata, in document order. */
+interface MetadataTags {
+  metas: HtmlElement[];
+  links: HtmlElement[];
+  scripts: HtmlElement[];
+  title: HtmlElement | null;
+}
 
 interface ParsedJsonLd {
   title?: string;
@@ -16,6 +27,50 @@ interface ParsedJsonLd {
   author?: string;
   publishedAt?: string;
   contentType?: string;
+}
+
+function getAttribute(element: HtmlElement, name: string): string | undefined {
+  return element.attrs.find((attr) => attr.name === name)?.value;
+}
+
+/** Child nodes, including the contents of a <template>, which parse5 keeps apart. */
+function childrenOf(node: HtmlNode): HtmlNode[] {
+  if ('content' in node) return [node.content];
+  return 'childNodes' in node ? node.childNodes : [];
+}
+
+/**
+ * Visits a node and everything under it in document order. Uses a list instead
+ * of recursion so a deeply nested page cannot overflow the call stack.
+ */
+function walk(root: HtmlNode, visit: (node: HtmlNode) => void): void {
+  const pending: HtmlNode[] = [root];
+  let node: HtmlNode | undefined;
+  while ((node = pending.pop())) {
+    visit(node);
+    const children = childrenOf(node);
+    for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]);
+  }
+}
+
+function textOf(element: HtmlElement): string {
+  const parts: string[] = [];
+  walk(element, (node) => {
+    if (node.nodeName === '#text' && 'value' in node) parts.push(node.value);
+  });
+  return parts.join('');
+}
+
+function collectMetadataTags(html: string): MetadataTags {
+  const tags: MetadataTags = { metas: [], links: [], scripts: [], title: null };
+  walk(parse(html), (node) => {
+    if (!('tagName' in node)) return;
+    if (node.tagName === 'meta') tags.metas.push(node);
+    else if (node.tagName === 'link') tags.links.push(node);
+    else if (node.tagName === 'script') tags.scripts.push(node);
+    else if (node.tagName === 'title') tags.title ??= node;
+  });
+  return tags;
 }
 
 /**
@@ -108,13 +163,14 @@ function parseDate(dateStr: string | undefined | null): string | null {
 /**
  * Extracts and consolidates JSON-LD structured data from document scripts.
  */
-function extractJsonLd($: cheerio.CheerioAPI, baseUrl: string): ParsedJsonLd {
+function extractJsonLd(scripts: HtmlElement[], baseUrl: string): ParsedJsonLd {
   const result: ParsedJsonLd = {};
 
-  $('script[type="application/ld+json"]').each((_, elem) => {
+  for (const script of scripts) {
+    if (getAttribute(script, 'type')?.toLowerCase() !== 'application/ld+json') continue;
     try {
-      const raw = $(elem).html();
-      if (!raw) return;
+      const raw = textOf(script);
+      if (!raw) continue;
 
       const data = JSON.parse(raw);
       const objects = Array.isArray(data)
@@ -180,7 +236,7 @@ function extractJsonLd($: cheerio.CheerioAPI, baseUrl: string): ParsedJsonLd {
     } catch {
       // Ignore JSON parse errors in invalid JSON-LD blocks
     }
-  });
+  }
 
   return result;
 }
@@ -193,17 +249,26 @@ export function parseHtmlMetadata(
   sourceUrl: string,
   finalUrl: string
 ): NormalizedMetadata {
-  const $ = cheerio.load(html);
+  const tags = collectMetadataTags(html);
   const baseUrl = finalUrl || sourceUrl;
-  const jsonLd = extractJsonLd($, baseUrl);
+  const jsonLd = extractJsonLd(tags.scripts, baseUrl);
+
+  const findMetaContent = (attribute: string, key: string): string | undefined => {
+    const meta = tags.metas.find((tag) => getAttribute(tag, attribute) === key);
+    return meta && getAttribute(meta, 'content');
+  };
+  const findLinkHref = (rel: string): string | undefined => {
+    const link = tags.links.find((tag) => getAttribute(tag, 'rel')?.toLowerCase() === rel);
+    return link && getAttribute(link, 'href');
+  };
 
   // Helper to extract meta tag contents by property or name
   const getMeta = (...keys: string[]): string | null => {
     for (const key of keys) {
       const val =
-        $(`meta[property="${key}"]`).attr('content') ||
-        $(`meta[name="${key}"]`).attr('content') ||
-        $(`meta[itemprop="${key}"]`).attr('content');
+        findMetaContent('property', key) ||
+        findMetaContent('name', key) ||
+        findMetaContent('itemprop', key);
       if (val) return cleanText(val);
     }
     return null;
@@ -214,7 +279,7 @@ export function parseHtmlMetadata(
     getMeta('og:title') ||
     getMeta('twitter:title') ||
     jsonLd.title ||
-    cleanText($('title').first().text()) ||
+    cleanText(tags.title && textOf(tags.title)) ||
     null;
 
   // 2. Description Priority: og:description -> twitter:description -> JSON-LD -> meta description
@@ -230,7 +295,7 @@ export function parseHtmlMetadata(
     getMeta('og:image', 'og:image:url', 'og:image:secure_url') ||
     getMeta('twitter:image', 'twitter:image:src') ||
     jsonLd.image ||
-    $('link[rel="image_src"]').attr('href') ||
+    findLinkHref('image_src') ||
     null;
   const image = resolveUrl(rawImage, baseUrl);
 
@@ -249,7 +314,7 @@ export function parseHtmlMetadata(
 
   // 5. Canonical URL Priority: rel="canonical" -> og:url -> finalUrl
   const rawCanonical =
-    $('link[rel="canonical"]').attr('href') ||
+    findLinkHref('canonical') ||
     getMeta('og:url') ||
     null;
   const canonicalUrl = resolveUrl(rawCanonical, baseUrl) || finalUrl;
