@@ -4,10 +4,11 @@ import {
 } from "./db-errors";
 
 export const VAULT_CLOUD_TABLES = [
-  "activity_events",
   "resources",
   "collections",
   "saved_searches",
+  "tags",
+  "activity_events",
 ] as const;
 
 export type VaultCloudTable = (typeof VAULT_CLOUD_TABLES)[number];
@@ -28,8 +29,11 @@ export async function purgeRemoteVaultTables(
   supabase: any,
   userId: string
 ): Promise<{ deletedTables: VaultCloudTable[] }> {
-  const settled = await Promise.allSettled(
-    VAULT_CLOUD_TABLES.map(async (table) => {
+  // One after another: several of these also clear the same link tables, and
+  // doing that at the same moment can make the database refuse one of them.
+  const settled: PromiseSettledResult<VaultCloudTable>[] = [];
+  for (const table of VAULT_CLOUD_TABLES) {
+    try {
       const response = await supabase
         .from(table)
         .delete()
@@ -37,9 +41,11 @@ export async function purgeRemoteVaultTables(
       if (response?.error) {
         throw response.error;
       }
-      return table;
-    })
-  );
+      settled.push({ status: "fulfilled", value: table });
+    } catch (reason) {
+      settled.push({ status: "rejected", reason });
+    }
+  }
 
   const deletedTables: VaultCloudTable[] = [];
   const failures: VaultPurgeFailure[] = [];

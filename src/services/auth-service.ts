@@ -1,5 +1,6 @@
 import { getBrowserSupabase, isSupabaseConfigured } from "@/lib/supabase/client";
 import { buildWelcomedUserMetadata, hasWelcomedAt, markWelcomed } from "@/lib/auth/first-visit";
+import { beginDeleteJourney, clearDeleteJourney } from "@/lib/account/reauth-journey";
 import { finishPasswordReset } from "@/lib/auth/pending-reset";
 import { captureOperationalException } from "@/lib/observability/telemetry";
 import { type ProfileRow } from "@/lib/supabase/types";
@@ -144,7 +145,7 @@ export const authService = {
    * Leaves for GitHub or Google. The browser client finishes the exchange when
    * the person comes back, the same way it does for recovery links.
    */
-  async signInWithProvider(provider: AuthProvider): Promise<void> {
+  async signInWithProvider(provider: AuthProvider, options?: { deleteAccountOf?: string }): Promise<void> {
     const supabase = getBrowserSupabase();
     if (!supabase) {
       throw new Error("Supabase is not configured. Please add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to .env.local");
@@ -152,11 +153,20 @@ export const authService = {
 
     const { data: sessionData } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
     beginProviderJourney(provider, { hadSession: Boolean(sessionData?.session), mode: "sign-in" });
+    if (options?.deleteAccountOf) beginDeleteJourney(options.deleteAccountOf);
+    else clearDeleteJourney();
     const { error } = await supabase.auth.signInWithOAuth({
       provider,
-      options: { redirectTo: `${window.location.origin}/` },
+      options: {
+        redirectTo: `${window.location.origin}/`,
+        // Lets them pick the right account when the browser knows several
+        ...(options?.deleteAccountOf && provider === "google"
+          ? { queryParams: { prompt: "select_account" } }
+          : {}),
+      },
     });
     if (error) {
+      clearDeleteJourney();
       clearProviderJourney();
       throw error;
     }
@@ -250,6 +260,13 @@ export const authService = {
     if (!supabase) return;
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
+  },
+
+  /** Drops the session from this browser even when the account or the connection is already gone. */
+  async forgetSession(): Promise<void> {
+    const supabase = getBrowserSupabase();
+    if (!supabase) return;
+    await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
   },
 
   async resetPassword(email: string, redirectTo?: string) {

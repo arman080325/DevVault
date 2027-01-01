@@ -81,7 +81,10 @@ jobs:
             scripts/verify-auth-review-regressions.js \
             scripts/verify-mobile-fixes.js \
             scripts/verify-metadata-parser.js \
-            scripts/verify-plain-wording.js
+            scripts/verify-plain-wording.js \
+            scripts/verify-account-deletion.js \
+            scripts/verify-beta-phase3-feedback.js \
+            scripts/verify-beta-phase3-ui.js
           do
             echo "=== Running $script ==="
             node "$script"

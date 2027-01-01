@@ -55,7 +55,10 @@ import { migrationService } from "@/services/migration-service";
 import { offlineSyncService } from "@/services/offline-sync-service";
 import { offlineQueueDB } from "@/lib/offline/offline-queue-db";
 import { partitionedStorage, DEFAULT_GUEST_PROFILE } from "@/lib/storage/partitioned-storage";
-import { plainError, type ShowToast, type SyncStatus, type ToastTone } from "@/lib/user-messages";
+import { hasFreshProviderSignIn } from "@/lib/account/fresh-sign-in";
+import { takeDeleteJourney } from "@/lib/account/reauth-journey";
+import { type DeleteAccountInput } from "@/components/settings/danger-zone";
+import { plainError, UserMessage, type ShowToast, type SyncStatus, type ToastTone } from "@/lib/user-messages";
 import { storageReliability } from "@/lib/storage/storage-reliability";
 import { crossTabSync } from "@/lib/sync/cross-tab-sync";
 import { resourceCache } from "@/lib/cache/resource-cache";
@@ -198,6 +201,7 @@ function DashboardContent() {
   const [pendingSyncCount, setPendingSyncCount] = React.useState<number>(0);
   const [isSyncEngineActive, setIsSyncEngineActive] = React.useState<boolean>(false);
   const [enabledProviders, setEnabledProviders] = React.useState<AuthProvider[]>([]);
+  const [startAccountDelete, setStartAccountDelete] = React.useState(false);
   const [linkingProvider, setLinkingProvider] = React.useState<AuthProvider | null>(null);
   const [verifiedLinkedProviders, setVerifiedLinkedProviders] = React.useState<AuthProvider[] | null>(null);
 
@@ -619,7 +623,15 @@ function DashboardContent() {
             }
           } else if (isVerifiedOAuthExchange(providerReturn, session, hasRecoveryError)) {
             rememberSignInMethod(providerReturn.provider);
-            showToast(`Signed in with ${providerName}`);
+            const deleteReturn = session?.user ? takeDeleteJourney(session.user.id) : null;
+            if (deleteReturn === "other") {
+              showToast("You signed in with a different account, so nothing was deleted.", "error");
+            } else if (deleteReturn === "same") {
+              setPage("settings");
+              setStartAccountDelete(true);
+            } else {
+              showToast(`Signed in with ${providerName}`);
+            }
           } else if (providerReturn.answered && !providerReturn.expired && !session) {
             setAuthNotice(`${providerName} sign-in didn’t finish. Try again or use your email.`);
             setAuthModalMode("sign-in");
@@ -880,6 +892,43 @@ function DashboardContent() {
       console.warn("Sign out error:", err);
     }
   }, [showToast]);
+
+  const handleConfirmWithProvider = React.useCallback(async (provider: AuthProvider) => {
+    if (!authUser) return;
+    await authService.signInWithProvider(provider, { deleteAccountOf: authUser.id });
+  }, [authUser]);
+
+  const handleDeleteAccount = React.useCallback(async (input: DeleteAccountInput) => {
+    const userId = authUser?.id;
+    if (!userId) throw new UserMessage("Sign in again to delete your account.");
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      throw new UserMessage("You’re offline. Connect to the internet to delete your account.");
+    }
+
+    const response = await fetch("/api/account/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      cache: "no-store",
+      body: JSON.stringify(input),
+    });
+    if (!response.ok) {
+      const problem = (await response.json().catch(() => null)) as { message?: string } | null;
+      throw problem?.message ? new UserMessage(problem.message) : new Error(`HTTP ${response.status}`);
+    }
+
+    // The account is gone now. What follows only tidies this browser.
+    offlineSyncService.cancel();
+    await authService.forgetSession();
+    await handleSignOut();
+    await offlineQueueDB.clearAllForUser(userId).catch(() => undefined);
+    partitionedStorage.forgetDeletedUser(userId);
+    setPage("home");
+    window.scrollTo({ top: 0 });
+    showToast("Your account and everything in it is deleted");
+  }, [authUser, handleSignOut, showToast]);
+
+  const clearStartAccountDelete = React.useCallback(() => setStartAccountDelete(false), []);
 
   // Cross-tab synchronization subscription (LS-05)
   React.useEffect(() => {
@@ -1998,6 +2047,18 @@ function DashboardContent() {
           onExportData={handleExportData}
           onImportData={handleImportData}
           onClearData={handleClearData}
+          onDeleteAccount={handleDeleteAccount}
+          onConfirmWithProvider={handleConfirmWithProvider}
+          hasPassword={
+            authUser?.identities?.length
+              ? authUser.identities.some((identity) => identity.provider === "email")
+              : Boolean(authUser?.app_metadata?.providers?.includes("email"))
+          }
+          isConfirmedByProvider={Boolean(
+            authUser && hasFreshProviderSignIn(authSession?.access_token, authUser.id)
+          )}
+          startWithAccountDelete={startAccountDelete}
+          onAccountDeleteStarted={clearStartAccountDelete}
           onToast={showToast}
           userProfile={userProfile}
           onUpdateProfile={handleUpdateProfile}
@@ -2087,6 +2148,7 @@ function DashboardContent() {
           appVersion="1.0.0"
           routeContext={`/${page}`}
           syncStatus={syncStatus}
+          userId={authUser?.id ?? null}
           onToast={showToast}
         />
       )}

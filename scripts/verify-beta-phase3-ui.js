@@ -323,7 +323,7 @@ async function main() {
   });
 
   console.log(`\n${BOLD}[4] Submission Workflow, Retries & Partial Failures${RESET}`);
-  await itAsync("submits feedback then sequentially uploads attachments (full_success)", async () => {
+  await itAsync("submits feedback then uploads its attachment (full_success)", async () => {
     const calls = [];
     const file = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
     Object.defineProperty(file, "name", { value: "shot.png" });
@@ -373,6 +373,66 @@ async function main() {
       "/api/feedback",
       "/api/feedback/fb-123/attachments",
     ]);
+  });
+
+  await itAsync("sends the person's own category and uploads every screenshot at the same time", async () => {
+    let body = null;
+    let running = 0;
+    let most = 0;
+    const attachments = [1, 2, 3].map((n) => {
+      const file = new Blob([new Uint8Array([n])], { type: "image/png" });
+      Object.defineProperty(file, "name", { value: `${n}.png` });
+      return { localId: `p-${n}`, file, previewUrl: `blob:${n}`, status: "pending" };
+    });
+    const res = await submitFeedbackWithAttachments({
+      values: {
+        title: "Shortcut idea",
+        description: "A key to open the library.",
+        category: "other",
+        customCategory: "Keyboard shortcuts",
+        severity: "low",
+      },
+      diagnostics: collectSafeDiagnostics({
+        appVersion: "1.0.0",
+        routeContext: "/home",
+        syncStatus: "synced",
+        win: { innerWidth: 390, innerHeight: 844 },
+        nav: { userAgent: "Chrome/131.0", onLine: true },
+      }),
+      attachments,
+      idempotencyKey: "44444444-4444-4444-8444-444444444444",
+      fetchImpl: async (url, init) => {
+        if (url === "/api/feedback") {
+          body = JSON.parse(init.body);
+          return new Response(JSON.stringify({ feedback: { id: "fb-9" } }), { status: 201 });
+        }
+        most = Math.max(most, ++running);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        running--;
+        return new Response(JSON.stringify({ attachment: { id: "a" } }), { status: 201 });
+      },
+    });
+    assert.strictEqual(res.uploadedCount, 3);
+    assert.strictEqual(most, 3);
+    assert.strictEqual(body.category, "other");
+    assert.strictEqual(body.customCategory, "Keyboard shortcuts");
+  });
+
+  it("remembers a person's own categories without repeats, per person", () => {
+    const c = jiti("@/lib/beta/feedback-categories");
+    const store = new Map();
+    global.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+    let names = c.addSavedCategory([], "  Keyboard   shortcuts ");
+    names = c.addSavedCategory(names, "Colours");
+    names = c.addSavedCategory(names, "keyboard shortcuts");
+    assert.deepStrictEqual(names, ["keyboard shortcuts", "Colours"]);
+    c.writeSavedCategories("user-a", names);
+    assert.deepStrictEqual(c.readSavedCategories("user-a"), names);
+    assert.deepStrictEqual(c.readSavedCategories("user-b"), []);
+    assert.strictEqual(c.builtInCategoryNamed("bug"), "bug");
+    assert.strictEqual(c.feedbackCategoryLabel("other", "Colours"), "Colours");
+    assert.strictEqual(c.feedbackCategoryLabel("bug", "Colours"), "Bug");
+    delete global.localStorage;
   });
 
   await itAsync("handles partial attachment failure and retries only failed screenshots without duplicating feedback", async () => {
@@ -504,7 +564,9 @@ async function main() {
     assert.ok(modalSrc.includes("bg-background"));
     assert.ok(modalSrc.includes("text-foreground"));
     assert.ok(modalSrc.includes("max-w-lg"));
-    assert.ok(modalSrc.includes("sm:grid-cols-2"));
+    assert.ok(modalSrc.includes("feedback-chips") && modalSrc.includes("feedback-segments"));
+    assert.ok(modalSrc.includes('addEventListener("drop"'));
+    assert.ok(!modalSrc.includes("JSON.stringify(diagnostics"));
     assert.ok(modalSrc.includes("Discard unsaved feedback?"));
   });
 

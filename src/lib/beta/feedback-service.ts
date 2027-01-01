@@ -8,12 +8,13 @@
 
 import crypto from "node:crypto";
 import { type SupabaseClient } from "@supabase/supabase-js";
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import {
   type AdminGuardDependencies,
   authenticateRequestUser,
 } from "@/lib/auth/admin-guard";
 import { evaluateBetaStatus } from "@/lib/beta/beta-access";
+import { feedbackCategoryLabel } from "@/lib/beta/feedback-categories";
 import {
   CreateFeedbackSchema,
   extensionForMime,
@@ -55,6 +56,17 @@ export interface FeedbackServiceDependencies extends AdminGuardDependencies {
   feedbackRateLimiter?: RateLimiterBackend;
   attachmentRateLimiter?: RateLimiterBackend;
   emailDeps?: EmailWorkflowDependencies;
+  /** Runs work once the answer has gone out, so nobody waits for it. */
+  runAfterResponse?: (task: () => Promise<void>) => void | Promise<void>;
+}
+
+async function runAfterResponse(task: () => Promise<void>): Promise<void> {
+  try {
+    after(task);
+  } catch {
+    // There is no request to outlive, such as in a script
+    await task();
+  }
 }
 
 type PublicFeedbackView = {
@@ -302,6 +314,7 @@ export async function handleCreateFeedback(
     is_online: input.diagnostics?.isOnline ?? null,
     sync_status: input.diagnostics?.syncStatus ?? null,
     idempotency_key: input.idempotencyKey ?? null,
+    ...(input.customCategory ? { custom_category: input.customCategory } : {}),
   };
 
   const { data: inserted, error: insertError } = await adminSupabase
@@ -352,24 +365,26 @@ export async function handleCreateFeedback(
     },
   });
 
-  try {
-    await sendFeedbackSubmissionEmails(
-      adminSupabase,
-      {
-        feedbackId: inserted.id,
-        reportNumber: inserted.report_number,
-        userId,
-        userEmail: ctx.userEmail,
-        title: inserted.title,
-        category: inserted.category,
-        severity: inserted.severity,
-        createdAt: inserted.created_at,
-      },
-      deps.emailDeps
-    );
-  } catch {
-    // Email delivery must never roll back or fail a persisted feedback submission.
-  }
+  await (deps.runAfterResponse ?? runAfterResponse)(async () => {
+    try {
+      await sendFeedbackSubmissionEmails(
+        adminSupabase,
+        {
+          feedbackId: inserted.id,
+          reportNumber: inserted.report_number,
+          userId,
+          userEmail: ctx.userEmail,
+          title: inserted.title,
+          category: feedbackCategoryLabel(inserted.category, inserted.custom_category),
+          severity: inserted.severity,
+          createdAt: inserted.created_at,
+        },
+        deps.emailDeps
+      );
+    } catch {
+      // Email delivery must never roll back or fail a persisted feedback submission.
+    }
+  });
 
   return NextResponse.json(
     {

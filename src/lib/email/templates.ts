@@ -249,7 +249,7 @@ export function buildAdminNewFeedbackEmail(input: {
   ];
 
   return {
-    subject: `[DevVault Admin] New ${input.severity} ${input.category} feedback: ${input.title.slice(0, 70)}`,
+    subject: `[DevVault Admin] New ${input.severity} feedback (${categoryLabel(input.category)}): ${input.title.slice(0, 70)}`,
     html: renderEmailLayout({
       picture: "feedback-new",
       pictureAlt: "The DevVault door opens on a new message",

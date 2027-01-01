@@ -711,6 +711,18 @@ export function clearUserCache(userId?: string | null): void {
 }
 
 /**
+ * Removes everything this browser remembers about an account that no longer exists.
+ */
+export function forgetDeletedUser(userId: string): void {
+  if (typeof window === "undefined" || !window.localStorage || !userId) return;
+  clearUserCache(userId);
+  const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+  for (const key of keys) {
+    if (key?.includes(userId)) localStorage.removeItem(key);
+  }
+}
+
+/**
  * Returns user IDs that have previously completed guest migration.
  */
 export function getMigratedGuestAccounts(): string[] {
@@ -832,6 +844,7 @@ export const partitionedStorage = {
   getLastStorageError,
   clearUserData,
   clearUserCache,
+  forgetDeletedUser,
   getMigratedGuestAccounts,
   isGuestDataMigratedTo,
   markGuestDataMigratedTo,
