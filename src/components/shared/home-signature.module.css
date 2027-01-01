@@ -1,0 +1,66 @@
+/* Engraved in the page: the upper edge of every stroke falls in shadow, the lower edge catches the light */
+.signature {
+  position: absolute;
+  right: 0;
+  bottom: -14px;
+  /* Room for the swashes, which reach outside the letters */
+  padding: 0.3em 0.45em;
+  color: color-mix(in srgb, var(--accent) 48%, var(--canvas));
+  /* Thin strokes need a little body for the edges to show */
+  -webkit-text-stroke: 0.3px currentColor;
+  font-size: calc(58px * var(--fit));
+  line-height: 1;
+  white-space: nowrap;
+  text-shadow:
+    1px 1.5px 0 #fff,
+    2px 3px 2px rgba(255, 255, 255, 0.9),
+    -0.8px -1px 0.6px rgba(74, 32, 18, 0.62),
+    -1.5px -2.2px 3px rgba(74, 40, 28, 0.26);
+  transform: rotate(-8deg);
+  pointer-events: none;
+  user-select: none;
+}
+
+:global(html.dark) .signature {
+  color: color-mix(in srgb, var(--accent) 46%, var(--canvas));
+  text-shadow:
+    0.8px 1.3px 0 rgba(255, 214, 196, 0.5),
+    -0.8px -1px 0.6px #000,
+    -1.6px -2.4px 3px rgba(0, 0, 0, 0.9);
+}
+
+.signature[data-state="waiting"] {
+  visibility: hidden;
+}
+
+/* A soft edge travels along the name, the way a pen would */
+.signature[data-state="drawing"] {
+  -webkit-mask: linear-gradient(100deg, #000 46%, transparent 54%) 100% 0 / 220% 100% no-repeat;
+  mask: linear-gradient(100deg, #000 46%, transparent 54%) 100% 0 / 220% 100% no-repeat;
+  animation: draw 2.4s cubic-bezier(0.45, 0.05, 0.35, 1) 0.35s forwards;
+}
+
+@keyframes draw {
+  to {
+    -webkit-mask-position: 0 0;
+    mask-position: 0 0;
+  }
+}
+
+/* Where the words need the full width, it sits in the corner above them */
+@container home-intro (max-width: 740px) {
+  .signature {
+    top: -29px;
+    right: -8px;
+    bottom: auto;
+    font-size: calc(40px * var(--fit));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .signature[data-state="drawing"] {
+    -webkit-mask: none;
+    mask: none;
+    animation: none;
+  }
+}

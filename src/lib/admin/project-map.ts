@@ -39,7 +39,7 @@ export const REPO_FACTS: ProjectRepoFacts = {
   apiRoutes: 27,
   migrations: 31,
   docs: 93,
-  ciScripts: 38,
+  ciScripts: 39,
 };
 
 export const PROJECT_MAP_COLS = [
@@ -243,6 +243,7 @@ export const CI_CHECKS_LIST = [
   "navigation",
   "glass-switch",
   "glass-fields",
+  "home-signature",
   "beta-phase3-feedback",
   "beta-phase3-ui",
 ];

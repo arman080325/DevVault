@@ -1043,6 +1043,11 @@ html.dark .devvault-lightfall-overlay,
   letter-spacing: 0.1em;
 }
 
+.home-intro {
+  position: relative;
+  container: home-intro / inline-size;
+}
+
 .home-intro h1 {
   margin-top: 14px;
   font: 400 clamp(44px, 5vw, 68px)/0.92 "Newsreader";

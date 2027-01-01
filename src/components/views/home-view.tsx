@@ -6,6 +6,7 @@ import { ResourceArt } from "@/components/resources/resource-art";
 import { FigmaResource, CollectionItem } from "@/data/figmaResources";
 import { type NavPage, type UserProfile } from "@/components/layout/sidebar";
 import { getVaultGlance } from "@/lib/vault/summary";
+import { HomeSignature } from "@/components/shared/home-signature";
 
 function getGreetingByHour(hour: number): string {
   if (hour >= 5 && hour < 12) return "Good morning";
@@ -71,6 +72,8 @@ interface HomeViewProps {
   onNavigate: (page: NavPage) => void;
   onToggleBookmark?: (id: string) => void;
   userProfile?: UserProfile;
+  /** Only set for people who are signed in */
+  signedInAt?: string;
 }
 
 export function HomeView({
@@ -81,6 +84,7 @@ export function HomeView({
   onNavigate,
   onToggleBookmark,
   userProfile,
+  signedInAt,
 }: HomeViewProps) {
   const displayName = resolveDisplayName(userProfile?.name, userProfile?.email);
   const continueResource = resources.find((r) => r.status === "Exploring") || resources[0];
@@ -128,6 +132,7 @@ export function HomeView({
           <em>What have you found?</em>
         </h1>
         <p>A quiet place for the ideas, tools and lessons you want to return to.</p>
+        {signedInAt && <HomeSignature firstName={displayName} signedInAt={signedInAt} />}
       </section>
 
       {/* Hero Capture Bar */}
