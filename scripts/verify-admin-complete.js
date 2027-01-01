@@ -14,6 +14,7 @@
  *  9. Daily check: closed without its secret, refuses a wrong one, reports failures
  * 10. Key names only, never values; migration and project map match the repository
  * 11. The console and the audit log show the name and photo from the DevVault profile
+ * 12. Progress rings: honest rounding, and no share when there is nothing to measure
  */
 
 const assert = require("node:assert/strict");
@@ -21,6 +22,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { NextRequest } = require("next/server");
 const jitiFactory = require("jiti");
+const React = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
+const ts = require("typescript");
 
 const serverOnlyPath = require.resolve("server-only");
 require.cache[serverOnlyPath] = { id: serverOnlyPath, filename: serverOnlyPath, loaded: true, exports: {} };
@@ -360,7 +364,29 @@ async function run() {
   assert.equal((await log("vault")).entries.length, 1);
   console.log("PASS  [11] the console and the audit log show the DevVault name and photo");
 
-  console.log("\nAll 11 completion checks passed.\n");
+  // [12] Progress rings
+  const { outputText } = ts.transpileModule(read("src/components/admin/progress-ring.tsx"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true },
+  });
+  const ringModule = { exports: {} };
+  const ringParts = {
+    "motion/react": { useInView: () => true },
+    "@/components/admin/admin-effects": { CountUp: ({ value, suffix }) => `${value}${suffix}` },
+    "@/components/admin/admin-motion-context": { useAdminMotion: () => ({ shouldPause: false }) },
+  };
+  new Function("require", "module", "exports", outputText)((id) => ringParts[id] ?? require(id), ringModule, ringModule.exports);
+  const { ProgressRing, wholePercent } = ringModule.exports;
+  assert.deepEqual(
+    [[0, 0], [0, 5], [5, 5], [7, 5], [999, 1000], [1, 1000], [1, 3]].map(([value, max]) => wholePercent(value, max)),
+    [null, 0, 100, 100, 99, 1, 33],
+    "100% and 0% only when it is exactly that"
+  );
+  const ring = (props) => renderToStaticMarkup(React.createElement(ProgressRing, { label: "Delivered", ...props }));
+  assert.match(ring({ value: 1, max: 3 }), /role="img" aria-label="Delivered: 33% \(1 of 3\)"/);
+  assert.match(ring({ value: 0, max: 0 }), /aria-label="Delivered: none yet"[\s\S]*<b>–<\/b>/);
+  console.log("PASS  [12] progress rings round honestly and say when there is nothing to measure");
+
+  console.log("\nAll 12 completion checks passed.\n");
 }
 
 run().catch((err) => {

@@ -50,13 +50,19 @@ export default function AdminMetadataPage() {
             { label: "Lookups", value: <CountUp value={data.finished} />, note: `Last ${data.days} days` },
             {
               label: "Found a title",
-              value: data.finished > 0 ? `${rate.toFixed(1)}%` : "None yet",
-              note: `Goal: ${data.goalPct}% or more`,
+              value: data.found,
+              of: data.finished,
+              tone: rate >= data.goalPct ? "var(--good)" : "var(--warn)",
+              note:
+                data.finished === 0
+                  ? `None yet. Goal: ${data.goalPct}% or more`
+                  : `${rate.toFixed(1)}%. ${rate >= data.goalPct ? "Meets" : "Below"} the ${data.goalPct}% goal`,
             },
             {
               label: "Answered from cache",
-              value: data.finished > 0 ? `${Math.round(percent(data.fromCache, data.finished))}%` : "None yet",
-              note: "No request sent out",
+              value: data.fromCache,
+              of: data.finished,
+              note: data.finished === 0 ? "None yet" : "No request sent out",
             },
             { label: "Over the rate limit", value: <CountUp value={data.limited} />, note: "30 lookups a minute each" },
           ]}
