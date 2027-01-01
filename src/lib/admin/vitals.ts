@@ -30,7 +30,7 @@ export const VitalsSchema = z
   .superRefine((data, ctx) => {
     if (data.metric === "CLS" && data.value > 25) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["value"],
         message: "CLS value must be <= 25.",
       });

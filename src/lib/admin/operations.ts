@@ -151,7 +151,7 @@ const AnnouncementSchema = z
 const AnnouncementEditSchema = z
   .object({
     kind: z.literal("announcement_edit"),
-    id: z.string().uuid(),
+    id: z.guid(),
     title: z.string().trim().min(1).max(60),
     body: z.string().trim().min(1).max(240),
     type: z.enum(["update", "issue"]),
@@ -162,7 +162,7 @@ const AnnouncementEditSchema = z
 const AnnouncementStateSchema = z
   .object({
     kind: z.literal("announcement_state"),
-    id: z.string().uuid(),
+    id: z.guid(),
     state: z.enum(["live", "ended"]),
   })
   .strict();
@@ -170,7 +170,7 @@ const AnnouncementStateSchema = z
 const AnnouncementDeleteSchema = z
   .object({
     kind: z.literal("announcement_delete"),
-    id: z.string().uuid(),
+    id: z.guid(),
   })
   .strict();
 

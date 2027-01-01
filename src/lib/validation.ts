@@ -52,6 +52,7 @@ export const ResourceSchema = z.object({
 });
 
 export type ResourceFormData = z.infer<typeof ResourceSchema>;
+export type ResourceFormInput = z.input<typeof ResourceSchema>;
 
 export function detectPlatformFromUrl(url: string): PlatformType {
   try {

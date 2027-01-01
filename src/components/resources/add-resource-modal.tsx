@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   ResourceFormData,
+  ResourceFormInput,
   ResourceSchema,
   detectPlatformFromUrl,
 } from "@/lib/validation";
@@ -67,7 +68,7 @@ export function AddResourceModal({
     watch,
     reset,
     formState: { errors },
-  } = useForm<ResourceFormData>({
+  } = useForm<ResourceFormInput, unknown, ResourceFormData>({
     resolver: zodResolver(ResourceSchema),
     defaultValues: {
       url: "",

@@ -53,7 +53,7 @@ async function itAsync(description, fn) {
 
 const jiti = require("jiti")(process.cwd(), {
   alias: { "@": path.resolve(__dirname, "..", "src") },
-  interopDefault: true,
+  interopDefault: false,
   requireCache: true,
 });
 

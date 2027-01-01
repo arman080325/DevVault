@@ -59,7 +59,7 @@ const jiti = require("jiti")(ROOT_DIR, {
     "@": path.join(ROOT_DIR, "src"),
     "server-only": path.join(ROOT_DIR, "node_modules/server-only/empty.js"),
   },
-  interopDefault: true,
+  interopDefault: false,
   requireCache: true,
 });
 

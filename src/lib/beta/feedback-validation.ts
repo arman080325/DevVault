@@ -43,6 +43,9 @@ export const ALLOWED_ATTACHMENT_MIME_TYPES = [
 
 export type AllowedAttachmentMime = (typeof ALLOWED_ATTACHMENT_MIME_TYPES)[number];
 
+const requiredMessage = (message: string) => (issue: { input?: unknown }) =>
+  issue.input === undefined ? message : undefined;
+
 const FeedbackDiagnosticsSchema = z
   .object({
     appVersion: z.string().trim().max(64).optional(),
@@ -69,27 +72,27 @@ const FeedbackDiagnosticsSchema = z
 export const CreateFeedbackSchema = z
   .object({
     title: z
-      .string({ required_error: "Title is required." })
+      .string({ error: requiredMessage("Title is required.") })
       .trim()
       .min(3, "Title must be at least 3 characters.")
       .max(160, "Title must be 160 characters or fewer."),
     description: z
-      .string({ required_error: "Description is required." })
+      .string({ error: requiredMessage("Description is required.") })
       .trim()
       .min(10, "Description must be at least 10 characters.")
       .max(4000, "Description must be 4000 characters or fewer."),
     category: z.enum(FEEDBACK_CATEGORIES, {
-      required_error: "Category is required.",
+      error: requiredMessage("Category is required."),
     }),
     severity: z.enum(FEEDBACK_SEVERITIES).default("medium"),
-    idempotencyKey: z.string().uuid("Invalid idempotency key.").optional(),
+    idempotencyKey: z.guid("Invalid idempotency key.").optional(),
     diagnostics: FeedbackDiagnosticsSchema.optional(),
   })
   .strict();
 
 export type CreateFeedbackInput = z.infer<typeof CreateFeedbackSchema>;
 
-export const UUID_SCHEMA = z.string().uuid();
+export const UUID_SCHEMA = z.guid();
 
 const SAFE_ROUTE_PATTERN = /^[a-zA-Z0-9/_-]+$/;
 
