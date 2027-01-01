@@ -64,6 +64,25 @@ check("every dropdown in Settings, the save form and the library filter uses it"
   }
 });
 
+check("every dropdown in the admin console uses it, outside a label", () => {
+  const counts = {
+    "src/app/admin/audit/page.tsx": 1,
+    "src/app/admin/feedback/page.tsx": 8,
+    "src/app/admin/operations/page.tsx": 8,
+    "src/app/admin/testers/page.tsx": 1,
+    "src/app/admin/users/page.tsx": 1,
+    "src/components/admin/backup-check-form.tsx": 1,
+  };
+  for (const [file, count] of Object.entries(counts)) {
+    const page = read(file);
+    assert.strictEqual((page.match(/<GlassSelect\b/g) || []).length, count, file);
+    assert.doesNotMatch(page, /<select\b/, file);
+    // A label passes the click on an option back to the button, which would open the list again
+    assert.doesNotMatch(page, /<label\b(?:(?!<\/label>)[\s\S])*<GlassSelect\b/, file);
+  }
+  assert.doesNotMatch(read("src/app/admin/admin.css"), /--glass-field-rim/);
+});
+
 check("it works with the keyboard, and Escape closes only the list", () => {
   for (const key of ["ArrowDown", "ArrowUp", "Home", "End", "Enter", "Escape", "Tab"]) {
     assert.ok(source.includes(`"${key}"`), key);

@@ -3,7 +3,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { Icon, IconName } from "@/components/shared/icon";
-import { GlassSelect } from "@/components/ui/glass-select";
+import { GlassSelect, toOptions } from "@/components/ui/glass-select";
 import { GlassSwitch } from "@/components/ui/glass-switch";
 import { IconCamera } from "@tabler/icons-react";
 import { type UserProfile } from "@/components/layout/sidebar";
@@ -982,7 +982,7 @@ export function SettingsView({
                 </div>
                 <GlassSelect
                   value={defaultStatus}
-                  options={CANONICAL_STATUSES.map((status) => ({ value: status, label: status }))}
+                  options={toOptions(CANONICAL_STATUSES)}
                   label="Default status"
                   onChange={(next) => {
                     setDefaultStatus(next);
@@ -1002,7 +1002,7 @@ export function SettingsView({
                 </div>
                 <GlassSelect
                   value={defaultCategory}
-                  options={CANONICAL_CATEGORIES.map((category) => ({ value: category, label: category }))}
+                  options={toOptions(CANONICAL_CATEGORIES)}
                   label="Default category"
                   onChange={(next) => {
                     setDefaultCategory(next);
@@ -1093,7 +1093,7 @@ export function SettingsView({
                 </div>
                 <GlassSelect
                   value={digestSchedule}
-                  options={DIGEST_TIMES.map((time) => ({ value: time, label: time }))}
+                  options={toOptions(DIGEST_TIMES)}
                   label="Digest schedule and delivery time"
                   onChange={(next) => {
                     setDigestSchedule(next);

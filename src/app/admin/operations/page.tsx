@@ -6,6 +6,7 @@ import { ErrorNote, loadErrorText, sendChange } from "@/components/admin/admin-p
 import { useAdminToast } from "@/components/admin/admin-toast";
 import { APP_FLAGS } from "@/lib/ops/app-flags";
 import { GlassSwitch } from "@/components/ui/glass-switch";
+import { GlassSelect, toOptions } from "@/components/ui/glass-select";
 
 interface OpsState {
   migrationPending: boolean;
@@ -50,6 +51,7 @@ interface OpsState {
   };
 }
 
+const AUDIENCES = ["admins", "beta", "everyone"] as const;
 const PHASES = ["detected", "contained", "fixed", "reviewed"] as const;
 
 type Flag = OpsState["flags"][number];
@@ -264,16 +266,12 @@ export default function AdminOperationsPage() {
               aria-label="Feature flag key"
               className="h-9 min-w-[180px] flex-1 rounded-md border border-[var(--rule)] bg-[var(--surface)] px-3 text-xs"
             />
-            <select
+            <GlassSelect
+              label="Feature flag audience"
               value={flagAudience}
-              onChange={(e) => setFlagAudience(e.target.value as "admins" | "beta" | "everyone")}
-              aria-label="Feature flag audience"
-              className="h-9 rounded-md border border-[var(--rule)] bg-[var(--surface)] px-2.5 text-xs"
-            >
-              <option value="admins">admins</option>
-              <option value="beta">beta</option>
-              <option value="everyone">everyone</option>
-            </select>
+              onChange={setFlagAudience}
+              options={toOptions(AUDIENCES)}
+            />
             <input
               type="number"
               min={0}
@@ -305,43 +303,21 @@ export default function AdminOperationsPage() {
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <select
+                      <GlassSelect
+                        label={`Audience for ${f.id}`}
                         value={f.audience}
-                        aria-label={`Audience for ${f.id}`}
-                        onChange={(e) =>
-                          saveFlag(
-                            f,
-                            { audience: e.target.value as Flag["audience"] },
-                            `${f.id} now goes to ${e.target.value}`
-                          )
-                        }
-                        className="h-7 rounded border border-[var(--rule)] bg-[var(--canvas)] px-2 text-[11px]"
-                      >
-                        <option value="admins">admins</option>
-                        <option value="beta">beta</option>
-                        <option value="everyone">everyone</option>
-                      </select>
-                      <select
-                        value={f.percent}
-                        aria-label={`Rollout percent for ${f.id}`}
-                        onChange={(e) =>
-                          saveFlag(
-                            f,
-                            { percent: Number(e.target.value) },
-                            `Set ${f.id} to ${e.target.value}%`
-                          )
-                        }
-                        className="h-7 rounded border border-[var(--rule)] bg-[var(--canvas)] px-2 text-[11px]"
-                      >
-                        {[0, 10, 25, 50, 100]
-                          .concat(f.percent && ![0, 10, 25, 50, 100].includes(f.percent) ? [f.percent] : [])
-                          .sort((a, b) => a - b)
-                          .map((pct) => (
-                            <option key={pct} value={pct}>
-                              {pct}%
-                            </option>
-                          ))}
-                      </select>
+                        onChange={(audience) => saveFlag(f, { audience }, `${f.id} now goes to ${audience}`)}
+                        options={toOptions(AUDIENCES)}
+                      />
+                      <GlassSelect
+                        label={`Rollout percent for ${f.id}`}
+                        value={String(f.percent)}
+                        onChange={(percent) => saveFlag(f, { percent: Number(percent) }, `Set ${f.id} to ${percent}%`)}
+                        options={toOptions(
+                          [...new Set([0, 10, 25, 50, 100, f.percent])].sort((a, b) => a - b).map(String),
+                          (percent) => `${percent}%`
+                        )}
+                      />
                       <span className="flex items-center gap-2">
                         <span className="w-6 text-right text-[11px] text-[var(--muted)]" aria-hidden="true">
                           {f.enabled ? "On" : "Off"}
@@ -450,34 +426,28 @@ export default function AdminOperationsPage() {
               className="w-full rounded-md border border-[var(--rule)] bg-[var(--canvas)] p-2 text-xs"
             />
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <GlassSelect
+                label="Announcement kind"
                 value={annType}
-                onChange={(e) => setAnnType(e.target.value as "update" | "issue")}
-                aria-label="Announcement kind"
-                className="h-8 rounded-md border border-[var(--rule)] bg-[var(--canvas)] px-2 text-xs"
-              >
-                <option value="update">update</option>
-                <option value="issue">issue</option>
-              </select>
-              <select
+                onChange={setAnnType}
+                options={toOptions(["update", "issue"])}
+              />
+              <GlassSelect
+                label="Announcement audience"
                 value={annAudience}
-                onChange={(e) => setAnnAudience(e.target.value as "beta" | "everyone")}
-                aria-label="Announcement audience"
-                className="h-8 rounded-md border border-[var(--rule)] bg-[var(--canvas)] px-2 text-xs"
-              >
-                <option value="beta">beta</option>
-                <option value="everyone">everyone</option>
-              </select>
+                onChange={setAnnAudience}
+                options={toOptions(["beta", "everyone"])}
+              />
               {!editingAnnId && (
-                <select
+                <GlassSelect
+                  label="Initial state"
                   value={annState}
-                  onChange={(e) => setAnnState(e.target.value as "draft" | "live")}
-                  aria-label="Initial state"
-                  className="h-8 rounded-md border border-[var(--rule)] bg-[var(--canvas)] px-2 text-xs"
-                >
-                  <option value="draft">Save as draft</option>
-                  <option value="live">Publish live</option>
-                </select>
+                  onChange={setAnnState}
+                  options={[
+                    { value: "draft", label: "Save as draft" },
+                    { value: "live", label: "Publish live" },
+                  ]}
+                />
               )}
               <button type="submit" className="h-8 rounded-md bg-[var(--accent)] px-4 text-xs font-medium text-[var(--on-accent)]">
                 {editingAnnId ? "Update draft" : annState === "live" ? "Publish" : "Save draft"}
@@ -619,16 +589,16 @@ export default function AdminOperationsPage() {
                 placeholder="Incident title"
                 className="h-9 min-w-[200px] flex-1 rounded-md border border-[var(--rule)] bg-[var(--canvas)] px-3 text-xs"
               />
-              <select
-                value={incSeverity}
-                onChange={(e) => setIncSeverity(Number(e.target.value) as 1 | 2 | 3)}
-                aria-label="Incident severity"
-                className="h-9 rounded-md border border-[var(--rule)] bg-[var(--canvas)] px-2.5 text-xs"
-              >
-                <option value={1}>SEV-1 (Critical)</option>
-                <option value={2}>SEV-2 (High)</option>
-                <option value={3}>SEV-3 (Moderate)</option>
-              </select>
+              <GlassSelect
+                label="Incident severity"
+                value={String(incSeverity)}
+                onChange={(severity) => setIncSeverity(Number(severity) as 1 | 2 | 3)}
+                options={[
+                  { value: "1", label: "SEV-1 (Critical)" },
+                  { value: "2", label: "SEV-2 (High)" },
+                  { value: "3", label: "SEV-3 (Moderate)" },
+                ]}
+              />
             </div>
             <input
               type="text"
@@ -768,16 +738,12 @@ export default function AdminOperationsPage() {
               placeholder="e.g. SMK-01"
               className="h-9 min-w-[180px] flex-1 rounded-md border border-[var(--rule)] bg-[var(--surface)] px-3 text-xs"
             />
-            <select
+            <GlassSelect
+              label="Release check state"
               value={checkState}
-              onChange={(e) => setCheckState(e.target.value as "pass" | "fail" | "todo")}
-              aria-label="Release check state"
-              className="h-9 rounded-md border border-[var(--rule)] bg-[var(--surface)] px-2.5 text-xs"
-            >
-              <option value="pass">pass</option>
-              <option value="fail">fail</option>
-              <option value="todo">todo</option>
-            </select>
+              onChange={setCheckState}
+              options={toOptions(["pass", "fail", "todo"])}
+            />
             <button type="submit" className="h-9 rounded-md bg-[var(--accent)] px-4 text-xs font-medium text-[var(--on-accent)]">
               Record check
             </button>

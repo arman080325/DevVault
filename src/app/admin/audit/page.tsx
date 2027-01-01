@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { ErrorNote, loadErrorText } from "@/components/admin/admin-page";
 import { Download } from "lucide-react";
+import { GlassSelect, toOptions } from "@/components/ui/glass-select";
 
 interface AuditEntry {
   id: number;
@@ -90,21 +91,15 @@ export default function AdminAuditPage() {
           placeholder="Search actor, action, or target..."
           className="h-9 min-w-[200px] flex-1 rounded-md border border-[var(--rule)] bg-[var(--surface)] px-3 text-xs"
         />
-        <select
+        <GlassSelect
+          label="Filter by area"
           value={area}
-          onChange={(e) => setArea(e.target.value)}
-          aria-label="Filter by area"
-          className="h-9 rounded-md border border-[var(--rule)] bg-[var(--surface)] px-2.5 text-xs"
-        >
-          <option value="all">All areas</option>
-          {["feedback", "testers", "users", "access", "overview", "export", "system"].map(
-            (a) => (
-              <option key={a} value={a}>
-                {a}
-              </option>
-            )
+          onChange={setArea}
+          options={toOptions(
+            ["all", "feedback", "testers", "users", "access", "overview", "export", "system"],
+            (name) => (name === "all" ? "All areas" : name)
           )}
-        </select>
+        />
       </div>
 
       <div className="v2-glass-card overflow-x-auto p-0">

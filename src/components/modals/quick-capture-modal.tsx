@@ -7,7 +7,7 @@ import { FigmaResource, CollectionItem } from "@/data/figmaResources";
 import { type Session } from "@supabase/supabase-js";
 import { NormalizedMetadata } from "@/lib/metadata/types";
 import { linkNotice } from "@/lib/metadata/link-notice";
-import { GlassSelect } from "@/components/ui/glass-select";
+import { GlassSelect, toOptions } from "@/components/ui/glass-select";
 
 export const CANONICAL_CATEGORIES = [
   "Frontend",
@@ -588,7 +588,7 @@ export function QuickCaptureModal({
                     label="Category"
                     wide
                     value={category}
-                    options={CANONICAL_CATEGORIES.map((name) => ({ value: name, label: name }))}
+                    options={toOptions(CANONICAL_CATEGORIES)}
                     onChange={setCategory}
                   />
                 </div>
@@ -623,7 +623,7 @@ export function QuickCaptureModal({
                     value={collection}
                     options={[
                       { value: "None", label: "None (Unassigned)" },
-                      ...collections.map(({ name }) => ({ value: name, label: name })),
+                      ...toOptions(collections.map(({ name }) => name)),
                     ]}
                     onChange={setCollection}
                   />

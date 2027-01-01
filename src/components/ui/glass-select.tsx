@@ -3,6 +3,12 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import styles from "./glass-select.module.css";
 
+/** Options from plain values. Without `label` each one is shown as it is. */
+export const toOptions = <const Value extends string>(
+  values: readonly Value[],
+  label: (value: Value) => string = (value) => value
+) => values.map((value) => ({ value, label: label(value) }));
+
 interface GlassSelectProps<Value extends string> {
   value: Value;
   options: readonly { value: Value; label: string }[];
@@ -12,6 +18,7 @@ interface GlassSelectProps<Value extends string> {
   id?: string;
   /** Fill the space it is given instead of fitting its text */
   wide?: boolean;
+  disabled?: boolean;
 }
 
 const GAP = 8;
@@ -27,6 +34,7 @@ export function GlassSelect<Value extends string>({
   label,
   id,
   wide,
+  disabled,
 }: GlassSelectProps<Value>) {
   const listId = useId();
   const wrap = useRef<HTMLDivElement>(null);
@@ -154,6 +162,7 @@ export function GlassSelect<Value extends string>({
         aria-controls={open ? listId : undefined}
         aria-activedescendant={open ? `${listId}-${active}` : undefined}
         aria-label={label}
+        disabled={disabled}
         className={styles.trigger}
         onClick={(event) => {
           // Safari doesn't focus a button that is clicked

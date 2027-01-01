@@ -34,7 +34,7 @@
     --glass-field: color-mix(in srgb, var(--raised) 58%, transparent);
     --glass-field-hover: color-mix(in srgb, var(--raised) 86%, transparent);
     --glass-sheet: color-mix(in srgb, var(--raised) 84%, transparent);
-    --glass-rim:
+    --glass-field-rim:
       inset 0 1px 0 rgba(255, 255, 255, 0.95),
       inset 0 0 10px -3px rgba(255, 255, 255, 0.9),
       inset 0 0 0 1px rgba(41, 36, 31, 0.2),
@@ -105,7 +105,7 @@
     --surface: #211e1a;
     --surface-secondary: #2c2823;
     --raised: #2a2621;
-    --glass-rim:
+    --glass-field-rim:
       inset 0 1px 0 rgba(255, 255, 255, 0.2),
       inset 0 0 12px -4px rgba(255, 255, 255, 0.16),
       inset 0 0 0 1px rgba(255, 255, 255, 0.12),
@@ -910,13 +910,13 @@ html.dark .devvault-lightfall-overlay,
   background: var(--glass-field);
   -webkit-backdrop-filter: blur(10px) saturate(1.4);
   backdrop-filter: blur(10px) saturate(1.4);
-  box-shadow: var(--glass-rim);
+  box-shadow: var(--glass-field-rim);
   transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, background-color 0.2s ease;
 }
 
 .glass-field:focus-within:has(input:focus) {
   background: var(--glass-field-hover);
-  box-shadow: var(--glass-rim), 0 0 0 2px var(--accent);
+  box-shadow: var(--glass-field-rim), 0 0 0 2px var(--accent);
 }
 
 /* The pill around it shows the focus */
@@ -6422,12 +6422,12 @@ html.dark .settings-mobile-tabs button.is-danger.active {
   padding: 6px 10px;
   border-radius: 22px;
   background: var(--glass-field);
-  box-shadow: var(--glass-rim);
+  box-shadow: var(--glass-field-rim);
   transition: box-shadow 0.2s;
 }
 
 .capture-tags-container:focus-within {
-  box-shadow: var(--glass-rim), 0 0 0 2px var(--accent);
+  box-shadow: var(--glass-field-rim), 0 0 0 2px var(--accent);
 }
 
 .capture-tags-container input:focus-visible {

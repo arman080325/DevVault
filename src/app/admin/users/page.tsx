@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ErrorNote, loadErrorText } from "@/components/admin/admin-page";
 import { FlipGroup } from "@/components/admin/admin-effects";
 import { UsersOrbit, type OrbitUserItem } from "@/components/admin/users-orbit";
+import { GlassSelect } from "@/components/ui/glass-select";
 
 type UserRow = OrbitUserItem;
 
@@ -75,16 +76,16 @@ export default function AdminUsersPage() {
           placeholder="Search name, email, or user ID..."
           className="h-9 min-w-[200px] flex-1 rounded-md border border-[var(--rule)] bg-[var(--surface)] px-3 text-xs"
         />
-        <select
+        <GlassSelect
+          label="Filter users"
           value={roleFilter}
-          onChange={(e) => setRoleFilter(e.target.value)}
-          aria-label="Filter users"
-          className="h-9 rounded-md border border-[var(--rule)] bg-[var(--surface)] px-2.5 text-xs"
-        >
-          <option value="">All users</option>
-          <option value="admin">Admins</option>
-          <option value="beta">Active beta testers</option>
-        </select>
+          onChange={setRoleFilter}
+          options={[
+            { value: "", label: "All users" },
+            { value: "admin", label: "Admins" },
+            { value: "beta", label: "Active beta testers" },
+          ]}
+        />
       </div>
 
       {!loading && !(error && items.length === 0) && (

@@ -21,7 +21,7 @@ import { useFeatureFlag } from "@/lib/ops/runtime-config";
 import { SavedViewsDropdown } from "@/components/library/saved-views-dropdown";
 import { LibraryHowItWorksCta } from "@/components/views/library-how-it-works-cta";
 import ctaStyles from "@/components/views/library-how-it-works-cta.module.css";
-import { GlassSelect } from "@/components/ui/glass-select";
+import { GlassSelect, toOptions } from "@/components/ui/glass-select";
 
 type ViewMode = "grid" | "list";
 type SortOption = AdvancedSortOption;
@@ -976,10 +976,7 @@ export function LibraryView({
                       wide
                       label="Filter by collection"
                       value={selectedCollection}
-                      options={availableCollections.map((name) => ({
-                        value: name,
-                        label: name === "All" ? "All Collections" : name,
-                      }))}
+                      options={toOptions(availableCollections, (name) => (name === "All" ? "All Collections" : name))}
                       onChange={handleCollectionChange}
                     />
                   </div>

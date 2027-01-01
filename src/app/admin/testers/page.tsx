@@ -5,6 +5,7 @@ import { Download, UserPlus } from "lucide-react";
 import { ErrorNote, loadErrorText, sendChange } from "@/components/admin/admin-page";
 import { CountUp, FlipGroup } from "@/components/admin/admin-effects";
 import { useAdminToast } from "@/components/admin/admin-toast";
+import { GlassSelect } from "@/components/ui/glass-select";
 
 interface TesterRow {
   id: string;
@@ -201,17 +202,17 @@ export default function AdminTestersPage() {
           placeholder="Search email or cohort..."
           className="h-9 min-w-[200px] flex-1 rounded-md border border-[var(--rule)] bg-[var(--surface)] px-3 text-xs"
         />
-        <select
+        <GlassSelect
+          label="Filter tester status"
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          aria-label="Filter tester status"
-          className="h-9 rounded-md border border-[var(--rule)] bg-[var(--surface)] px-2.5 text-xs"
-        >
-          <option value="all">All statuses</option>
-          <option value="invited">Invited</option>
-          <option value="active">Active</option>
-          <option value="revoked">Revoked</option>
-        </select>
+          onChange={setStatusFilter}
+          options={[
+            { value: "all", label: "All statuses" },
+            { value: "invited", label: "Invited" },
+            { value: "active", label: "Active" },
+            { value: "revoked", label: "Revoked" },
+          ]}
+        />
       </div>
 
       <div className="v2-glass-card overflow-x-auto p-0">

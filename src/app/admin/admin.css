@@ -617,7 +617,6 @@
 }
 
 .admin-shell input:not([type="checkbox"], [type="range"]),
-.admin-shell select,
 .admin-shell textarea {
   min-height: 44px;
   padding: 10px 14px;
@@ -631,19 +630,7 @@
   transition: border-color 160ms var(--ease-out), box-shadow 200ms var(--ease-out), background 160ms ease, transform 160ms var(--ease-out);
 }
 
-.admin-shell select {
-  appearance: none;
-  -webkit-appearance: none;
-  padding-right: 36px;
-  cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%237d7468' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 12px center;
-  background-size: 14px;
-}
-
 .admin-shell input:not([type="checkbox"], [type="range"]):focus,
-.admin-shell select:focus,
 .admin-shell textarea:focus {
   outline: none;
   border-color: var(--accent);
@@ -653,7 +640,6 @@
 
 @media (hover: hover) and (pointer: fine) {
   .admin-shell input:not([type="checkbox"], [type="range"]):hover,
-  .admin-shell select:hover,
   .admin-shell textarea:hover {
     border-color: var(--hairline-strong);
   }
@@ -1612,8 +1598,7 @@
   .v2-icon-btn,
   .v2-search,
   .v2-seg button,
-  .admin-shell input:not([type="checkbox"], [type="range"]),
-  .admin-shell select {
+  .admin-shell input:not([type="checkbox"], [type="range"]) {
     min-height: 44px;
   }
   .v2-search kbd {
