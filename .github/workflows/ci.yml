@@ -84,6 +84,7 @@ jobs:
             scripts/verify-plain-wording.js \
             scripts/verify-account-deletion.js \
             scripts/verify-navigation.js \
+            scripts/verify-glass-switch.js \
             scripts/verify-beta-phase3-feedback.js \
             scripts/verify-beta-phase3-ui.js
           do

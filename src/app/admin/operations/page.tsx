@@ -5,6 +5,7 @@ import { Check, Trash2 } from "lucide-react";
 import { ErrorNote, loadErrorText, sendChange } from "@/components/admin/admin-page";
 import { useAdminToast } from "@/components/admin/admin-toast";
 import { APP_FLAGS } from "@/lib/ops/app-flags";
+import { GlassSwitch } from "@/components/ui/glass-switch";
 
 interface OpsState {
   migrationPending: boolean;
@@ -341,19 +342,22 @@ export default function AdminOperationsPage() {
                             </option>
                           ))}
                       </select>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          saveFlag(
-                            f,
-                            { enabled: !f.enabled },
-                            `Turned ${f.enabled ? "off" : "on"} ${f.id}`
-                          )
-                        }
-                        className={`admin-badge ${f.enabled ? "admin-badge-good" : "admin-badge-neutral"}`}
-                      >
-                        {f.enabled ? "Enabled" : "Disabled"}
-                      </button>
+                      <span className="flex items-center gap-2">
+                        <span className="w-6 text-right text-[11px] text-[var(--muted)]" aria-hidden="true">
+                          {f.enabled ? "On" : "Off"}
+                        </span>
+                        <GlassSwitch
+                          checked={f.enabled}
+                          label={`${name} (${f.id})`}
+                          onToggle={() =>
+                            saveFlag(
+                              f,
+                              { enabled: !f.enabled },
+                              `Turned ${f.enabled ? "off" : "on"} ${f.id}`
+                            )
+                          }
+                        />
+                      </span>
                       {stored && <button
                         type="button"
                         title={used ? "Back to the default: on for everyone" : "Delete this key"}
