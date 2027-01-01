@@ -853,7 +853,7 @@ async function main() {
     const confirmIdx = settingsSource.indexOf("Confirm delete");
     const confirmArea = settingsSource.slice(Math.max(0, confirmIdx - 900), confirmIdx + 100);
     assert(confirmArea.includes("await onClearData?.()"), "SettingsView Confirm delete button must await onClearData before reporting success");
-    assert(confirmArea.includes("setClearVaultError(msg)"), "SettingsView must surface partial/failed purge errors explicitly");
+    assert(confirmArea.includes("setClearVaultError(plainError(err,"), "SettingsView must surface partial/failed purge errors explicitly");
   });
 
   await itAsync("[Unit / Mocked PostgREST] DB-04 searchResourcesPaginated PostgREST fallback honors collection and tags (AND semantics)", async () => {

@@ -3,6 +3,7 @@ import { buildWelcomedUserMetadata, hasWelcomedAt, markWelcomed } from "@/lib/au
 import { finishPasswordReset } from "@/lib/auth/pending-reset";
 import { captureOperationalException } from "@/lib/observability/telemetry";
 import { type ProfileRow } from "@/lib/supabase/types";
+import { UserMessage } from "@/lib/user-messages";
 import {
   beginProviderJourney,
   clearProviderJourney,
@@ -182,14 +183,14 @@ export const authService = {
     const { data: { user }, error: userError } = await supabase.auth.getUser();
     if (userError) throw userError;
     if (!user) {
-      throw new Error("Sign in to your DevVault account before linking another login method.");
+      throw new UserMessage("Sign in to DevVault before you link another account.");
     }
 
     const { data: identitiesData, error: identitiesError } = await supabase.auth.getUserIdentities();
     if (identitiesError) throw identitiesError;
     const existingIdentities = identitiesData?.identities ?? [];
     if (existingIdentities.some((identity) => identity.provider === provider)) {
-      throw new Error(`${PROVIDER_NAMES[provider]} is already linked to this account.`);
+      throw new UserMessage(`${PROVIDER_NAMES[provider]} is already linked to this account.`);
     }
 
     beginProviderJourney(provider, {
@@ -206,12 +207,13 @@ export const authService = {
       clearProviderJourney();
       const lower = (error.message || "").toLowerCase();
       if (lower.includes("manual linking")) {
-        throw new Error(
-          `Identity linking is not enabled in Supabase Auth yet. Enable Manual Linking in Auth Settings to link ${PROVIDER_NAMES[provider]}.`
+        // Manual Linking is switched off in the Supabase Auth settings
+        throw new UserMessage(
+          `Linking ${PROVIDER_NAMES[provider]} isn’t available right now.`
         );
       }
       if (lower.includes("already") && lower.includes("linked")) {
-        throw new Error(
+        throw new UserMessage(
           `This ${PROVIDER_NAMES[provider]} account is already linked to another DevVault user.`
         );
       }

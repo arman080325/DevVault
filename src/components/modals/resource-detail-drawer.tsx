@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { Icon } from "@/components/shared/icon";
+import { type ShowToast } from "@/lib/user-messages";
 import { ResourceArt } from "@/components/resources/resource-art";
 import { FigmaResource } from "@/data/figmaResources";
 
@@ -13,7 +14,7 @@ interface ResourceDetailDrawerProps {
   onUpdateNotes?: (id: string, notes: string) => void;
   onUpdateResource?: (id: string, updates: Partial<FigmaResource>, remoteId?: string) => void;
   onDeleteResource?: (id: string, url?: string, remoteId?: string) => void;
-  onToast?: (message: string) => void;
+  onToast?: ShowToast;
 }
 
 export function ResourceDetailDrawer({
@@ -91,9 +92,9 @@ export function ResourceDetailDrawer({
   const handleCopyLink = () => {
     if (resource.url) {
       navigator.clipboard?.writeText(resource.url);
-      onToast?.("Resource URL copied");
+      onToast?.("Link copied");
     } else {
-      onToast?.("No URL available for this resource");
+      onToast?.("This item has no link to copy", "info");
     }
     setIsMoreOpen(false);
   };
@@ -102,7 +103,7 @@ export function ResourceDetailDrawer({
     if (window.confirm("Are you sure you want to delete this resource from your vault?")) {
       onDeleteResource?.(resource.id, resource.url, resource.remoteId);
       onClose();
-      onToast?.("Resource deleted");
+      onToast?.("Link deleted");
     }
     setIsMoreOpen(false);
   };

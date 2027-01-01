@@ -1,5 +1,5 @@
 import { CollectionItem, FigmaResource } from "@/data/figmaResources";
-import { UserProfileData, isValidUuid } from "@/lib/storage/partitioned-storage";
+import { UserProfileData, isValidUuid, withoutSampleIdentity } from "@/lib/storage/partitioned-storage";
 import { generateStableUuid } from "@/lib/offline/offline-queue-db";
 import { formatDisplayDate, normalizeUrl } from "@/services/resource-service";
 import { normalizeResourceStatus } from "@/types/resource";
@@ -278,16 +278,19 @@ export function parseAndNormalizeVaultBackup(
     existingColNames.add(name.toLowerCase());
   }
 
-  const userProfile =
-    parsed.userProfile && typeof parsed.userProfile === "object" && parsed.userProfile.name
-      ? {
-          name: String(parsed.userProfile.name),
-          email: parsed.userProfile.email ? String(parsed.userProfile.email) : undefined,
-          role: parsed.userProfile.role ? String(parsed.userProfile.role) : undefined,
-          avatar_url: parsed.userProfile.avatar_url || null,
-          avatar_path: parsed.userProfile.avatar_path || null,
-        }
-      : undefined;
+  const savedProfile =
+    parsed.userProfile && typeof parsed.userProfile === "object"
+      ? withoutSampleIdentity(parsed.userProfile)
+      : null;
+  const userProfile = savedProfile?.name
+    ? {
+        name: String(savedProfile.name),
+        email: savedProfile.email ? String(savedProfile.email) : undefined,
+        role: savedProfile.role ? String(savedProfile.role) : undefined,
+        avatar_url: savedProfile.avatar_url || null,
+        avatar_path: savedProfile.avatar_path || null,
+      }
+    : undefined;
 
   return {
     schemaVersion,

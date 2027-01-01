@@ -73,14 +73,14 @@ export const avatarService = {
     }
 
     if (file.size === 0) {
-      return { valid: false, error: "The selected file is empty (0 bytes)." };
+      return { valid: false, error: "This file is empty. Choose another picture." };
     }
 
     if (file.size > MAX_AVATAR_SIZE_BYTES) {
       const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
       return {
         valid: false,
-        error: `Image size (${sizeMb} MB) exceeds the maximum allowed limit of 5 MB.`,
+        error: `This picture is ${sizeMb} MB. Choose one that is 5 MB or smaller.`,
       };
     }
 
@@ -88,7 +88,7 @@ export const avatarService = {
     if (!ALLOWED_AVATAR_MIME_TYPES.includes(mime as any)) {
       return {
         valid: false,
-        error: "Unsupported file format. Please upload a JPG, PNG, or WebP image.",
+        error: "Choose a JPG, PNG or WebP picture.",
       };
     }
 
@@ -100,7 +100,7 @@ export const avatarService = {
       img.onload = () => {
         URL.revokeObjectURL(objectUrl);
         if (img.naturalWidth === 0 || img.naturalHeight === 0) {
-          resolve({ valid: false, error: "Corrupted image file: zero dimensions." });
+          resolve({ valid: false, error: "This picture can’t be opened. Try another one." });
         } else {
           resolve({
             valid: true,
@@ -113,7 +113,7 @@ export const avatarService = {
 
       img.onerror = () => {
         URL.revokeObjectURL(objectUrl);
-        resolve({ valid: false, error: "Failed to decode image. The file may be damaged or invalid." });
+        resolve({ valid: false, error: "This picture can’t be opened. Try another one." });
       };
 
       img.src = objectUrl;

@@ -6,6 +6,7 @@ import {
   type AdvancedSortOption,
 } from "@/data/figmaResources";
 import { partitionedStorage, GUEST_STORAGE_KEYS } from "@/lib/storage/partitioned-storage";
+import { UserMessage } from "@/lib/user-messages";
 
 // Backward-compatible alias pointing strictly to the partitioned guest saved-searches key
 export const LOCAL_SAVED_SEARCHES_KEY = GUEST_STORAGE_KEYS.savedSearches;
@@ -35,14 +36,14 @@ export type UpdateSavedSearchInput = Partial<CreateSavedSearchInput>;
  */
 export function validateSavedSearchName(name: string): string {
   if (typeof name !== "string") {
-    throw new Error("Saved search name is required");
+    throw new UserMessage("Give this view a name");
   }
   const trimmed = name.trim();
   if (trimmed.length === 0) {
-    throw new Error("Saved search name cannot be empty");
+    throw new UserMessage("Give this view a name");
   }
   if (trimmed.length > 100) {
-    throw new Error("Saved search name must be 100 characters or fewer");
+    throw new UserMessage("Use 100 characters or fewer for the name");
   }
   return trimmed;
 }
@@ -56,7 +57,7 @@ export function validateDateBoundaries(dateFrom?: string, dateTo?: string): void
     const fromTime = new Date(dateFrom).getTime();
     const toTime = new Date(dateTo).getTime();
     if (!isNaN(fromTime) && !isNaN(toTime) && fromTime > toTime) {
-      throw new Error("Start date cannot be after end date");
+      throw new UserMessage("The start date must be before the end date");
     }
   }
 }
@@ -315,7 +316,7 @@ export const savedSearchService = {
         (s) => s.name.toLowerCase() === validatedName.toLowerCase()
       );
       if (isDuplicate) {
-        throw new Error(`A saved search with the name "${validatedName}" already exists`);
+        throw new UserMessage(`A view called “${validatedName}” already exists`);
       }
 
       const now = new Date().toISOString();
@@ -362,7 +363,7 @@ export const savedSearchService = {
         error.message?.includes("uq_user_saved_search_name") ||
         error.message?.toLowerCase().includes("unique constraint")
       ) {
-        throw new Error(`A saved search with the name "${validatedName}" already exists`);
+        throw new UserMessage(`A view called “${validatedName}” already exists`);
       }
       throw new Error(`Failed to create saved search: ${error.message}`);
     }
@@ -414,7 +415,7 @@ export const savedSearchService = {
           (s) => s.id !== id && s.name.toLowerCase() === validatedName.toLowerCase()
         );
         if (isDuplicate) {
-          throw new Error(`A saved search with the name "${validatedName}" already exists`);
+          throw new UserMessage(`A view called “${validatedName}” already exists`);
         }
       }
 

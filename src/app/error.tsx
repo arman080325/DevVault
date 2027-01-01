@@ -25,7 +25,7 @@ export default function AppError({
           Something went wrong
         </h2>
         <p className="text-sm opacity-75">
-          DevVault encountered an unexpected rendering error. Your local vault data remains safe.
+          This page couldn’t be shown. Your saved links are safe.
         </p>
         <button
           type="button"

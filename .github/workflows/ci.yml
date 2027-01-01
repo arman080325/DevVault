@@ -80,7 +80,8 @@ jobs:
             scripts/verify-resend-emails.js \
             scripts/verify-auth-review-regressions.js \
             scripts/verify-mobile-fixes.js \
-            scripts/verify-metadata-parser.js
+            scripts/verify-metadata-parser.js \
+            scripts/verify-plain-wording.js
           do
             echo "=== Running $script ==="
             node "$script"

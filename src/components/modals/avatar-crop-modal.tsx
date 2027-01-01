@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Icon } from "@/components/shared/icon";
 import { avatarService, CropArea } from "@/services/avatar-service";
+import { plainError } from "@/lib/user-messages";
 
 interface AvatarCropModalProps {
   isOpen: boolean;
@@ -188,8 +189,8 @@ export function AvatarCropModal({
 
       const croppedBlob = await avatarService.cropToWebpBlob(image, cropArea, 512);
       await onSave(croppedBlob);
-    } catch (err: any) {
-      setInternalError(err.message || "Failed to process and crop image.");
+    } catch (err) {
+      setInternalError(plainError(err, "use this picture"));
     }
   };
 

@@ -7,6 +7,7 @@ import { Icon } from "@/components/shared/icon";
 import { type UserProfile } from "./sidebar";
 import { useSidebar } from "@/components/ui/sidebar";
 import { IconMenu2 } from "@tabler/icons-react";
+import { profileLabel } from "@/lib/user-messages";
 
 interface TopNavProps {
   theme: "light" | "dark";
@@ -34,7 +35,7 @@ export function TopNav({
   syncStatus,
 }: TopNavProps) {
   const { setOpen } = useSidebar();
-  const displayName = userProfile?.name || "Alex Lin";
+  const displayName = profileLabel(userProfile);
   const initials =
     displayName
       .split(" ")
@@ -42,7 +43,7 @@ export function TopNav({
       .filter(Boolean)
       .slice(0, 2)
       .join("")
-      .toUpperCase() || "AL";
+      .toUpperCase() || "G";
 
   return (
     <header className="topbar select-none">

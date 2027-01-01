@@ -1363,7 +1363,7 @@ export function LibraryView({
               ? `Nothing found for “${query}”`
               : selectedCollection !== "All"
               ? `No discoveries in “${selectedCollection}”`
-              : "Nothing found matching active criteria"}
+              : "Nothing matches these filters"}
           </h2>
           <p>
             {activeFilterCount > 0
@@ -1371,7 +1371,7 @@ export function LibraryView({
                 ? `The “${selectedCollection}” shelf currently has no resources. Add or assign discoveries to this collection.`
                 : "Try adjusting or clearing some of your active filters to broaden your search."
               : isOfflineOrError
-              ? "Searched local vault. Check your cloud connection or try another phrase."
+              ? "You may be offline, so only links saved on this device were searched. Try again when you’re connected."
               : "Try another phrase, search by personal notes or tags, or clear the active filters."}
           </p>
           <button

@@ -65,19 +65,18 @@ export default function OfflinePage() {
           </svg>
         </div>
 
-        <span className="offline-pill">Connection Lost</span>
+        <span className="offline-pill">No connection</span>
 
-        <h1 className="offline-title">You are currently offline</h1>
+        <h1 className="offline-title">You’re offline</h1>
 
         <p className="offline-description">
-          DevVault requires a network connection to authenticate and synchronize with your cloud vault. 
-          Your saved local vault data remains safe in your browser storage.
+          DevVault needs the internet to open your vault. Your saved links are safe.
         </p>
 
         {isOnline ? (
           <div className="offline-restored-banner">
             <span className="offline-restored-dot" />
-            <span>Connection restored! Reconnecting...</span>
+            <span>You’re back online. Opening DevVault…</span>
           </div>
         ) : (
           <div className="offline-actions">
@@ -90,10 +89,10 @@ export default function OfflinePage() {
               {isRetrying ? (
                 <>
                   <span className="offline-spinner" aria-hidden="true" />
-                  <span>Checking connection...</span>
+                  <span>Checking…</span>
                 </>
               ) : (
-                <span>Retry Connection</span>
+                <span>Try again</span>
               )}
             </button>
 
@@ -114,7 +113,7 @@ export default function OfflinePage() {
         )}
 
         <div className="offline-footer">
-          <p>DevVault • Calm, editorial developer knowledge workspace</p>
+          <p>DevVault</p>
         </div>
       </div>
 

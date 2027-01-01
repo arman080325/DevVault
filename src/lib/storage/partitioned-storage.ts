@@ -35,12 +35,21 @@ export interface UserProfileData {
 }
 
 export const DEFAULT_GUEST_PROFILE: UserProfileData = {
-  name: "Alex Lin",
-  email: "alex@devvault.app",
+  name: "",
+  email: "",
   role: "Personal vault",
   avatar_url: null,
   avatar_path: null,
 };
+
+const SAMPLE_NAME = "Alex Lin";
+const SAMPLE_EMAIL = "alex@devvault.app";
+
+/** Guests used to be given a made-up name and email. Browsers and older backups still hold them. */
+export function withoutSampleIdentity<T extends { name?: string; email?: string }>(profile: T): T {
+  if (profile.email !== SAMPLE_EMAIL) return profile;
+  return { ...profile, email: "", name: profile.name === SAMPLE_NAME ? "" : profile.name };
+}
 
 export const LEGACY_STORAGE_KEYS = {
   resources: "devvault-local-resources",
@@ -498,13 +507,15 @@ export function getUserProfile(userId?: string | null): UserProfileData | null {
     if (raw !== null) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object" && typeof parsed.name === "string") {
-        return {
-          name: parsed.name,
+        const profile = withoutSampleIdentity({
+          name: parsed.name as string,
           email: parsed.email || (userId ? "" : DEFAULT_GUEST_PROFILE.email),
           role: parsed.role || (userId ? "" : DEFAULT_GUEST_PROFILE.role),
           avatar_url: parsed.avatar_url ?? null,
           avatar_path: parsed.avatar_path ?? null,
-        };
+        });
+        // An account's real name comes from the server, so a cached sample name is never theirs
+        return userId && profile.name === SAMPLE_NAME ? { ...profile, name: "" } : profile;
       }
     }
   } catch (err) {

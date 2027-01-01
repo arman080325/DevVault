@@ -9,6 +9,7 @@ import { PROVIDER_NAMES, type AuthProvider } from "@/lib/auth/sign-in-method";
 import { avatarService } from "@/services/avatar-service";
 import { AvatarCropModal } from "@/components/modals/avatar-crop-modal";
 import { usePwaInstall } from "@/hooks/use-pwa-install";
+import { plainError, profileLabel, SYNC_LABELS, type ShowToast, type SyncStatus } from "@/lib/user-messages";
 
 export type SettingsTab =
   | "profile"
@@ -24,7 +25,7 @@ interface SettingsViewProps {
   onExportData?: () => void;
   onImportData?: (file: File) => void;
   onClearData?: () => void | Promise<void>;
-  onToast?: (message: string) => void;
+  onToast?: ShowToast;
   userProfile?: UserProfile;
   onUpdateProfile?: (profile: UserProfile) => void;
   resourcesCount?: number;
@@ -34,6 +35,8 @@ interface SettingsViewProps {
   isAuthenticated?: boolean;
   authUserId?: string | null;
   authEmail?: string | null;
+  accountCreatedAt?: string | null;
+  syncStatus?: SyncStatus;
   onOpenAuth?: (mode?: "sign-in" | "sign-up") => void;
   onSignOut?: () => void;
   enabledProviders?: AuthProvider[];
@@ -75,6 +78,8 @@ export function SettingsView({
   isAuthenticated = false,
   authUserId,
   authEmail,
+  accountCreatedAt,
+  syncStatus = "synced",
   onOpenAuth,
   onSignOut,
   enabledProviders = [],
@@ -90,8 +95,8 @@ export function SettingsView({
 
   // Profile Edit State
   const [isEditingProfile, setIsEditingProfile] = useState(false);
-  const [name, setName] = useState(userProfile?.name || "Alex Lin");
-  const [email, setEmail] = useState(userProfile?.email || "alex@devvault.app");
+  const [name, setName] = useState(userProfile?.name || "");
+  const [email, setEmail] = useState(userProfile?.email || "");
   const [role, setRole] = useState(userProfile?.role || "Personal vault");
 
   // Avatar Upload & Crop State
@@ -145,7 +150,7 @@ export function SettingsView({
 
     const validation = await avatarService.validateAvatarFile(file);
     if (!validation.valid || !validation.image) {
-      setAvatarError(validation.error || "Invalid image file selected.");
+      setAvatarError(validation.error || "This picture can’t be used. Try another one.");
       if (avatarFileInputRef.current) avatarFileInputRef.current.value = "";
       return;
     }
@@ -193,12 +198,11 @@ export function SettingsView({
       }
 
       setAvatarSuccess("Profile picture updated successfully.");
-      onToast?.("Profile photo updated");
       setIsCropModalOpen(false);
       setSelectedImage(null);
       setSelectedFile(null);
-    } catch (err: any) {
-      setAvatarError(err.message || "Failed to upload profile photo.");
+    } catch (err) {
+      setAvatarError(plainError(err, "upload your photo"));
     } finally {
       setIsUploadingAvatar(false);
       if (avatarFileInputRef.current) avatarFileInputRef.current.value = "";
@@ -222,10 +226,9 @@ export function SettingsView({
       });
 
       setAvatarSuccess("Profile photo removed.");
-      onToast?.("Profile photo removed");
       setShowRemoveConfirm(false);
-    } catch (err: any) {
-      setAvatarError(err.message || "Failed to remove profile photo.");
+    } catch (err) {
+      setAvatarError(plainError(err, "remove your photo"));
     } finally {
       setIsRemovingAvatar(false);
     }
@@ -296,20 +299,19 @@ export function SettingsView({
   const handleSaveProfile = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const updated: UserProfile = {
-      name: name.trim() || "Alex Lin",
-      email: email.trim() || "alex@devvault.app",
+      name: name.trim(),
+      email: email.trim(),
       role: role.trim() || "Personal vault",
       avatar_url: userProfile?.avatar_url ?? null,
       avatar_path: userProfile?.avatar_path ?? null,
     };
-    onUpdateProfile?.(updated);
+    onUpdateProfile?.(updated); // Says whether it was saved
     setIsEditingProfile(false);
-    onToast?.("Profile saved successfully");
   };
 
   const handleCancelProfile = () => {
-    setName(userProfile?.name || "Alex Lin");
-    setEmail(userProfile?.email || "alex@devvault.app");
+    setName(userProfile?.name || "");
+    setEmail(userProfile?.email || "");
     setRole(userProfile?.role || "Personal vault");
     setIsEditingProfile(false);
   };
@@ -322,11 +324,11 @@ export function SettingsView({
       document.documentElement.setAttribute("data-font-pref", font);
     } catch {}
     const fontNames = {
-      newsreader: "Editorial Serif (Newsreader)",
-      instrument: "Modern Sans (Instrument)",
-      plex: "Technical Mono (IBM Plex)",
+      newsreader: "Newsreader",
+      instrument: "Instrument",
+      plex: "IBM Plex",
     };
-    onToast?.(`Headings typography updated to ${fontNames[font]}`);
+    onToast?.(`Heading font changed to ${fontNames[font]}`);
   };
 
   // Density Selection
@@ -340,25 +342,25 @@ export function SettingsView({
         document.documentElement.classList.remove("compact-density");
       }
     } catch {}
-    onToast?.(`Display density set to ${next}`);
+    onToast?.(`Display density changed to ${next}`);
   };
 
   // Notifications Request
   const handleRequestNotifications = async () => {
     if (typeof window === "undefined" || !("Notification" in window)) {
-      onToast?.("Browser notifications are not supported in this browser");
+      onToast?.("This browser doesn’t support notifications", "info");
       return;
     }
     try {
       const permission = await Notification.requestPermission();
       setNotificationPermission(permission);
       if (permission === "granted") {
-        onToast?.("Browser notifications enabled");
+        onToast?.("Notifications allowed");
       } else {
-        onToast?.("Browser notifications were declined");
+        onToast?.("Notifications are blocked. You can allow them in your browser’s settings.", "info");
       }
     } catch {
-      onToast?.("Could not request notification permission");
+      onToast?.("Your browser couldn’t ask for permission. Please try again.", "error");
     }
   };
 
@@ -370,14 +372,18 @@ export function SettingsView({
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
+  const shownName = profileLabel({ name, email });
   const initials =
-    name
+    shownName
       .split(" ")
       .map((w) => w[0])
       .filter(Boolean)
       .slice(0, 2)
       .join("")
-      .toUpperCase() || "AL";
+      .toUpperCase() || "G";
+
+  const createdAt =
+    accountCreatedAt && !Number.isNaN(Date.parse(accountCreatedAt)) ? new Date(accountCreatedAt) : null;
 
   const tabs: { id: SettingsTab; label: string; icon: IconName }[] = [
     { id: "profile", label: "Profile", icon: "user" },
@@ -441,8 +447,8 @@ export function SettingsView({
             <section className="settings-section">
               <div className="settings-section-head">
                 <span className="date-label">PROFILE</span>
-                <h2>Your identity & vault profile</h2>
-                <p>Manage your developer persona, name, and archive attribution.</p>
+                <h2>Your profile</h2>
+                <p>Your name, photo and account details.</p>
               </div>
 
               {/* Unified Profile & Identity Section */}
@@ -469,7 +475,7 @@ export function SettingsView({
                       {userProfile?.avatar_url ? (
                         <img
                           src={userProfile.avatar_url}
-                          alt={name}
+                          alt={shownName}
                           className="profile-unified-avatar-img"
                         />
                       ) : (
@@ -503,27 +509,19 @@ export function SettingsView({
                   {/* Middle section — User Identity */}
                   <div className="profile-unified-identity-col">
                     <div className="profile-unified-name-row">
-                      <h3 className="profile-unified-name">{name}</h3>
+                      <h3 className="profile-unified-name">{shownName}</h3>
                       <span className="profile-role-badge">{role}</span>
-                      {isAuthenticated ? (
-                        <span className="profile-status-pill synced" title="Connected to Supabase PostgreSQL">
-                          <span className="status-dot green animate-pulse" />
-                          Synced
-                        </span>
-                      ) : (
-                        <span className="profile-status-pill local" title="Operating in local browser storage">
-                          <span className="status-dot slate" />
-                          Local
-                        </span>
-                      )}
                     </div>
 
-                    <p className="profile-unified-email">{email}</p>
-                    <p className="profile-unified-note">
-                      {isAuthenticated
-                        ? "DevVault cloud vault owner • Supabase PostgreSQL"
-                        : "DevVault personal vault • Local browser storage"}
-                    </p>
+                    <p className="profile-unified-email">{email || (isAuthenticated ? authEmail : "Not signed in")}</p>
+                    {isAuthenticated && createdAt && (
+                      <p className="profile-unified-note" data-testid="account-created">
+                        Account created{" "}
+                        <time dateTime={createdAt.toISOString()}>
+                          {createdAt.toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" })}
+                        </time>
+                      </p>
+                    )}
 
                     {/* Compact inline status feedback for upload/remove */}
                     {avatarError && (
@@ -590,7 +588,7 @@ export function SettingsView({
                       {userProfile?.avatar_url ? (
                         <img
                           src={userProfile.avatar_url}
-                          alt={name}
+                          alt={shownName}
                           className="profile-unified-avatar-img"
                         />
                       ) : (
@@ -611,7 +609,7 @@ export function SettingsView({
                         className="settings-input"
                         value={name}
                         onChange={(e) => setName(e.target.value)}
-                        placeholder="e.g. Alex Lin"
+                        placeholder="Your name"
                         autoFocus
                         required
                       />
@@ -625,20 +623,20 @@ export function SettingsView({
                         className="settings-input"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder="e.g. alex@devvault.app"
-                        required
+                        placeholder="you@example.com"
+                        required={isAuthenticated}
                       />
                     </div>
 
                     <div className="settings-field full-width">
-                      <label htmlFor="settings-role-input">Role / Vault Title</label>
+                      <label htmlFor="settings-role-input">Role</label>
                       <input
                         id="settings-role-input"
                         type="text"
                         className="settings-input"
                         value={role}
                         onChange={(e) => setRole(e.target.value)}
-                        placeholder="e.g. Senior Frontend Architect / Personal Vault"
+                        placeholder="e.g. Frontend developer"
                       />
                     </div>
 
@@ -662,19 +660,19 @@ export function SettingsView({
               {/* Cloud Synchronization & Storage Status (Phase 02) */}
               <div className="profile-cloud-card">
                 <div className="profile-cloud-icon">
-                  <Icon name="database" size={20} />
+                  <Icon name={isAuthenticated ? "lock" : "database"} size={20} />
                 </div>
                 <div className="profile-cloud-info">
                   <div className="flex items-center gap-2 mb-1">
-                    <h4>{isAuthenticated ? "Supabase Cloud Vault Active" : "Local Browser Storage Active"}</h4>
-                    <span className={`cloud-status-badge ${isAuthenticated ? "synced" : "local"}`}>
-                      {isAuthenticated ? "Cloud Sync" : "Local Vault"}
+                    <h4>{isAuthenticated ? "Your account" : "Saved on this device"}</h4>
+                    <span className={`cloud-status-badge ${isAuthenticated && syncStatus === "synced" ? "synced" : "local"}`}>
+                      {isAuthenticated ? SYNC_LABELS[syncStatus] : "Not signed in"}
                     </span>
                   </div>
                   <p>
                     {isAuthenticated
-                      ? `Connected as ${authEmail || email}. Your resources, collections, and progress are securely isolated by Row Level Security in PostgreSQL.`
-                      : "Operating in local storage mode. Sign in to connect your Supabase backend, enable multi-device sync, and safely back up your knowledge vault."}
+                      ? `Signed in as ${authEmail || email}. Your vault is private to you and available on every device where you sign in.`
+                      : "Your links are kept in this browser only. Sign in or create an account to back them up and use them on your other devices."}
                   </p>
                   {isAuthenticated && enabledProviders.length > 0 && (
                     <div className="flex flex-wrap items-center gap-2 mt-3" data-testid="linked-providers-row">
@@ -738,64 +736,44 @@ export function SettingsView({
                 </div>
               </div>
 
-              {/* Progressive Web App / Install Action */}
-              <div className="setting-row install-setting-row">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <b>Desktop & Mobile App</b>
-                    {isStandalone ? (
-                      <span className="pwa-status-badge pwa-status-installed">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                        Standalone Installed
-                      </span>
-                    ) : canInstall ? (
-                      <span className="pwa-status-badge pwa-status-ready">
-                        Ready to Install
-                      </span>
-                    ) : isIOS ? (
-                      <span className="pwa-status-badge pwa-status-safari">
-                        Safari Home Screen
-                      </span>
-                    ) : null}
+              {/* Install the app: nothing to offer once it is running as one */}
+              {!isStandalone && (
+                <div className="setting-row install-setting-row">
+                  <div>
+                    <b>DevVault app</b>
+                    <small>
+                      {canInstall
+                        ? "Install DevVault to open it from your home screen or desktop, in its own window."
+                        : isIOS
+                        ? "Add DevVault to your Home Screen to open it like any other app."
+                        : "This browser can’t install DevVault. Bookmark it, or open it in Chrome, Edge or Safari."}
+                    </small>
                   </div>
-                  <small>
-                    {isStandalone
-                      ? "DevVault is running in dedicated standalone mode with offline storage and native window framing."
-                      : canInstall
-                      ? "Install DevVault for quick desktop or mobile launch, dedicated window, and fast offline access."
-                      : isIOS
-                      ? "Add DevVault to your iOS Home Screen for full-screen distraction-free reading."
-                      : "Direct install prompt is unavailable in your browser. Bookmark with ⌘D / Ctrl+D or open in Chrome/Safari."}
-                  </small>
+                  <div>
+                    {canInstall ? (
+                      <button type="button" className="settings-primary-btn" onClick={promptInstall}>
+                        <Icon name="download" size={14} />
+                        <span>Install DevVault</span>
+                      </button>
+                    ) : isIOS ? (
+                      <button type="button" className="outline-button" onClick={openIOSGuide}>
+                        <Icon name="share" size={14} />
+                        <span>How to Install</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="outline-button"
+                        onClick={() => onToast?.("Press Ctrl+D, or ⌘D on a Mac, to bookmark DevVault", "info")}
+                      >
+                        <Icon name="bookmark" size={14} />
+                        <span>Bookmark</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div>
-                  {isStandalone ? (
-                    <button type="button" className="settings-secondary-btn" disabled>
-                      <Icon name="check" size={14} />
-                      <span>Installed</span>
-                    </button>
-                  ) : canInstall ? (
-                    <button type="button" className="settings-primary-btn" onClick={promptInstall}>
-                      <Icon name="download" size={14} />
-                      <span>Install DevVault</span>
-                    </button>
-                  ) : isIOS ? (
-                    <button type="button" className="settings-secondary-btn" onClick={openIOSGuide}>
-                      <Icon name="share" size={14} />
-                      <span>How to Install</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="settings-secondary-btn"
-                      onClick={() => onToast?.("Bookmark DevVault with ⌘D or Ctrl+D")}
-                    >
-                      <Icon name="bookmark" size={14} />
-                      <span>Bookmark App</span>
-                    </button>
-                  )}
-                </div>
-              </div>
+
+              )}
 
               {/* Local Vault Migration Option if available */}
               {migrationAvailable && (
@@ -804,8 +782,8 @@ export function SettingsView({
                     <Icon name="upload" size={18} />
                   </div>
                   <div className="vault-migration-body">
-                    <b>Unsynced local resources detected</b>
-                    <p>You have items in your browser cache. Sync them into your PostgreSQL database.</p>
+                    <b>Add your links to your account</b>
+                    <p>Some links are saved only on this device. Add them to your account to use them everywhere.</p>
                     {isMigrating && (
                       <div className="vault-migration-bar">
                         <div
@@ -824,8 +802,8 @@ export function SettingsView({
                       onClick={onMigrateLocal}
                     >
                       {isMigrating
-                        ? `Syncing (${migrationProgress.current}/${migrationProgress.total})...`
-                        : "Sync to Cloud"}
+                        ? `Adding ${migrationProgress.current} of ${migrationProgress.total}…`
+                        : "Add links"}
                     </button>
                   </div>
                 </div>
@@ -838,15 +816,15 @@ export function SettingsView({
             <section className="settings-section">
               <div className="settings-section-head">
                 <span className="date-label">APPEARANCE</span>
-                <h2>Reading atmosphere & aesthetics</h2>
-                <p>Customize lighting, typography and visual density to suit your workflow.</p>
+                <h2>Theme and text</h2>
+                <p>Choose the theme, heading font and spacing you prefer.</p>
               </div>
 
               {/* Theme Toggle */}
               <div className="setting-row">
                 <div>
-                  <b>Dark theme atmosphere</b>
-                  <small>Use the warm espresso and ember theme across your entire vault.</small>
+                  <b>Dark theme</b>
+                  <small>Use a dark background across DevVault.</small>
                 </div>
                 <button
                   className={`toggle ${theme === "dark" ? "on" : ""}`}
@@ -863,10 +841,10 @@ export function SettingsView({
               {/* Typography Preference */}
               <div className="setting-block">
                 <div className="setting-block-header">
-                  <b>Headings Typography Scale</b>
-                  <small>Select the primary typographic personality for editorial titles.</small>
+                  <b>Heading font</b>
+                  <small>Choose the font used for page titles.</small>
                 </div>
-                <div className="font-pref-cards" role="radiogroup" aria-label="Headings typography scale">
+                <div className="font-pref-cards" role="radiogroup" aria-label="Heading font">
                   <button
                     type="button"
                     role="radio"
@@ -876,7 +854,7 @@ export function SettingsView({
                   >
                     <div className="font-preview font-newsreader">Newsreader</div>
                     <b>Editorial Serif</b>
-                    <small>Warm literary character for deep focus and reading.</small>
+                    <small>A classic book style.</small>
                     {fontPref === "newsreader" && (
                       <span className="font-check" aria-hidden="true">
                         <Icon name="check" size={14} />
@@ -893,7 +871,7 @@ export function SettingsView({
                   >
                     <div className="font-preview font-instrument">Instrument</div>
                     <b>Modern Sans</b>
-                    <small>Clean, precise geometric clarity for contemporary UI.</small>
+                    <small>Clean and simple.</small>
                     {fontPref === "instrument" && (
                       <span className="font-check" aria-hidden="true">
                         <Icon name="check" size={14} />
@@ -910,7 +888,7 @@ export function SettingsView({
                   >
                     <div className="font-preview font-plex">IBM Plex</div>
                     <b>Technical Mono</b>
-                    <small>Developer-first hacker aesthetic and code discipline.</small>
+                    <small>Looks like code.</small>
                     {fontPref === "plex" && (
                       <span className="font-check" aria-hidden="true">
                         <Icon name="check" size={14} />
@@ -924,7 +902,7 @@ export function SettingsView({
               <div className="setting-row">
                 <div>
                   <b>Display density</b>
-                  <small>Choose between spacious editorial breathing room or compact efficiency.</small>
+                  <small>Comfortable leaves more space. Compact fits more on the screen.</small>
                 </div>
                 <div className="density-toggle" role="group" aria-label="Display density">
                   <button
@@ -943,65 +921,6 @@ export function SettingsView({
                   </button>
                 </div>
               </div>
-
-              {/* Progressive Web App / Install Action */}
-              <div className="setting-row install-setting-row">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <b>Desktop & Mobile App</b>
-                    {isStandalone ? (
-                      <span className="pwa-status-badge pwa-status-installed">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                        Standalone Installed
-                      </span>
-                    ) : canInstall ? (
-                      <span className="pwa-status-badge pwa-status-ready">
-                        Ready to Install
-                      </span>
-                    ) : isIOS ? (
-                      <span className="pwa-status-badge pwa-status-safari">
-                        Safari Home Screen
-                      </span>
-                    ) : null}
-                  </div>
-                  <small>
-                    {isStandalone
-                      ? "DevVault is running in dedicated standalone mode with offline storage and native window framing."
-                      : canInstall
-                      ? "Install DevVault for quick desktop or mobile launch, dedicated window, and fast offline access."
-                      : isIOS
-                      ? "Add DevVault to your iOS Home Screen for full-screen distraction-free reading."
-                      : "Direct install prompt is unavailable in your browser. Bookmark with ⌘D / Ctrl+D or open in Chrome/Safari."}
-                  </small>
-                </div>
-                <div>
-                  {isStandalone ? (
-                    <button type="button" className="settings-secondary-btn" disabled>
-                      <Icon name="check" size={14} />
-                      <span>Installed</span>
-                    </button>
-                  ) : canInstall ? (
-                    <button type="button" className="settings-primary-btn" onClick={promptInstall}>
-                      <Icon name="download" size={14} />
-                      <span>Install DevVault</span>
-                    </button>
-                  ) : isIOS ? (
-                    <button type="button" className="settings-secondary-btn" onClick={openIOSGuide}>
-                      <Icon name="share" size={14} />
-                      <span>How to Install</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="settings-secondary-btn"
-                      onClick={() => onToast?.("Bookmark DevVault with ⌘D or Ctrl+D")}
-                    >
-                      <Icon name="bookmark" size={14} />
-                      <span>Bookmark App</span>
-                    </button>
-                  )}
-                </div>
-              </div>
             </section>
           )}
 
@@ -1010,15 +929,15 @@ export function SettingsView({
             <section className="settings-section">
               <div className="settings-section-head">
                 <span className="date-label">CAPTURE</span>
-                <h2>Saving defaults & link intelligence</h2>
-                <p>Configure how DevVault detects, categorizes, and indexes new discoveries.</p>
+                <h2>Saving links</h2>
+                <p>Choose what happens when you save a link.</p>
               </div>
 
               {/* Automatic Metadata */}
               <div className="setting-row">
                 <div>
-                  <b>Fetch metadata automatically</b>
-                  <small>Find high-resolution titles, descriptions and artwork from pasted links.</small>
+                  <b>Fill in link details automatically</b>
+                  <small>Get the title, description and picture from the link.</small>
                 </div>
                 <button
                   className={`toggle ${autoMetadata ? "on" : ""}`}
@@ -1028,11 +947,11 @@ export function SettingsView({
                     try {
                       localStorage.setItem("devvault-auto-metadata", String(next));
                     } catch {}
-                    onToast?.(next ? "Metadata auto-fetch enabled" : "Metadata auto-fetch disabled");
+                    onToast?.(next ? "Automatic link details turned on" : "Automatic link details turned off");
                   }}
                   role="switch"
                   aria-checked={autoMetadata}
-                  aria-label="Toggle automatic metadata fetching"
+                  aria-label="Fill in link details automatically"
                   type="button"
                 >
                   <i />
@@ -1042,8 +961,8 @@ export function SettingsView({
               {/* Default Exploration Status Dropdown */}
               <div className="setting-row">
                 <div>
-                  <b>Default exploration status</b>
-                  <small>Initial queue state assigned when capturing a new discovery.</small>
+                  <b>Default status</b>
+                  <small>The status a new link starts with.</small>
                 </div>
                 <div className="settings-dropdown-wrap">
                   <button
@@ -1089,8 +1008,8 @@ export function SettingsView({
               {/* Default Category Shelf Dropdown */}
               <div className="setting-row">
                 <div>
-                  <b>Default category shelf</b>
-                  <small>Primary taxonomy bucket selected when opening Quick Capture.</small>
+                  <b>Default category</b>
+                  <small>The category a new link starts with.</small>
                 </div>
                 <div className="settings-dropdown-wrap">
                   <button
@@ -1136,8 +1055,8 @@ export function SettingsView({
               {/* Smart Auto-Tagging */}
               <div className="setting-row">
                 <div>
-                  <b>Smart tag suggestion</b>
-                  <small>Auto-generate helpful topic tags from domains, repos and video metadata.</small>
+                  <b>Tag suggestions</b>
+                  <small>Suggest tags based on the link.</small>
                 </div>
                 <button
                   className={`toggle ${autoTagging ? "on" : ""}`}
@@ -1147,11 +1066,11 @@ export function SettingsView({
                     try {
                       localStorage.setItem("devvault-auto-tagging", String(next));
                     } catch {}
-                    onToast?.(next ? "Smart tagging enabled" : "Smart tagging disabled");
+                    onToast?.(next ? "Tag suggestions turned on" : "Tag suggestions turned off");
                   }}
                   role="switch"
                   aria-checked={autoTagging}
-                  aria-label="Toggle smart auto-tagging"
+                  aria-label="Tag suggestions"
                   type="button"
                 >
                   <i />
@@ -1161,8 +1080,8 @@ export function SettingsView({
               {/* Duplicate Link Warning */}
               <div className="setting-row">
                 <div>
-                  <b>Duplicate link detection</b>
-                  <small>Warn and surface existing notes when capturing a previously saved link.</small>
+                  <b>Duplicate warnings</b>
+                  <small>Tell me when a link is already in my vault.</small>
                 </div>
                 <button
                   className={`toggle ${duplicateWarning ? "on" : ""}`}
@@ -1172,7 +1091,7 @@ export function SettingsView({
                     try {
                       localStorage.setItem("devvault-duplicate-warning", String(next));
                     } catch {}
-                    onToast?.(next ? "Duplicate alerts active" : "Duplicate alerts muted");
+                    onToast?.(next ? "Duplicate warnings turned on" : "Duplicate warnings turned off");
                   }}
                   role="switch"
                   aria-checked={duplicateWarning}
@@ -1294,54 +1213,54 @@ export function SettingsView({
             <section className="settings-section">
               <div className="settings-section-head">
                 <span className="date-label">DATA & PRIVACY</span>
-                <h2>Archive analytics & vault ownership</h2>
-                <p>Complete control over your developer knowledge base. Export, backup, or restore.</p>
+                <h2>Your data</h2>
+                <p>Download, restore or delete what’s in your vault.</p>
               </div>
 
               {/* Vault Storage Stats */}
               <div className="vault-stats-grid">
                 <div className="vault-stat-card">
                   <span className="stat-number">{resourcesCount}</span>
-                  <span className="stat-label">Saved Resources</span>
+                  <span className="stat-label">Saved links</span>
                 </div>
                 <div className="vault-stat-card">
                   <span className="stat-number">{collectionsCount}</span>
-                  <span className="stat-label">Curated Shelves</span>
+                  <span className="stat-label">Collections</span>
                 </div>
                 <div className="vault-stat-card">
                   <span className="stat-number">{exploredCount}</span>
-                  <span className="stat-label">Explored Gems</span>
+                  <span className="stat-label">Explored</span>
                 </div>
                 <div className="vault-stat-card">
                   <span className="stat-number">~{vaultSizeKb} KB</span>
-                  <span className="stat-label">Local Footprint</span>
+                  <span className="stat-label">Vault size</span>
                 </div>
               </div>
 
               {/* Export Vault */}
               <div className="setting-row">
                 <div>
-                  <b>Export your entire vault</b>
-                  <small>Download all resources, markdown notes, collections and tags as a structured JSON file.</small>
+                  <b>Download a backup</b>
+                  <small>Save a copy of your links, notes, collections and tags as one file.</small>
                 </div>
                 <button
                   type="button"
                   className="outline-button"
                   onClick={() => {
                     onExportData?.();
-                    onToast?.("Vault exported to JSON backup");
+                    onToast?.("Backup downloaded");
                   }}
                 >
                   <Icon name="download" size={14} />
-                  Export backup
+                  Download
                 </button>
               </div>
 
               {/* Import / Restore Vault */}
               <div className="setting-row">
                 <div>
-                  <b>Restore or import backup</b>
-                  <small>Upload a valid DevVault JSON backup file to restore or merge saved items.</small>
+                  <b>Restore a backup</b>
+                  <small>Add the links from a DevVault backup file. Links you already have are skipped.</small>
                 </div>
                 <div>
                   <input
@@ -1358,7 +1277,7 @@ export function SettingsView({
                     onClick={() => fileInputRef.current?.click()}
                   >
                     <Icon name="upload" size={14} />
-                    Import JSON
+                    Choose file
                   </button>
                 </div>
               </div>
@@ -1367,7 +1286,7 @@ export function SettingsView({
               <div className="danger-row">
                 <div>
                   <b>Delete all vault data</b>
-                  <small>Permanently purge every resource, collection, saved search, activity event, and local cache record.</small>
+                  <small>Permanently delete every link, collection, saved view and activity.</small>
                   {clearVaultError && (
                     <div
                       role="alert"
@@ -1402,11 +1321,9 @@ export function SettingsView({
                         try {
                           await onClearData?.();
                           setConfirmingDelete(false);
-                          onToast?.("Vault permanently cleared");
+                          onToast?.("Your vault is empty now");
                         } catch (err) {
-                          const msg = err instanceof Error ? err.message : "Failed to clear cloud vault data";
-                          setClearVaultError(msg);
-                          onToast?.(msg);
+                          setClearVaultError(plainError(err, "delete your whole vault"));
                         } finally {
                           setIsClearingVault(false);
                         }
@@ -1437,8 +1354,8 @@ export function SettingsView({
             <section className="settings-section">
               <div className="settings-section-head">
                 <span className="date-label">PRODUCTIVITY</span>
-                <h2>Keyboard shortcuts cheat sheet</h2>
-                <p>Navigate and command your vault at the speed of thought.</p>
+                <h2>Keyboard shortcuts</h2>
+                <p>Get around DevVault without the mouse.</p>
               </div>
 
               <div className="shortcuts-table">
@@ -1481,8 +1398,8 @@ export function SettingsView({
                     <kbd className="keycap">↵</kbd>
                   </div>
                   <div className="shortcut-desc">
-                    <b>Save & Commit</b>
-                    <small>Quickly save resource inside the Quick Capture dialog</small>
+                    <b>Save</b>
+                    <small>Save the link in the Quick Capture dialog</small>
                   </div>
                 </div>
 
@@ -1540,7 +1457,7 @@ export function SettingsView({
                 </button>
               </div>
               <p className="vault-sync-toast-text">
-                Your custom avatar will be deleted and revert to your generated initials.
+                Your initials will be shown instead.
               </p>
               <div className="vault-sync-toast-actions">
                 <button

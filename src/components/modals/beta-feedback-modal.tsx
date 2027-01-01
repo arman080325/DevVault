@@ -659,8 +659,7 @@ export function BetaFeedbackModal({
           <div className="rounded-lg border border-border/70 bg-muted/25 p-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] text-muted-foreground">
-                Safe diagnostics included (no cookies, tokens, localStorage, or
-                saved links).
+                Basic device details are included. Your saved links and sign-in are not.
               </span>
               <button
                 type="button"
