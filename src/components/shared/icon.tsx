@@ -44,6 +44,7 @@ export type IconName =
   | "search"
   | "settings"
   | "share"
+  | "sidebar"
   | "spark"
   | "sun"
   | "trash"
@@ -269,6 +270,7 @@ export function Icon({ name, size = 18, className }: IconProps) {
         <line x1="12" y1="2" x2="12" y2="15" />
       </>
     ),
+    sidebar: <path d="M6.5 4h11A3.5 3.5 0 0 1 21 7.5v9a3.5 3.5 0 0 1-3.5 3.5h-11A3.5 3.5 0 0 1 3 16.5v-9A3.5 3.5 0 0 1 6.5 4ZM9.5 4v16" />,
     spark: (
       <>
         <path d="m12 2 1.2 4.1L17 8l-3.8 1.9L12 14l-1.2-4.1L7 8l3.8-1.9z" />

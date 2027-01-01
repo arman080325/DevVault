@@ -61,7 +61,7 @@ function AppShellContent({
   canSubmitBetaFeedback,
   onOpenFeedback,
 }: AppShellProps) {
-  const { open } = useSidebar();
+  const { open, pinned } = useSidebar();
   const [internalTheme, setInternalTheme] = React.useState<"light" | "dark">("light");
   const [mounted, setMounted] = React.useState(false);
 
@@ -178,7 +178,7 @@ function AppShellContent({
   return (
     <div
       className={`app-shell ${theme}`}
-      style={{ "--sidebar-width": open ? "260px" : "72px" } as React.CSSProperties}
+      style={{ "--sidebar-width": open || pinned ? "260px" : "72px" } as React.CSSProperties}
     >
       {mounted && (
         <div className="devvault-lightfall-bg" aria-hidden="true">
