@@ -25,7 +25,12 @@ export interface SidebarContextProps {
   open: boolean;
   setOpen: React.Dispatch<React.SetStateAction<boolean>>;
   animate: boolean;
+  /** The person chose to keep the desktop sidebar open instead of icons only */
+  pinned: boolean;
+  togglePinned: () => void;
 }
+
+const PIN_KEY = "devvault-sidebar";
 
 const SidebarContext = createContext<SidebarContextProps | undefined>(
   undefined
@@ -55,8 +60,25 @@ export const SidebarProvider = ({
   const open = openProp !== undefined ? openProp : openState;
   const setOpen = setOpenProp !== undefined ? setOpenProp : setOpenState;
 
+  const [pinned, setPinned] = useState(false);
+  useEffect(() => {
+    try {
+      setPinned(localStorage.getItem(PIN_KEY) === "open");
+    } catch {}
+  }, []);
+
+  const togglePinned = () => {
+    const next = !pinned;
+    setPinned(next);
+    // The pointer is still over it, so without this nothing would seem to happen
+    if (!next) setOpen(false);
+    try {
+      localStorage.setItem(PIN_KEY, next ? "open" : "icons");
+    } catch {}
+  };
+
   return (
-    <SidebarContext.Provider value={{ open, setOpen, animate }}>
+    <SidebarContext.Provider value={{ open, setOpen, animate, pinned, togglePinned }}>
       {children}
     </SidebarContext.Provider>
   );
@@ -102,7 +124,8 @@ export const DesktopSidebar = ({
   widthCollapsed = "72px",
   ...props
 }: DesktopSidebarProps) => {
-  const { open, setOpen, animate } = useSidebar();
+  const { open, setOpen, animate, pinned } = useSidebar();
+  const expanded = open || pinned;
   const hoverTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   const handleMouseEnter = useCallback(() => {
@@ -155,17 +178,17 @@ export const DesktopSidebar = ({
   return (
     <aside
       className={cn(
-        "fixed top-0 left-0 bottom-0 h-screen h-[100dvh] hidden md:flex md:flex-col bg-[var(--canvas)] border-r border-[var(--rule)] shrink-0 z-30 select-none overflow-hidden",
+        "hidden md:flex md:flex-col shrink-0 select-none",
         className
       )}
-      style={{ width: animate && !open ? widthCollapsed : widthExpanded }}
+      style={{ width: animate && !expanded ? widthCollapsed : widthExpanded }}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       onPointerEnter={handleMouseEnter}
       onPointerLeave={handleMouseLeave}
       onFocus={handleFocus}
       onBlur={handleBlur}
-      data-expanded={open}
+      data-expanded={expanded}
       aria-label="DevVault Main Navigation"
       {...props}
     >
@@ -221,14 +244,14 @@ export const MobileSidebar = ({
             />
             {/* Slide-in drawer */}
             <motion.div
-              initial={{ x: "-100%" }}
+              initial={{ x: "-110%" }}
               animate={{ x: 0 }}
-              exit={{ x: "-100%" }}
+              exit={{ x: "-110%" }}
               transition={{
                 duration: shouldReduceMotion ? 0 : 0.4,
                 ease: [0.32, 0.72, 0, 1],
               }}
-              className="fixed inset-y-0 left-0 w-[280px] max-w-[85vw] bg-[var(--canvas)] text-[var(--ink)] border-r border-[var(--rule)] p-6 z-[100] flex flex-col justify-between shadow-2xl overflow-y-auto"
+              className="sidebar-drawer fixed w-[280px] max-w-[85vw] text-[var(--ink)] p-4 z-[100] flex flex-col justify-between overflow-y-auto"
               role="dialog"
               aria-modal="true"
               aria-label="Mobile Navigation"

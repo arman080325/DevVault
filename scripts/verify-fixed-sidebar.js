@@ -250,8 +250,8 @@ async function main() {
         width: Math.round(asideRect.width),
         height: Math.round(asideRect.height),
         windowHeight: window.innerHeight,
-        isFixedToViewportTop: asideRect.top === 0,
-        isFixedToViewportLeft: asideRect.left === 0,
+        isFixedToViewportTop: asideRect.top === 12,
+        isFixedToViewportLeft: asideRect.left === 12,
         emblemVisible: emblemRect && emblemRect.top > 0 && emblemRect.bottom < window.innerHeight,
         emblemTop: emblemRect ? Math.round(emblemRect.top) : null,
       };
@@ -301,8 +301,8 @@ async function main() {
     if (expandedScrolledMetrics.width !== 260) {
       throw new Error(`Expected expanded width 260px, got ${expandedScrolledMetrics.width}px`);
     }
-    if (expandedScrolledMetrics.appColumnLeft !== 260) {
-      throw new Error(`Expected appColumn left 260px, got ${expandedScrolledMetrics.appColumnLeft}px`);
+    if (expandedScrolledMetrics.appColumnLeft !== 284) {
+      throw new Error(`Expected appColumn left 284px, got ${expandedScrolledMetrics.appColumnLeft}px`);
     }
     if (expandedScrolledMetrics.hasHorizontalOverflow) {
       throw new Error("Horizontal overflow detected on sidebar expand!");

@@ -1,6 +1,6 @@
 /**
  * Navigation: real collections and numbers, the phone bar, the sidebar's movement and the local vault card.
- * Issues 7, 18, 19, 26 and 32.
+ * Issues 7, 18, 19, 26, 31 and 32.
  */
 const assert = require("assert");
 const fs = require("fs");
@@ -23,6 +23,8 @@ const shelf = (name, count = 99) => ({ name, count, note: "", tone: "rust" });
 
 const css = read("src/app/globals.css");
 const sidebar = read("src/components/layout/sidebar.tsx");
+const rail = read("src/components/ui/sidebar.tsx");
+const shell = read("src/components/layout/app-shell.tsx");
 const mobileNav = read("src/components/layout/mobile-nav.tsx");
 const card = read("src/components/shared/local-vault-card.tsx");
 const home = read("src/components/views/home-view.tsx");
@@ -133,6 +135,39 @@ check("the rail and the page move together, and stop for reduced motion", () => 
 
 check("nothing is swapped out while the rail opens", () => {
   assert.doesNotMatch(sidebar, /\{open \?|\{open &&|\{!open/);
+});
+
+console.log("\nGlass sidebar (31)");
+
+check("the sidebar and the phone menu are floating glass", () => {
+  for (const selector of [".sidebar-desktop-container", ".sidebar-drawer"]) {
+    const style = block(selector);
+    assert.match(style, /backdrop-filter: blur/);
+    assert.match(style, /box-shadow: var\(--glass-field-rim\)/);
+    assert.match(style, /border-radius: 2\dpx/);
+  }
+  assert.match(block(".sidebar-desktop-container"), /inset: var\(--rail-gap\) auto var\(--rail-gap\) var\(--rail-gap\)/);
+  assert.match(css, /--rail-space: calc\(var\(--sidebar-width, 72px\) \+ 2 \* var\(--rail-gap\)\)/);
+  assert.match(css, /prefers-reduced-transparency: reduce\) \{\n  \.sidebar-desktop-container,\n  \.sidebar-drawer/);
+});
+
+check("one highlight slides to the open page, a row at a time", () => {
+  assert.equal(sidebar.match(/className="sidebar-selection"/g).length, 1);
+  assert.match(sidebar, /"--at": navItems\.findIndex\(\(item\) => item\.id === page\)/);
+  // 40px rows with a 4px gap (gap-1)
+  assert.match(block(".sidebar-nav-button"), /min-height: 40px/);
+  assert.match(sidebar, /sidebar-nav-list flex flex-col gap-1/);
+  assert.match(block(".sidebar-selection"), /translateY\(calc\(var\(--at\) \* 44px\)\)/);
+  assert.match(css, /\.app-column,\n  \.sidebar-selection,\n  \.sidebar-desktop-container,[^}]*transition: none !important/);
+});
+
+check("it can stay open, and that is remembered without opening the phone menu", () => {
+  assert.match(sidebar, /aria-label="Keep sidebar open"\n\s+aria-pressed=\{pinned\}/);
+  assert.match(sidebar, /\{!drawer && \(\n\s+<button\n\s+type="button"\n\s+onClick=\{togglePinned\}/);
+  assert.match(rail, /localStorage\.setItem\(PIN_KEY, next \? "open" : "icons"\)/);
+  assert.match(rail, /const expanded = open \|\| pinned;/);
+  assert.match(rail.slice(rail.indexOf("export const MobileSidebar")), /const \{ open, setOpen \} = useSidebar\(\);/);
+  assert.match(shell, /"--sidebar-width": open \|\| pinned \? "260px" : "72px"/);
 });
 
 console.log("\nLocal vault card (26)");

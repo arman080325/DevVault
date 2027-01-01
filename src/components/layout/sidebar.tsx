@@ -63,7 +63,7 @@ export function Sidebar({
   canSubmitBetaFeedback = false,
   onOpenFeedback,
 }: SidebarProps) {
-  const { open, setOpen } = useSidebar();
+  const { open, setOpen, pinned, togglePinned } = useSidebar();
 
   const syncLabel = SYNC_LABELS[syncStatus || "synced"];
 
@@ -129,18 +129,32 @@ export function Sidebar({
 
   // Everything keeps its place while the rail opens; only .rail-text fades, so nothing jumps
   const renderContent = (drawer: boolean) => {
-    const collapsed = !drawer && !open;
+    const collapsed = !drawer && !open && !pinned;
     return (
       <div className="flex flex-col h-full w-full justify-between">
         <div className="sidebar-scroll-area flex flex-col w-full">
-          <button
-            type="button"
-            onClick={() => handleNavClick("home")}
-            className="sidebar-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent,#b85d39)] rounded"
-            aria-label="DevVault Home"
-          >
-            <Brand size={26} />
-          </button>
+          <div className="sidebar-head">
+            <button
+              type="button"
+              onClick={() => handleNavClick("home")}
+              className="sidebar-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent,#b85d39)] rounded"
+              aria-label="DevVault Home"
+            >
+              <Brand size={26} />
+            </button>
+            {!drawer && (
+              <button
+                type="button"
+                onClick={togglePinned}
+                className="sidebar-pin rail-text"
+                aria-label="Keep sidebar open"
+                aria-pressed={pinned}
+                title={pinned ? "Show icons only" : "Keep sidebar open"}
+              >
+                <Icon name="sidebar" size={17} />
+              </button>
+            )}
+          </div>
 
           <button
             type="button"
@@ -163,6 +177,11 @@ export function Sidebar({
             className="sidebar-nav-list flex flex-col gap-1 w-full"
             aria-label={drawer ? "Mobile Navigation Drawer" : "Main Navigation"}
           >
+            <span
+              className="sidebar-selection"
+              style={{ "--at": navItems.findIndex((item) => item.id === page) } as React.CSSProperties}
+              aria-hidden="true"
+            />
             {navItems.map((item) => {
               const isActive = page === item.id;
               return (
