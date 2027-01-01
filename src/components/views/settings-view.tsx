@@ -3,6 +3,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { Icon, IconName } from "@/components/shared/icon";
+import { GlassSwitch } from "@/components/ui/glass-switch";
 import { IconCamera } from "@tabler/icons-react";
 import { type UserProfile } from "@/components/layout/sidebar";
 import { PROVIDER_NAMES, type AuthProvider } from "@/lib/auth/sign-in-method";
@@ -852,16 +853,11 @@ export function SettingsView({
                   <b>Dark theme</b>
                   <small>Use a dark background across DevVault.</small>
                 </div>
-                <button
-                  className={`toggle ${theme === "dark" ? "on" : ""}`}
-                  onClick={(e) => onTheme(e)}
-                  role="switch"
-                  aria-checked={theme === "dark"}
-                  aria-label="Toggle dark theme"
-                  type="button"
-                >
-                  <i />
-                </button>
+                <GlassSwitch
+                  checked={theme === "dark"}
+                  onToggle={onTheme}
+                  label="Dark theme"
+                />
               </div>
 
               {/* Typography Preference */}
@@ -965,9 +961,9 @@ export function SettingsView({
                   <b>Fill in link details automatically</b>
                   <small>Get the title, description and picture from the link.</small>
                 </div>
-                <button
-                  className={`toggle ${autoMetadata ? "on" : ""}`}
-                  onClick={() => {
+                <GlassSwitch
+                  checked={autoMetadata}
+                  onToggle={() => {
                     const next = !autoMetadata;
                     setAutoMetadata(next);
                     try {
@@ -975,13 +971,8 @@ export function SettingsView({
                     } catch {}
                     onToast?.(next ? "Automatic link details turned on" : "Automatic link details turned off");
                   }}
-                  role="switch"
-                  aria-checked={autoMetadata}
-                  aria-label="Fill in link details automatically"
-                  type="button"
-                >
-                  <i />
-                </button>
+                  label="Fill in link details automatically"
+                />
               </div>
 
               {/* Default Exploration Status Dropdown */}
@@ -1084,9 +1075,9 @@ export function SettingsView({
                   <b>Tag suggestions</b>
                   <small>Suggest tags based on the link.</small>
                 </div>
-                <button
-                  className={`toggle ${autoTagging ? "on" : ""}`}
-                  onClick={() => {
+                <GlassSwitch
+                  checked={autoTagging}
+                  onToggle={() => {
                     const next = !autoTagging;
                     setAutoTagging(next);
                     try {
@@ -1094,13 +1085,8 @@ export function SettingsView({
                     } catch {}
                     onToast?.(next ? "Tag suggestions turned on" : "Tag suggestions turned off");
                   }}
-                  role="switch"
-                  aria-checked={autoTagging}
-                  aria-label="Tag suggestions"
-                  type="button"
-                >
-                  <i />
-                </button>
+                  label="Tag suggestions"
+                />
               </div>
 
               {/* Duplicate Link Warning */}
@@ -1109,9 +1095,9 @@ export function SettingsView({
                   <b>Duplicate warnings</b>
                   <small>Tell me when a link is already in my vault.</small>
                 </div>
-                <button
-                  className={`toggle ${duplicateWarning ? "on" : ""}`}
-                  onClick={() => {
+                <GlassSwitch
+                  checked={duplicateWarning}
+                  onToggle={() => {
                     const next = !duplicateWarning;
                     setDuplicateWarning(next);
                     try {
@@ -1119,13 +1105,8 @@ export function SettingsView({
                     } catch {}
                     onToast?.(next ? "Duplicate warnings turned on" : "Duplicate warnings turned off");
                   }}
-                  role="switch"
-                  aria-checked={duplicateWarning}
-                  aria-label="Toggle duplicate warnings"
-                  type="button"
-                >
-                  <i />
-                </button>
+                  label="Duplicate warnings"
+                />
               </div>
             </section>
           )}
@@ -1145,9 +1126,9 @@ export function SettingsView({
                   <b>Weekly rediscovery digest</b>
                   <small>A curated batch of 3 saved ideas resurfaced for Sunday reading.</small>
                 </div>
-                <button
-                  className={`toggle ${weeklyDigest ? "on" : ""}`}
-                  onClick={() => {
+                <GlassSwitch
+                  checked={weeklyDigest}
+                  onToggle={() => {
                     const next = !weeklyDigest;
                     setWeeklyDigest(next);
                     try {
@@ -1155,13 +1136,8 @@ export function SettingsView({
                     } catch {}
                     onToast?.(next ? "Weekly digest active" : "Weekly digest paused");
                   }}
-                  role="switch"
-                  aria-checked={weeklyDigest}
-                  aria-label="Toggle weekly rediscovery digest"
-                  type="button"
-                >
-                  <i />
-                </button>
+                  label="Weekly rediscovery digest"
+                />
               </div>
 
               {/* Digest Schedule */}

@@ -1,0 +1,122 @@
+/* Colours come from --accent and --ink, so it follows light, dark and the admin console */
+.track {
+  position: relative;
+  width: 60px;
+  height: 32px;
+  padding: 3px;
+  flex: 0 0 auto;
+  border: none;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--ink) 24%, transparent);
+  box-shadow:
+    inset 0 1px 3px rgba(41, 36, 31, 0.18),
+    inset 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent);
+  cursor: pointer;
+  user-select: none;
+  /* Sliding sideways moves the thumb; up and down still scrolls the page */
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.42s ease, box-shadow 0.42s ease;
+}
+
+.track[aria-checked="true"] {
+  background: var(--accent);
+}
+
+.track:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* A taller place to tap without a bigger switch */
+.track::after {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+}
+
+.thumb {
+  position: relative;
+  display: block;
+  width: 34px;
+  height: 26px;
+  border-radius: 9999px;
+  transform: translateX(var(--x));
+  transition: transform 0.55s cubic-bezier(0.22, 1.35, 0.36, 1);
+  pointer-events: none;
+}
+
+.track[data-pressed] .thumb {
+  transform: translateX(var(--x)) scale(1.28);
+  transition-duration: 0.14s;
+  transition-timing-function: ease-out;
+}
+
+.lens,
+.cover {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.lens {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.05) 46%, rgba(255, 255, 255, 0.24));
+  box-shadow:
+    inset 1px 1px 0 -0.5px rgba(255, 255, 255, 0.9),
+    inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.6),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.45),
+    inset 0 0 9px -3px rgba(255, 255, 255, 0.75),
+    0 1px 2px rgba(41, 36, 31, 0.14),
+    0 7px 16px -4px rgba(41, 36, 31, 0.38);
+}
+
+/* The solid thumb. It clears while held, and the lens under it shows */
+.cover {
+  background: #fffcf6;
+  box-shadow: 0 1px 5px rgba(41, 36, 31, 0.28);
+  transition: opacity 0.3s ease;
+}
+
+.track[data-pressed] .cover {
+  opacity: 0;
+  transition-duration: 0.12s;
+}
+
+.filter {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+/* The ring around the theme switch while the theme changes */
+[data-theme-transitioning="true"] .track {
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .track,
+  .thumb,
+  .cover {
+    transition: none;
+  }
+
+  .track[data-pressed] .thumb {
+    transform: translateX(var(--x));
+  }
+}
+
+@media (forced-colors: active) {
+  .track {
+    border: 1px solid ButtonText;
+    padding: 2px;
+  }
+
+  .track[aria-checked="true"] {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+
+  .cover {
+    background: ButtonText;
+  }
+}
