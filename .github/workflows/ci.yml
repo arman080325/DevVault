@@ -86,6 +86,7 @@ jobs:
             scripts/verify-navigation.js \
             scripts/verify-glass-switch.js \
             scripts/verify-glass-fields.js \
+            scripts/verify-home-signature.js \
             scripts/verify-beta-phase3-feedback.js \
             scripts/verify-beta-phase3-ui.js
           do

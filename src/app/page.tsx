@@ -2008,6 +2008,7 @@ function DashboardContent() {
             onNavigate={handleNavigate}
             onToggleBookmark={handleToggleBookmark}
             userProfile={userProfile}
+            signedInAt={authUser ? authUser.last_sign_in_at ?? authUser.id : undefined}
           />
       )}
 
