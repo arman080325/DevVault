@@ -167,8 +167,8 @@ async function run() {
     const csp = map.get("content-security-policy");
     assert.ok(csp.includes("default-src 'self'"));
     assert.ok(!csp.includes("'unsafe-eval'"), "Production CSP must not allow unsafe-eval");
-    assert.ok(csp.includes("https://fonts.googleapis.com"));
-    assert.ok(csp.includes("https://fonts.gstatic.com"));
+    assert.ok(!csp.includes("fonts.googleapis.com"));
+    assert.ok(!csp.includes("fonts.gstatic.com"));
     assert.ok(csp.includes("https://*.supabase.co"));
     assert.ok(csp.includes("wss://*.supabase.co"));
     assert.ok(csp.includes("worker-src 'self'"));
