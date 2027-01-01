@@ -174,14 +174,14 @@ async function runAudit() {
     const el = await client.eval(`(() => {
       const topSignIn = document.querySelector('.top-signin-btn');
       const sidebarSignIn = document.querySelector('.sidebar-signin-btn, .sidebar-profile-compact[aria-label*="Sign in"]');
-      const banner = document.querySelector('.vault-sync-toast.local-mode-toast');
+      const banner = document.querySelector('.local-vault-card');
       return {
         hasTopSignIn: Boolean(topSignIn),
         topSignInText: topSignIn ? topSignIn.innerText.trim() : null,
         hasSidebarSignIn: Boolean(sidebarSignIn),
         sidebarSignInText: sidebarSignIn ? (sidebarSignIn.innerText.trim() || sidebarSignIn.getAttribute('aria-label')) : null,
         hasBanner: Boolean(banner),
-        bannerTitle: banner ? banner.querySelector('.vault-sync-toast-title')?.innerText : null
+        bannerTitle: banner ? banner.querySelector('h2')?.innerText : null
       };
     })()`);
 

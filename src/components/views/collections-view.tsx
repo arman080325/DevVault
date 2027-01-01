@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Icon } from "@/components/shared/icon";
 import { CollectionItem } from "@/data/figmaResources";
 
@@ -10,6 +10,9 @@ interface CollectionsViewProps {
   onCreateCollection?: (newCol: CollectionItem) => void;
   onUpdateCollection?: (oldName: string, updates: Partial<CollectionItem>) => void;
   onDeleteCollection?: (name: string, id?: string) => void;
+  /** A starter name picked in the sidebar: opens the form with it filled in */
+  starter?: CollectionItem | null;
+  onStarterUsed?: () => void;
 }
 
 export function CollectionsView({
@@ -18,6 +21,8 @@ export function CollectionsView({
   onCreateCollection,
   onUpdateCollection,
   onDeleteCollection,
+  starter,
+  onStarterUsed,
 }: CollectionsViewProps) {
   const [creating, setCreating] = useState(false);
   const [editingCollection, setEditingCollection] = useState<CollectionItem | null>(null);
@@ -33,6 +38,15 @@ export function CollectionsView({
   const [editTone, setEditTone] = useState<CollectionItem["tone"]>("paper");
 
   const tones: CollectionItem["tone"][] = ["rust", "ink", "sage", "sand", "paper"];
+
+  useEffect(() => {
+    if (!starter) return;
+    setName(starter.name);
+    setNote(starter.note);
+    setTone(starter.tone);
+    setCreating(true);
+    onStarterUsed?.();
+  }, [starter, onStarterUsed]);
 
   const handleCreate = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -109,7 +123,7 @@ export function CollectionsView({
             <div className="flex items-center justify-between w-full">
               <div className="flex items-center gap-2">
                 <span>{String(index + 1).padStart(2, "0")}</span>
-                <small>{collection.count} resources</small>
+                <small>{collection.count} {collection.count === 1 ? "resource" : "resources"}</small>
               </div>
 
               {/* Edit / Shelf Options Button */}

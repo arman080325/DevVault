@@ -4,6 +4,7 @@ import * as React from "react";
 import { Sidebar, type NavPage, type UserProfile } from "./sidebar";
 import { TopNav } from "./top-nav";
 import { MobileNav } from "./mobile-nav";
+import { type CollectionItem } from "@/data/figmaResources";
 import { Lightfall } from "@/components/ui/lightfall";
 import { executeThemeTransition } from "@/lib/theme-transition";
 import { SidebarProvider, useSidebar } from "@/components/ui/sidebar";
@@ -18,7 +19,9 @@ interface AppShellProps {
   onCapture: () => void;
   onSearch: () => void;
   exploreCount?: number;
+  collections?: CollectionItem[];
   onSelectCollection?: (name: string) => void;
+  onStartCollection?: (collection: CollectionItem) => void;
   userProfile?: UserProfile;
   theme?: "light" | "dark";
   onTheme?: (event?: React.MouseEvent<HTMLElement>) => void;
@@ -44,8 +47,10 @@ function AppShellContent({
   onPage,
   onCapture,
   onSearch,
-  exploreCount = 7,
+  exploreCount,
+  collections,
   onSelectCollection,
+  onStartCollection,
   userProfile,
   theme: controlledTheme,
   onTheme: controlledOnTheme,
@@ -213,7 +218,9 @@ function AppShellContent({
         onPage={onPage}
         onCapture={onCapture}
         exploreCount={exploreCount}
+        collections={collections}
         onSelectCollection={onSelectCollection}
+        onStartCollection={onStartCollection}
         userProfile={userProfile}
         isAuthenticated={isAuthenticated}
         onOpenAuth={onOpenAuth}

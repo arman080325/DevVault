@@ -291,56 +291,6 @@ html.dark .sidebar-desktop-container {
   box-shadow: 2px 0 16px rgba(0, 0, 0, 0.25);
 }
 
-.sidebar-brand-wrapper {
-  min-height: 40px;
-}
-
-.sidebar-capture-compact {
-  width: 44px;
-  height: 44px;
-  border-radius: 8px;
-  background: linear-gradient(180deg, #24211e 0%, #151311 100%);
-  border: 1px solid rgba(182, 80, 58, 0.4);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 4px 16px -2px rgba(182, 80, 58, 0.32),
-    0 2px 6px rgba(0, 0, 0, 0.14);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, border-color 0.2s ease;
-}
-
-html.dark .sidebar-capture-compact {
-  background: linear-gradient(180deg, #282420 0%, #191613 100%);
-  border-color: rgba(182, 80, 58, 0.48);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 4px 20px -2px rgba(182, 80, 58, 0.4),
-    0 2px 6px rgba(0, 0, 0, 0.3);
-}
-
-.sidebar-capture-compact:hover {
-  transform: translateY(-1.5px) scale(1.04);
-  border-color: rgba(182, 80, 58, 0.7);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    0 6px 22px -2px rgba(182, 80, 58, 0.5),
-    0 3px 10px rgba(0, 0, 0, 0.2);
-}
-
-.sidebar-capture-compact .sidebar-capture-icon {
-  width: 26px;
-  height: 26px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 5px;
-  background: rgba(182, 80, 58, 0.22);
-  color: #f88e76;
-}
-
 .sidebar-nav-button {
   min-height: 40px;
   display: flex;
@@ -354,17 +304,21 @@ html.dark .sidebar-capture-compact {
   background: transparent;
   transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
   width: 100%;
-  padding: 0 10px;
+  padding: 0 14px;
   gap: 12px;
+  overflow: hidden;
 }
 
-.sidebar-nav-button.compact {
-  width: 44px;
-  height: 40px;
-  padding: 0;
-  margin: 0 auto;
-  justify-content: center;
-  gap: 0;
+.sidebar-nav-list {
+  margin-top: 24px;
+}
+
+.sidebar-brand {
+  min-height: 40px;
+  padding-left: 11px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
 }
 
 .sidebar-nav-button:hover {
@@ -407,98 +361,15 @@ html.dark .sidebar-capture-compact {
 }
 
 .sidebar-nav-label {
+  flex: 1;
   color: inherit;
+  text-align: left;
+  white-space: nowrap;
 }
 
 .sidebar-nav-badge {
   color: var(--accent);
   margin-left: auto;
-}
-
-.sidebar-collection-heading {
-  color: var(--faint);
-  font: 600 11px "IBM Plex Mono", monospace;
-  letter-spacing: 0.08em;
-}
-
-.sidebar-collection-item {
-  min-height: 34px;
-  padding: 0 8px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--muted);
-  font-size: 13px;
-  border-radius: 4px;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease;
-  width: 100%;
-}
-
-.sidebar-collection-item:hover {
-  color: var(--ink);
-  background: var(--hover);
-}
-
-.sidebar-collection-item small {
-  color: var(--faint);
-  font: 500 12px "IBM Plex Mono", monospace;
-}
-
-.sidebar-collection-collapsed i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-}
-
-.sidebar-profile-compact {
-  position: relative;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  background: transparent;
-  border: none;
-  transition: transform 0.15s ease;
-}
-
-.sidebar-profile-compact:hover {
-  transform: scale(1.06);
-}
-
-.sidebar-profile-compact .avatar-circle {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--ink);
-  color: var(--canvas);
-  font-size: 13px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.sidebar-profile-compact .signin-circle {
-  background: var(--hover);
-  color: var(--accent);
-  border: 1px solid var(--rule);
-}
-
-.avatar-pulse-dot {
-  position: absolute;
-  bottom: 2px;
-  right: 2px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #10b981;
-  border: 2px solid var(--canvas);
 }
 
 /* Mobile topbar left & trigger */
@@ -533,10 +404,9 @@ textarea:focus-visible,
 
 /* Accessibility Focus Visibility for Sidebar and Interactive Controls */
 .sidebar-nav-button:focus-visible,
-.sidebar-capture-compact:focus-visible,
 .sidebar-capture:focus-visible,
 .sidebar-collection-item:focus-visible,
-.sidebar-profile-compact:focus-visible,
+.sidebar-profile-card .profile:focus-visible,
 .mobile-menu-trigger:focus-visible,
 .filters button:focus-visible,
 .more-filter:focus-visible,
@@ -591,8 +461,8 @@ textarea:focus-visible,
 .sidebar-capture {
   position: relative;
   min-height: 48px;
-  margin-top: 34px;
-  padding: 0 12px 0 10px;
+  margin-top: 20px;
+  padding: 0 12px 0 9px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -660,6 +530,7 @@ html.dark .sidebar-capture {
 
 .sidebar-capture-text {
   flex: 1;
+  white-space: nowrap;
   text-align: left;
   font-weight: 550;
   color: #fff9f0;
@@ -748,57 +619,79 @@ html.dark .sidebar-capture {
 }
 
 .sidebar-collection {
-  margin-top: 32px;
+  margin-top: 28px;
   display: flex;
   flex-direction: column;
 }
 
-.sidebar-collection>span {
-  margin: 0 9px 10px;
+.sidebar-collection-heading {
+  margin: 0 14px 10px;
   color: var(--faint);
-  font: 600 12px "IBM Plex Mono";
+  font: 600 12px "IBM Plex Mono", monospace;
   letter-spacing: 0.08em;
+  white-space: nowrap;
 }
 
-.sidebar-collection button {
+.sidebar-collection-item {
+  width: 100%;
   min-height: 36px;
-  padding: 0 10px;
-  display: grid;
-  grid-template-columns: 8px 1fr auto;
-  gap: 10px;
+  /* The dot sits under the icons above it, and the name under their labels */
+  padding: 0 12px 0 20px;
+  display: flex;
   align-items: center;
+  gap: 19px;
+  overflow: hidden;
   color: var(--muted);
   font-size: 13px;
   text-align: left;
-  border-radius: 4px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
 }
 
-.sidebar-collection button:hover {
+.sidebar-collection-item:hover {
   color: var(--ink);
   background: var(--hover);
 }
 
-.sidebar-collection button i {
-  width: 7px;
+.sidebar-collection-item i {
+  flex: 0 0 7px;
   height: 7px;
   border-radius: 50%;
-}
-
-.rust-dot {
   background: var(--accent);
 }
 
-.ink-dot {
+.sidebar-collection-item .tone-ink {
   background: var(--ink);
 }
 
-.sage-dot {
+.sidebar-collection-item .tone-sage {
   background: #7c8a6c;
 }
 
-.sidebar-collection small {
+.sidebar-collection-item .tone-sand {
+  background: #c9a66b;
+}
+
+.sidebar-collection-item .tone-paper {
+  background: var(--faint);
+}
+
+.sidebar-collection-all i {
+  background: transparent;
+}
+
+.sidebar-collection-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-collection-item small {
   color: var(--faint);
-  font: 500 12px "IBM Plex Mono";
+  font: 500 12px "IBM Plex Mono", monospace;
 }
 
 .sidebar-bottom {
@@ -833,6 +726,14 @@ html.dark .sidebar-capture {
   color: var(--canvas);
   font-size: 13px;
   font-weight: 600;
+}
+
+/* The arrow beside the name isn't an avatar */
+.profile .sidebar-profile-chevron {
+  width: auto;
+  height: auto;
+  background: none;
+  color: var(--faint);
 }
 
 .profile>div {
@@ -913,16 +814,55 @@ html.dark .devvault-lightfall-overlay,
   position: relative;
 }
 
+/* The rail and the page beside it move on the same clock, so the gap between them never shows */
+:root {
+  --rail-motion: 420ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.sidebar-desktop-container {
+  transition: width var(--rail-motion), background 0.2s ease, border-color 0.2s ease;
+}
+
+.sidebar-desktop-container .rail-text,
+.sidebar-desktop-container .brand-wordmark {
+  transition: opacity 260ms ease 110ms, transform 380ms cubic-bezier(0.32, 0.72, 0, 1) 60ms;
+}
+
+.sidebar-desktop-container[data-expanded="false"] .rail-text,
+.sidebar-desktop-container[data-expanded="false"] .brand-wordmark {
+  opacity: 0;
+  transform: translateX(-6px);
+  transition: opacity 140ms ease, transform 240ms ease;
+}
+
+.sidebar-desktop-container .sidebar-explore-dot {
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.sidebar-desktop-container[data-expanded="false"] .sidebar-explore-dot {
+  opacity: 1;
+}
+
+/* Keeps its open width, so the avatar is never squeezed while the rail moves */
+.sidebar-desktop-container .sidebar-profile-card .profile {
+  flex: 0 0 199px;
+}
+
 @media (min-width: 768px) {
   .app-column {
     margin-left: var(--sidebar-width, 72px);
     width: calc(100% - var(--sidebar-width, 72px));
-    transition: margin-left 0.25s cubic-bezier(0.16, 1, 0.3, 1), width 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: margin-left var(--rail-motion), width var(--rail-motion);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-column {
+  .app-column,
+  .sidebar-desktop-container,
+  .sidebar-desktop-container .rail-text,
+  .sidebar-desktop-container .brand-wordmark,
+  .sidebar-desktop-container .sidebar-explore-dot {
     transition: none !important;
   }
 }
@@ -1582,6 +1522,20 @@ html.dark .devvault-lightfall-overlay,
 
 .collection-mini.ink {
   background: #292621;
+}
+
+.collection-mini.sage {
+  background: #6f7d64;
+}
+
+.collection-mini.sand {
+  background: #947b60;
+}
+
+.collection-mini.paper {
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  color: var(--ink);
 }
 
 .collection-mini>div {
@@ -6981,10 +6935,6 @@ html.dark .save-toast button:hover {
   box-sizing: border-box;
 }
 
-.vault-sync-toast.local-mode-toast {
-  border-left-color: var(--muted);
-}
-
 html.dark .vault-sync-toast {
   background: color-mix(in srgb, #211e1a 94%, transparent);
   border-color: #3c3730;
@@ -6993,10 +6943,6 @@ html.dark .vault-sync-toast {
     0 20px 48px -6px rgba(0, 0, 0, 0.5),
     0 8px 24px rgba(0, 0, 0, 0.3),
     inset 0 1px 0 rgba(255, 255, 255, 0.07);
-}
-
-html.dark .vault-sync-toast.local-mode-toast {
-  border-left-color: var(--muted);
 }
 
 .vault-sync-toast-content {
@@ -7017,19 +6963,9 @@ html.dark .vault-sync-toast.local-mode-toast {
   margin-top: 1px;
 }
 
-.vault-sync-toast.local-mode-toast .vault-sync-toast-icon {
-  background: var(--hover);
-  color: var(--muted);
-}
-
 html.dark .vault-sync-toast-icon {
   background: rgba(218, 117, 92, 0.16);
   color: var(--accent);
-}
-
-html.dark .vault-sync-toast.local-mode-toast .vault-sync-toast-icon {
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--muted);
 }
 
 .vault-sync-toast-body {
@@ -7045,7 +6981,7 @@ html.dark .vault-sync-toast.local-mode-toast .vault-sync-toast-icon {
 }
 
 .vault-sync-toast-title {
-  font-family: var(--font-instrument), "Instrument Sans", sans-serif;
+  font-family: var(--font-sans);
   font-size: 13.5px;
   font-weight: 600;
   color: var(--ink);
@@ -7155,6 +7091,276 @@ html.dark .vault-sync-toast.local-mode-toast .vault-sync-toast-icon {
   transform: translateY(0);
 }
 
+/* "Local Vault Active": shown to people who aren't signed in */
+.local-vault-card {
+  --ok: #17693a;
+  position: fixed;
+  /* Below the bottom bar (30) and dialogs (50+), like the other notices */
+  z-index: 29;
+  right: 24px;
+  bottom: 24px;
+  width: 468px;
+  padding: 18px;
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) 124px;
+  gap: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--rule));
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  box-shadow:
+    0 22px 48px -14px color-mix(in srgb, var(--accent) 30%, rgba(41, 36, 31, 0.3)),
+    0 4px 14px rgba(41, 36, 31, 0.07);
+  font-family: var(--font-sans);
+  animation: localVaultIn 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+html.dark .local-vault-card {
+  --ok: #8fd6a6;
+  box-shadow: 0 24px 52px -10px rgba(0, 0, 0, 0.6), 0 6px 18px rgba(0, 0, 0, 0.3);
+}
+
+.local-vault-card[data-leaving] {
+  opacity: 0;
+  transform: translateY(10px);
+}
+
+@keyframes localVaultIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+.local-vault-icon {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 17%, var(--surface));
+  color: var(--accent);
+}
+
+.local-vault-head {
+  grid-column: 2 / 4;
+  padding-right: 42px;
+}
+
+.local-vault-head h2 {
+  color: var(--ink);
+  font: 700 18px/1.25 var(--font-sans);
+  letter-spacing: -0.015em;
+}
+
+.local-vault-badge {
+  margin-top: 6px;
+  padding: 3px 10px 3px 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--ok) 14%, var(--surface));
+  color: var(--ok);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.local-vault-badge svg {
+  stroke-width: 2.4;
+}
+
+.local-vault-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--rule));
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.13s ease;
+}
+
+/* Room for a thumb without a bigger circle */
+.local-vault-close::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+.local-vault-close:hover {
+  background: var(--hover);
+}
+
+.local-vault-close:active {
+  transform: scale(0.94);
+}
+
+.local-vault-text {
+  grid-column: 1 / 3;
+  align-self: center;
+  margin: 10px 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.local-vault-art {
+  width: 116px;
+  height: auto;
+  align-self: center;
+  justify-self: end;
+}
+
+.local-vault-art .art-front-top {
+  stop-color: color-mix(in srgb, var(--accent) 48%, #fff3ec);
+}
+
+.local-vault-art .art-front-bottom {
+  stop-color: color-mix(in srgb, var(--accent) 82%, #fff3ec);
+}
+
+.local-vault-art .art-back {
+  fill: color-mix(in srgb, var(--accent) 88%, #2a1712);
+}
+
+.local-vault-art .art-paper {
+  fill: #fff6ee;
+}
+
+.local-vault-art .art-shadow {
+  fill: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.local-vault-art .art-cloud {
+  fill: var(--raised);
+  stroke: color-mix(in srgb, var(--accent) 30%, var(--raised));
+  stroke-width: 1.2;
+}
+
+.local-vault-art .art-arrow {
+  stroke: var(--accent);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.local-vault-actions {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.local-vault-actions button {
+  flex: 1 1 128px;
+  min-height: 44px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, filter 0.16s ease, transform 0.13s ease;
+}
+
+.local-vault-actions button:active {
+  transform: scale(0.98);
+}
+
+.local-vault-actions .local-vault-primary {
+  background: var(--accent);
+  color: var(--surface);
+  box-shadow: 0 6px 16px -4px color-mix(in srgb, var(--accent) 50%, transparent);
+}
+
+.local-vault-primary:hover {
+  filter: brightness(1.06);
+}
+
+.local-vault-actions .local-vault-secondary {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--rule));
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  color: var(--ink);
+}
+
+.local-vault-secondary:hover {
+  background: var(--hover);
+}
+
+@media (max-width: 767.98px) {
+  .local-vault-card {
+    left: 12px;
+    right: 12px;
+    bottom: var(--above-mobile-nav);
+    width: auto;
+    max-width: 468px;
+    margin: 0 auto;
+    padding: 14px;
+    grid-template-columns: 46px minmax(0, 1fr) 92px;
+    gap: 0 12px;
+  }
+
+  .local-vault-icon {
+    width: 46px;
+    height: 46px;
+    border-radius: 13px;
+  }
+
+  .local-vault-head h2 {
+    font-size: 17px;
+  }
+
+  .local-vault-text {
+    margin: 8px 0;
+    font-size: 13px;
+  }
+
+  .local-vault-art {
+    width: 92px;
+  }
+}
+
+@media (max-width: 350px) {
+  .local-vault-card {
+    grid-template-columns: 42px minmax(0, 1fr) 70px;
+  }
+
+  .local-vault-icon {
+    width: 42px;
+    height: 42px;
+  }
+
+  .local-vault-art {
+    width: 70px;
+  }
+
+  .local-vault-actions button {
+    font-size: 13px;
+    gap: 6px;
+    padding: 0 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .local-vault-card {
+    animation: none;
+    transition: none;
+  }
+}
+
 /* Danger / Destructive Confirmation Toast (Remove Photo & Resource Deletion) */
 .vault-sync-toast.vault-danger-toast {
   z-index: 250;
@@ -7231,6 +7437,11 @@ html.dark .vault-sync-toast-icon.danger {
 
 .mobile-nav {
   display: none;
+}
+
+/* Where notices sit on phones: clear of the floating bar and its raised + button */
+:root {
+  --above-mobile-nav: calc(98px + env(safe-area-inset-bottom, 0px));
 }
 
 .stage-marker {
@@ -7420,7 +7631,7 @@ html.dark .vault-sync-toast-icon.danger {
   }
 
   .vault-sync-toast {
-    bottom: calc(76px + env(safe-area-inset-bottom, 12px));
+    bottom: var(--above-mobile-nav);
     left: 12px;
     right: 12px;
     width: auto;
@@ -7447,7 +7658,7 @@ html.dark .vault-sync-toast-icon.danger {
   }
 
   .save-toast {
-    bottom: calc(76px + env(safe-area-inset-bottom, 12px));
+    bottom: var(--above-mobile-nav);
     left: 12px;
     right: 12px;
     min-width: 0;
@@ -7902,53 +8113,163 @@ html.dark .vault-sync-toast-icon.danger {
   .mobile-nav {
     position: fixed;
     z-index: 30;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: calc(68px + env(safe-area-inset-bottom));
-    padding: 7px 8px env(safe-area-inset-bottom);
+    left: 12px;
+    right: 12px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    max-width: 440px;
+    height: 64px;
+    margin: 0 auto;
+    padding: 5px;
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    align-items: center;
-    border-top: 1px solid var(--rule);
-    background: color-mix(in srgb, var(--canvas) 92%, transparent);
-    backdrop-filter: blur(14px);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    border: 1px solid color-mix(in srgb, var(--rule) 75%, transparent);
+    border-radius: 9999px;
+    background: color-mix(in srgb, var(--raised) 88%, transparent);
+    -webkit-backdrop-filter: blur(20px) saturate(170%);
+    backdrop-filter: blur(20px) saturate(170%);
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, #fff 55%, transparent),
+      0 14px 34px -10px color-mix(in srgb, var(--accent) 24%, rgba(41, 36, 31, 0.3)),
+      0 2px 8px rgba(41, 36, 31, 0.08);
   }
 
-  .mobile-nav button {
+  .app-shell.dark .mobile-nav {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.09),
+      0 16px 36px -8px rgba(0, 0, 0, 0.6),
+      0 2px 10px rgba(0, 0, 0, 0.3);
+  }
+
+  .mobile-nav-item {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
-    color: var(--faint);
-    font-size: 12px;
+    justify-content: center;
+    gap: 3px;
+    border-radius: 9999px;
+    color: var(--muted);
+    font-size: 11px;
     font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 0.22s ease, transform 0.13s ease;
   }
 
-  .mobile-nav button.active {
+  .mobile-nav-item.active {
     color: var(--ink);
     font-weight: 600;
   }
 
+  .mobile-nav-item:active {
+    transform: scale(0.94);
+  }
+
   .mobile-nav svg {
-    width: 20px;
-    height: 20px;
+    width: 21px;
+    height: 21px;
+  }
+
+  .mobile-nav-item.active svg {
+    color: var(--accent);
+  }
+
+  /* The glass drop that slides to the page you're on */
+  .mobile-nav-selection {
+    position: absolute;
+    top: 5px;
+    bottom: 5px;
+    left: 5px;
+    width: calc((100% - 10px) / 5);
+    transform: translateX(calc(var(--slot) * 100%));
+    transition: transform 0.46s cubic-bezier(0.34, 1.24, 0.64, 1), opacity 0.22s ease;
+    pointer-events: none;
+  }
+
+  .mobile-nav-selection[data-shown="false"] {
+    opacity: 0;
+  }
+
+  .mobile-nav-selection i {
+    display: block;
+    height: 100%;
+    border: 1px solid color-mix(in srgb, var(--ink) 7%, transparent);
+    border-radius: 9999px;
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 30%, transparent);
+    animation: liquidSlide 0.46s ease;
+  }
+
+  .app-shell.dark .mobile-nav-selection i {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  @keyframes liquidSlide {
+    35% {
+      transform: scale(1.16, 0.86);
+    }
+    72% {
+      transform: scale(0.97, 1.03);
+    }
   }
 
   .mobile-nav .mobile-capture {
-    width: 48px;
-    height: 48px;
-    margin: -20px auto 0;
+    position: relative;
+    width: 56px;
+    height: 56px;
+    place-self: center;
     display: grid;
     place-items: center;
     border-radius: 50%;
-    background: var(--ink);
-    color: var(--canvas);
-    box-shadow: var(--shadow);
+    background: var(--accent);
+    color: var(--surface);
+    /* Lifted above the pill, with a ring of page colour cutting it out of the glass */
+    transform: translateY(-14px);
+    box-shadow:
+      0 0 0 4px var(--canvas),
+      inset 0 1px 0 rgba(255, 255, 255, 0.28),
+      0 10px 22px -2px color-mix(in srgb, var(--accent) 55%, transparent);
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
   }
 
-  .mobile-nav .mobile-capture span {
-    display: none;
+  .mobile-nav .mobile-capture svg {
+    width: 25px;
+    height: 25px;
+  }
+
+  @media (hover: hover) {
+    .mobile-nav-item:hover {
+      color: var(--ink);
+    }
+
+    .mobile-nav .mobile-capture:hover {
+      transform: translateY(-16px);
+      filter: brightness(1.05);
+    }
+  }
+
+  .mobile-nav .mobile-capture:active {
+    transform: translateY(-13px) scale(0.94);
+  }
+
+  @media (max-width: 350px) {
+    .mobile-nav-item {
+      font-size: 10px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mobile-nav-selection,
+    .mobile-nav-item,
+    .mobile-nav .mobile-capture {
+      transition: none;
+    }
+
+    .mobile-nav-selection i {
+      animation: none;
+    }
   }
 
   .stage-marker {
@@ -8163,7 +8484,7 @@ html.dark .vault-sync-toast-icon.danger {
   .save-toast {
     left: 12px;
     right: 12px;
-    bottom: calc(78px + env(safe-area-inset-bottom));
+    bottom: var(--above-mobile-nav);
     min-width: 0;
   }
 }
@@ -8619,7 +8940,9 @@ html.dark .vault-sync-toast-icon.danger {
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 8px 10px 8px 7px;
+  overflow: hidden;
+  white-space: nowrap;
   border-radius: 12px;
   border: 1px solid var(--border);
   background-color: var(--surface);
@@ -9052,7 +9375,7 @@ html.theme-transitioning .vault-card {
 .mobile-install-banner {
   position: fixed;
   z-index: 28;
-  bottom: calc(76px + env(safe-area-inset-bottom, 12px));
+  bottom: var(--above-mobile-nav);
   left: 12px;
   right: 12px;
   width: auto;

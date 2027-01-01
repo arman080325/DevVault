@@ -80,7 +80,7 @@ export const Sidebar = ({
   );
 };
 
-export const SidebarBody = (props: React.ComponentProps<typeof motion.aside>) => {
+export const SidebarBody = (props: React.ComponentProps<"aside">) => {
   return (
     <>
       <DesktopSidebar {...props} />
@@ -90,7 +90,7 @@ export const SidebarBody = (props: React.ComponentProps<typeof motion.aside>) =>
 };
 
 export interface DesktopSidebarProps
-  extends React.ComponentProps<typeof motion.aside> {
+  extends React.ComponentProps<"aside"> {
   widthExpanded?: string;
   widthCollapsed?: string;
 }
@@ -103,15 +103,16 @@ export const DesktopSidebar = ({
   ...props
 }: DesktopSidebarProps) => {
   const { open, setOpen, animate } = useSidebar();
-  const shouldReduceMotion = useReducedMotion();
   const hoverTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   const handleMouseEnter = useCallback(() => {
     if (hoverTimeoutRef.current) {
       clearTimeout(hoverTimeoutRef.current);
-      hoverTimeoutRef.current = null;
     }
-    setOpen(true);
+    // A short wait, so passing over the rail on the way elsewhere doesn't open it
+    hoverTimeoutRef.current = setTimeout(() => {
+      setOpen(true);
+    }, 90);
   }, [setOpen]);
 
   const handleMouseLeave = useCallback(() => {
@@ -152,19 +153,12 @@ export const DesktopSidebar = ({
   }, []);
 
   return (
-    <motion.aside
+    <aside
       className={cn(
         "fixed top-0 left-0 bottom-0 h-screen h-[100dvh] hidden md:flex md:flex-col bg-[var(--canvas)] border-r border-[var(--rule)] shrink-0 z-30 select-none overflow-hidden",
         className
       )}
-      initial={{ width: widthCollapsed }}
-      animate={{
-        width: animate ? (open ? widthExpanded : widthCollapsed) : widthExpanded,
-      }}
-      transition={{
-        duration: shouldReduceMotion ? 0 : 0.25,
-        ease: [0.16, 1, 0.3, 1],
-      }}
+      style={{ width: animate && !open ? widthCollapsed : widthExpanded }}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       onPointerEnter={handleMouseEnter}
@@ -173,11 +167,10 @@ export const DesktopSidebar = ({
       onBlur={handleBlur}
       data-expanded={open}
       aria-label="DevVault Main Navigation"
-      aria-expanded={open}
       {...props}
     >
       {children}
-    </motion.aside>
+    </aside>
   );
 };
 
@@ -221,7 +214,7 @@ export const MobileSidebar = ({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: shouldReduceMotion ? 0 : 0.2 }}
+              transition={{ duration: shouldReduceMotion ? 0 : 0.3 }}
               className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[99]"
               onClick={() => setOpen(false)}
               aria-hidden="true"
@@ -232,8 +225,8 @@ export const MobileSidebar = ({
               animate={{ x: 0 }}
               exit={{ x: "-100%" }}
               transition={{
-                duration: shouldReduceMotion ? 0 : 0.28,
-                ease: [0.16, 1, 0.3, 1],
+                duration: shouldReduceMotion ? 0 : 0.4,
+                ease: [0.32, 0.72, 0, 1],
               }}
               className="fixed inset-y-0 left-0 w-[280px] max-w-[85vw] bg-[var(--canvas)] text-[var(--ink)] border-r border-[var(--rule)] p-6 z-[100] flex flex-col justify-between shadow-2xl overflow-y-auto"
               role="dialog"
