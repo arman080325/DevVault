@@ -233,7 +233,7 @@ async function runTestSuite() {
     })()`);
     await sleep(200);
     await client.eval(`(() => {
-      const items = Array.from(document.querySelectorAll('.capture-dropdown-item'));
+      const items = Array.from(document.querySelectorAll('[role="option"]'));
       const shelfItem = items.find(i => i.textContent.includes('Frontend inspiration'));
       if (shelfItem) shelfItem.click();
     })()`);

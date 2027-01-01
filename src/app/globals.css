@@ -30,6 +30,17 @@
     --font-heading-tracking: -0.04em;
     --font-heading-weight: 400;
 
+    /* Glass fields: dropdowns and search */
+    --glass-field: color-mix(in srgb, var(--raised) 58%, transparent);
+    --glass-field-hover: color-mix(in srgb, var(--raised) 86%, transparent);
+    --glass-sheet: color-mix(in srgb, var(--raised) 84%, transparent);
+    --glass-rim:
+      inset 0 1px 0 rgba(255, 255, 255, 0.95),
+      inset 0 0 10px -3px rgba(255, 255, 255, 0.9),
+      inset 0 0 0 1px rgba(41, 36, 31, 0.2),
+      0 1px 2px rgba(41, 36, 31, 0.06),
+      0 6px 18px -10px rgba(41, 36, 31, 0.28);
+
     /* Tailwind / Radix HSL Compatibility Mappings */
     --background: 40 33% 94%;
     --foreground: 30 14% 14%;
@@ -94,6 +105,11 @@
     --surface: #211e1a;
     --surface-secondary: #2c2823;
     --raised: #2a2621;
+    --glass-rim:
+      inset 0 1px 0 rgba(255, 255, 255, 0.2),
+      inset 0 0 12px -4px rgba(255, 255, 255, 0.16),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+      0 6px 18px -10px rgba(0, 0, 0, 0.6);
     --ink: #f1ece2;
     --muted: #a9a095;
     --faint: #797168;
@@ -887,6 +903,43 @@ html.dark .devvault-lightfall-overlay,
   display: none;
 }
 
+/* A glass pill, like the dropdowns in glass-select.module.css */
+.glass-field {
+  border: 0;
+  border-radius: 9999px;
+  background: var(--glass-field);
+  -webkit-backdrop-filter: blur(10px) saturate(1.4);
+  backdrop-filter: blur(10px) saturate(1.4);
+  box-shadow: var(--glass-rim);
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+.glass-field:focus-within:has(input:focus) {
+  background: var(--glass-field-hover);
+  box-shadow: var(--glass-rim), 0 0 0 2px var(--accent);
+}
+
+/* The pill around it shows the focus */
+.glass-field input:focus-visible {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glass-field {
+    transition: none;
+  }
+
+  .global-search:active {
+    transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .glass-field {
+    border: 1px solid ButtonText;
+  }
+}
+
 .global-search {
   width: 250px;
   height: 38px;
@@ -894,17 +947,18 @@ html.dark .devvault-lightfall-overlay,
   display: flex;
   align-items: center;
   gap: 10px;
-  border: 1px solid var(--rule);
-  border-radius: 4px;
-  color: var(--faint);
+  color: var(--muted);
   font-size: 14px;
   text-align: left;
-  transition: border-color 0.15s;
 }
 
 .global-search:hover {
-  border-color: var(--accent);
+  background: var(--glass-field-hover);
   color: var(--ink);
+}
+
+.global-search:active {
+  transform: scale(0.97);
 }
 
 .global-search span {
@@ -1653,13 +1707,10 @@ html.dark .devvault-lightfall-overlay,
 .library-search {
   min-height: 54px;
   margin-top: 40px;
-  padding: 0 16px;
+  padding: 0 20px;
   display: flex;
   align-items: center;
   gap: 12px;
-  border: 1px solid var(--rule);
-  background: var(--raised);
-  border-radius: 4px;
   position: relative;
   overflow: hidden;
 }
@@ -2074,22 +2125,6 @@ html.dark .devvault-lightfall-overlay,
   font-weight: 500;
 }
 
-.filter-select {
-  width: 100%;
-  padding: 8px 10px;
-  border-radius: 4px;
-  border: 1px solid var(--rule);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 13px;
-  outline: none;
-  cursor: pointer;
-}
-
-.filter-select:focus {
-  border-color: var(--accent);
-}
-
 .filter-tags-scroll {
   display: flex;
   flex-wrap: wrap;
@@ -2262,11 +2297,6 @@ html.dark .devvault-lightfall-overlay,
     min-height: 44px;
     padding: 10px 14px;
     font-size: 13px;
-  }
-
-  .filter-select {
-    min-height: 44px;
-    font-size: 14px;
   }
 
   .filter-apply-btn {
@@ -4845,77 +4875,6 @@ html.compact-density .settings-section {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }
 
-/* Settings Select Button & Dropdown */
-.settings-dropdown-wrap {
-  position: relative;
-}
-
-.select-button {
-  min-height: 40px;
-  padding: 0 14px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  border-radius: 6px;
-  border: 1px solid var(--rule);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.select-button:hover {
-  background: var(--hover);
-  border-color: var(--muted);
-}
-
-.rotate-chevron {
-  transform: rotate(180deg);
-  transition: transform 0.18s ease;
-}
-
-.settings-dropdown-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  min-width: 210px;
-  max-height: 280px;
-  overflow-y: auto;
-  background: var(--raised);
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
-  z-index: 60;
-  padding: 4px;
-  list-style: none;
-  margin: 0;
-}
-
-.settings-dropdown-menu li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 12px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ink);
-  border-radius: 4px;
-  cursor: pointer;
-  transition: background 0.1s;
-}
-
-.settings-dropdown-menu li:hover {
-  background: var(--hover);
-}
-
-.settings-dropdown-menu li.selected {
-  background: var(--hover);
-  color: var(--accent);
-  font-weight: 600;
-}
-
 /* Notification Permission Control */
 .permission-control {
   display: flex;
@@ -6461,15 +6420,18 @@ html.dark .settings-mobile-tabs button.is-danger.active {
   gap: 6px;
   min-height: 44px;
   padding: 6px 10px;
-  border: 1px solid var(--rule);
-  border-radius: 4px;
-  background: var(--surface);
-  transition: border-color 0.15s, box-shadow 0.15s;
+  border-radius: 22px;
+  background: var(--glass-field);
+  box-shadow: var(--glass-rim);
+  transition: box-shadow 0.2s;
 }
 
 .capture-tags-container:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
+  box-shadow: var(--glass-rim), 0 0 0 2px var(--accent);
+}
+
+.capture-tags-container input:focus-visible {
+  outline: none;
 }
 
 .capture-tag-chip {
@@ -6511,6 +6473,7 @@ html.dark .settings-mobile-tabs button.is-danger.active {
 }
 
 .capture-field-group {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -6521,103 +6484,6 @@ html.dark .settings-mobile-tabs button.is-danger.active {
   font-size: 13px;
   font-weight: 600;
   color: var(--ink);
-}
-
-.capture-dropdown-wrap {
-  position: relative;
-  width: 100%;
-}
-
-.capture-dropdown-trigger {
-  width: 100%;
-  min-height: 44px;
-  padding: 0 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border: 1px solid var(--rule);
-  border-radius: 4px;
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: border-color 0.15s, box-shadow 0.15s;
-}
-
-.capture-dropdown-trigger:hover,
-.capture-dropdown-trigger:focus-visible {
-  border-color: var(--accent);
-  outline: none;
-}
-
-.capture-dropdown-trigger[aria-expanded="true"] {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
-}
-
-.trigger-value {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--ink);
-}
-
-.trigger-chevron {
-  color: var(--muted);
-  transition: transform 0.2s ease;
-  flex-shrink: 0;
-}
-
-.trigger-chevron.rotate {
-  transform: rotate(180deg);
-}
-
-.capture-dropdown-menu {
-  position: absolute;
-  top: calc(100% + 5px);
-  left: 0;
-  right: 0;
-  z-index: 60;
-  max-height: 220px;
-  overflow-y: auto;
-  padding: 5px;
-  background: var(--raised);
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  box-shadow: 0 10px 25px #00000025;
-  list-style: none;
-  margin: 0;
-  animation: popoverIn 0.15s ease-out;
-}
-
-.capture-dropdown-item {
-  min-height: 40px;
-  padding: 8px 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-radius: 4px;
-  font-size: 13px;
-  color: var(--ink);
-  cursor: pointer;
-  user-select: none;
-  transition: background 0.12s, color 0.12s;
-}
-
-.capture-dropdown-item:hover,
-.capture-dropdown-item:focus-visible {
-  background: var(--hover);
-  outline: none;
-}
-
-.capture-dropdown-item.selected {
-  font-weight: 600;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-}
-
-.capture-dropdown-item.selected svg {
-  color: var(--accent);
 }
 
 .capture-note {
@@ -7981,13 +7847,6 @@ html.dark .vault-sync-toast-icon.danger {
   .setting-row:has(> [role="switch"]) {
     flex-direction: row;
     align-items: center;
-  }
-
-  /* The buttons sit on the left here, so their menus open from the left too */
-  .settings-dropdown-menu {
-    left: 0;
-    right: auto;
-    max-width: calc(100vw - 36px);
   }
 
   .shortcut-row {

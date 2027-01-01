@@ -1,0 +1,177 @@
+.wrap {
+  position: relative;
+  max-width: 100%;
+}
+
+.wide,
+.wide .trigger {
+  width: 100%;
+}
+
+.trigger {
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 12px 0 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--glass-field);
+  box-shadow: var(--glass-rim);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+.trigger:hover {
+  background: var(--glass-field-hover);
+}
+
+.trigger:active {
+  transform: scale(0.97);
+}
+
+.trigger[aria-expanded="true"] {
+  box-shadow: var(--glass-rim), 0 0 0 2px var(--accent);
+}
+
+.value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.arrows,
+.option svg {
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.arrows {
+  color: var(--muted);
+}
+
+/* Without the top layer it opens under the button */
+.list {
+  position: absolute;
+  z-index: 60;
+  inset: calc(100% + 8px) auto auto 0;
+  width: max-content;
+  min-width: 190px;
+  max-width: min(340px, calc(100vw - 20px));
+  max-height: 410px;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--faint) transparent;
+  border: 0;
+  border-radius: 22px;
+  background: var(--glass-sheet);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+  box-shadow: var(--glass-rim), 0 16px 40px -10px rgba(41, 36, 31, 0.34);
+  color: var(--ink);
+  list-style: none;
+  animation: open 0.3s cubic-bezier(0.34, 1.3, 0.64, 1);
+}
+
+.list:popover-open {
+  position: fixed;
+  inset: 0 auto auto 0;
+}
+
+@keyframes open {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+}
+
+.option {
+  min-height: 40px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  border-radius: 16px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.option span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.option svg {
+  visibility: hidden;
+}
+
+.option[data-active] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.option[aria-selected="true"] {
+  font-weight: 600;
+}
+
+.option[aria-selected="true"] svg {
+  color: var(--accent);
+  visibility: visible;
+}
+
+@media (pointer: coarse) {
+  .option {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trigger {
+    transition: none;
+  }
+
+  .trigger:active {
+    transform: none;
+  }
+
+  .list {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .list {
+    background: var(--raised);
+  }
+}
+
+@media (forced-colors: active) {
+  .trigger,
+  .list {
+    border: 1px solid ButtonText;
+  }
+
+  .option[data-active] {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}

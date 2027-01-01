@@ -62,7 +62,7 @@ export function TopNav({
         </div>
       </div>
 
-      <button className="global-search" onClick={onSearch} aria-label="Search library">
+      <button className="global-search glass-field" onClick={onSearch} aria-label="Search library">
         <Icon name="search" />
         <span>Search your library...</span>
         <kbd>⌘ K</kbd>

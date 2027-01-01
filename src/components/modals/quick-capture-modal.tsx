@@ -7,6 +7,7 @@ import { FigmaResource, CollectionItem } from "@/data/figmaResources";
 import { type Session } from "@supabase/supabase-js";
 import { NormalizedMetadata } from "@/lib/metadata/types";
 import { linkNotice } from "@/lib/metadata/link-notice";
+import { GlassSelect } from "@/components/ui/glass-select";
 
 export const CANONICAL_CATEGORIES = [
   "Frontend",
@@ -145,13 +146,7 @@ export function QuickCaptureModal({
   const [extractionWarning, setExtractionWarning] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
-  const [isCategoryOpen, setIsCategoryOpen] = useState(false);
-  const [isStatusOpen, setIsStatusOpen] = useState(false);
-  const [isCollectionOpen, setIsCollectionOpen] = useState(false);
 
-  const categoryRef = useRef<HTMLDivElement>(null);
-  const statusRef = useRef<HTMLDivElement>(null);
-  const collectionRef = useRef<HTMLDivElement>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef<number>(0);
@@ -415,26 +410,6 @@ export function QuickCaptureModal({
     state,
   ]);
 
-  // Handle outside click to dismiss dropdowns
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      const target = event.target as Node;
-      if (categoryRef.current && !categoryRef.current.contains(target)) {
-        setIsCategoryOpen(false);
-      }
-      if (statusRef.current && !statusRef.current.contains(target)) {
-        setIsStatusOpen(false);
-      }
-      if (collectionRef.current && !collectionRef.current.contains(target)) {
-        setIsCollectionOpen(false);
-      }
-    }
-    if (isCategoryOpen || isStatusOpen || isCollectionOpen) {
-      document.addEventListener("mousedown", handleClickOutside);
-      return () => document.removeEventListener("mousedown", handleClickOutside);
-    }
-  }, [isCategoryOpen, isStatusOpen, isCollectionOpen]);
-
   // Background scroll lock and keyboard shortcuts
   useEffect(() => {
     if (!isOpen) return;
@@ -444,13 +419,6 @@ export function QuickCaptureModal({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (isCategoryOpen || isStatusOpen || isCollectionOpen) {
-          e.stopPropagation();
-          setIsCategoryOpen(false);
-          setIsStatusOpen(false);
-          setIsCollectionOpen(false);
-          return;
-        }
         onClose();
       }
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
@@ -465,7 +433,7 @@ export function QuickCaptureModal({
       document.body.style.overflow = originalOverflow;
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isOpen, onClose, url, state, handleSave, isCategoryOpen, isStatusOpen, isCollectionOpen]);
+  }, [isOpen, onClose, url, state, handleSave]);
 
   if (!isOpen) return null;
 
@@ -611,221 +579,54 @@ export function QuickCaptureModal({
               {/* Classification Row 1: Category & Status */}
               <div className="capture-fields">
                 {/* Category Dropdown */}
-                <div className="capture-field-group" ref={categoryRef}>
+                <div className="capture-field-group">
                   <label htmlFor="category-select-trigger" className="capture-field-label">
                     Category
                   </label>
-                  <div className="capture-dropdown-wrap">
-                    <button
-                      id="category-select-trigger"
-                      type="button"
-                      className="capture-dropdown-trigger"
-                      aria-haspopup="listbox"
-                      aria-expanded={isCategoryOpen}
-                      onClick={() => {
-                        setIsCategoryOpen((prev) => !prev);
-                        setIsStatusOpen(false);
-                        setIsCollectionOpen(false);
-                      }}
-                    >
-                      <span className="trigger-value">{category}</span>
-                      <Icon
-                        name="chevron"
-                        size={14}
-                        className={`trigger-chevron ${isCategoryOpen ? "rotate" : ""}`}
-                      />
-                    </button>
-
-                    {isCategoryOpen && (
-                      <ul
-                        className="capture-dropdown-menu"
-                        role="listbox"
-                        aria-label="Select Category"
-                      >
-                        {CANONICAL_CATEGORIES.map((cat) => {
-                          const isSelected = category === cat;
-                          return (
-                            <li
-                              key={cat}
-                              role="option"
-                              aria-selected={isSelected}
-                              tabIndex={0}
-                              className={`capture-dropdown-item ${isSelected ? "selected" : ""}`}
-                              onClick={() => {
-                                setCategory(cat);
-                                setIsCategoryOpen(false);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter" || e.key === " ") {
-                                  e.preventDefault();
-                                  setCategory(cat);
-                                  setIsCategoryOpen(false);
-                                }
-                              }}
-                            >
-                              <span>{cat}</span>
-                              {isSelected && <Icon name="check" size={14} />}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </div>
+                  <GlassSelect
+                    id="category-select-trigger"
+                    label="Category"
+                    wide
+                    value={category}
+                    options={CANONICAL_CATEGORIES.map((name) => ({ value: name, label: name }))}
+                    onChange={setCategory}
+                  />
                 </div>
 
                 {/* Status Dropdown */}
-                <div className="capture-field-group" ref={statusRef}>
+                <div className="capture-field-group">
                   <label htmlFor="status-select-trigger" className="capture-field-label">
                     Status
                   </label>
-                  <div className="capture-dropdown-wrap">
-                    <button
-                      id="status-select-trigger"
-                      type="button"
-                      className="capture-dropdown-trigger"
-                      aria-haspopup="listbox"
-                      aria-expanded={isStatusOpen}
-                      onClick={() => {
-                        setIsStatusOpen((prev) => !prev);
-                        setIsCategoryOpen(false);
-                        setIsCollectionOpen(false);
-                      }}
-                    >
-                      <span className="trigger-value">{currentStatusLabel}</span>
-                      <Icon
-                        name="chevron"
-                        size={14}
-                        className={`trigger-chevron ${isStatusOpen ? "rotate" : ""}`}
-                      />
-                    </button>
-
-                    {isStatusOpen && (
-                      <ul
-                        className="capture-dropdown-menu"
-                        role="listbox"
-                        aria-label="Select Status"
-                      >
-                        {CANONICAL_STATUSES.map((st) => {
-                          const isSelected = status === st.value;
-                          return (
-                            <li
-                              key={st.value}
-                              role="option"
-                              aria-selected={isSelected}
-                              tabIndex={0}
-                              className={`capture-dropdown-item ${isSelected ? "selected" : ""}`}
-                              onClick={() => {
-                                setStatus(st.value);
-                                setIsStatusOpen(false);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter" || e.key === " ") {
-                                  e.preventDefault();
-                                  setStatus(st.value);
-                                  setIsStatusOpen(false);
-                                }
-                              }}
-                            >
-                              <span>{st.label}</span>
-                              {isSelected && <Icon name="check" size={14} />}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </div>
+                  <GlassSelect
+                    id="status-select-trigger"
+                    label="Status"
+                    wide
+                    value={status}
+                    options={CANONICAL_STATUSES}
+                    onChange={setStatus}
+                  />
                 </div>
               </div>
 
               {/* Classification Row 2: Shelf (Collection) & Tags */}
               <div className="capture-fields">
                 {/* Collection Dropdown */}
-                <div className="capture-field-group" ref={collectionRef}>
+                <div className="capture-field-group">
                   <label htmlFor="collection-select-trigger" className="capture-field-label">
                     Shelf / Collection
                   </label>
-                  <div className="capture-dropdown-wrap">
-                    <button
-                      id="collection-select-trigger"
-                      type="button"
-                      className="capture-dropdown-trigger"
-                      aria-haspopup="listbox"
-                      aria-expanded={isCollectionOpen}
-                      onClick={() => {
-                        setIsCollectionOpen((prev) => !prev);
-                        setIsCategoryOpen(false);
-                        setIsStatusOpen(false);
-                      }}
-                    >
-                      <span className="trigger-value">
-                        {collection === "None" ? "None (Unassigned)" : collection}
-                      </span>
-                      <Icon
-                        name="chevron"
-                        size={14}
-                        className={`trigger-chevron ${isCollectionOpen ? "rotate" : ""}`}
-                      />
-                    </button>
-
-                    {isCollectionOpen && (
-                      <ul
-                        className="capture-dropdown-menu"
-                        role="listbox"
-                        aria-label="Select Shelf"
-                      >
-                        <li
-                          role="option"
-                          aria-selected={collection === "None"}
-                          tabIndex={0}
-                          className={`capture-dropdown-item ${
-                            collection === "None" ? "selected" : ""
-                          }`}
-                          onClick={() => {
-                            setCollection("None");
-                            setIsCollectionOpen(false);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              setCollection("None");
-                              setIsCollectionOpen(false);
-                            }
-                          }}
-                        >
-                          <span>None (Unassigned)</span>
-                          {collection === "None" && <Icon name="check" size={14} />}
-                        </li>
-                        {collections.map((col) => {
-                          const isSelected = collection === col.name;
-                          return (
-                            <li
-                              key={col.name}
-                              role="option"
-                              aria-selected={isSelected}
-                              tabIndex={0}
-                              className={`capture-dropdown-item ${
-                                isSelected ? "selected" : ""
-                              }`}
-                              onClick={() => {
-                                setCollection(col.name);
-                                setIsCollectionOpen(false);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter" || e.key === " ") {
-                                  e.preventDefault();
-                                  setCollection(col.name);
-                                  setIsCollectionOpen(false);
-                                }
-                              }}
-                            >
-                              <span>{col.name}</span>
-                              {isSelected && <Icon name="check" size={14} />}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </div>
+                  <GlassSelect
+                    id="collection-select-trigger"
+                    label="Shelf / Collection"
+                    wide
+                    value={collection}
+                    options={[
+                      { value: "None", label: "None (Unassigned)" },
+                      ...collections.map(({ name }) => ({ value: name, label: name })),
+                    ]}
+                    onChange={setCollection}
+                  />
                 </div>
 
                 {/* Tags Input */}

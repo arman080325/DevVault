@@ -337,9 +337,9 @@ async function runTestSuite() {
     await sleep(300);
 
     const catMenuMetrics = await client.eval(`(() => {
-      const menu = document.querySelector('.capture-dropdown-menu');
+      const menu = document.querySelector('[role="listbox"]');
       if (!menu) return { open: false };
-      const items = Array.from(menu.querySelectorAll('.capture-dropdown-item')).map(i => i.textContent.trim());
+      const items = Array.from(menu.querySelectorAll('[role="option"]')).map(i => i.textContent.trim());
       const rect = menu.getBoundingClientRect();
       return {
         open: true,
@@ -363,14 +363,14 @@ async function runTestSuite() {
 
     // Select "Cybersecurity"
     await client.eval(`(() => {
-      const items = Array.from(document.querySelectorAll('.capture-dropdown-item'));
+      const items = Array.from(document.querySelectorAll('[role="option"]'));
       const cyber = items.find(i => i.textContent.includes('Cybersecurity'));
       if (cyber) cyber.click();
     })()`);
     await sleep(300);
 
     const catUpdated = await client.eval(`(() => {
-      const menu = document.querySelector('.capture-dropdown-menu');
+      const menu = document.querySelector('[role="listbox"]');
       const catTrigger = document.querySelector('#category-select-trigger');
       return {
         menuClosed: !menu,
@@ -390,9 +390,9 @@ async function runTestSuite() {
     await sleep(300);
 
     const statusMenuMetrics = await client.eval(`(() => {
-      const menu = document.querySelector('.capture-dropdown-menu');
+      const menu = document.querySelector('[role="listbox"]');
       if (!menu) return { open: false };
-      const items = Array.from(menu.querySelectorAll('.capture-dropdown-item')).map(i => i.textContent.trim());
+      const items = Array.from(menu.querySelectorAll('[role="option"]')).map(i => i.textContent.trim());
       return {
         open: true,
         itemCount: items.length,
@@ -413,14 +413,14 @@ async function runTestSuite() {
 
     // Select "Exploring"
     await client.eval(`(() => {
-      const items = Array.from(document.querySelectorAll('.capture-dropdown-item'));
+      const items = Array.from(document.querySelectorAll('[role="option"]'));
       const exploring = items.find(i => i.textContent.includes('Exploring'));
       if (exploring) exploring.click();
     })()`);
     await sleep(300);
 
     const statusUpdated = await client.eval(`(() => {
-      const menu = document.querySelector('.capture-dropdown-menu');
+      const menu = document.querySelector('[role="listbox"]');
       const statusTrigger = document.querySelector('#status-select-trigger');
       return {
         menuClosed: !menu,

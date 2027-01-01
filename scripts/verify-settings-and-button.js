@@ -327,11 +327,11 @@ async function runTestSuite() {
     await sleep(300);
 
     // Open default status dropdown
-    await client.eval(`document.querySelector('.setting-row .select-button')?.click()`);
+    await client.eval(`document.querySelector('.setting-row [role="combobox"]')?.click()`);
     await sleep(250);
 
     const dropdownCheck = await client.eval(`(() => {
-      const menu = document.querySelector('.settings-dropdown-menu');
+      const menu = document.querySelector('[role="listbox"]');
       const items = menu ? Array.from(menu.querySelectorAll('li')).map(l => l.textContent.trim()) : [];
       return {
         open: Boolean(menu),
@@ -348,13 +348,13 @@ async function runTestSuite() {
 
     // Select "Exploring"
     await client.eval(`(() => {
-      const items = Array.from(document.querySelectorAll('.settings-dropdown-menu li'));
+      const items = Array.from(document.querySelectorAll('[role="option"]'));
       const exp = items.find(i => i.textContent.includes('Exploring'));
       if (exp) exp.click();
     })()`);
     await sleep(200);
 
-    const updatedStatus = await client.eval(`document.querySelector('.setting-row .select-button')?.textContent?.trim()`);
+    const updatedStatus = await client.eval(`document.querySelector('.setting-row [role="combobox"]')?.textContent?.trim()`);
     record(
       "Capture Tab",
       "Default Status Selection Updates Reactively",

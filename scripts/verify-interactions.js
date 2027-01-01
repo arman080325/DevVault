@@ -513,9 +513,9 @@ async function runTestSuite() {
     record("Flow E: Settings", "Profile Name Saved Reactively", profileSaved === "DevVault Architect");
 
     // Default Status cycle
-    await client.eval(`document.querySelector('.select-button')?.click()`);
+    await client.eval(`document.querySelector('[role="combobox"]')?.click()`);
     await sleep(200);
-    const statusCycled = await client.eval(`document.querySelector('.select-button')?.innerText`);
+    const statusCycled = await client.eval(`document.querySelector('[role="combobox"]')?.innerText`);
     record("Flow E: Settings", "Default Status Cycled", statusCycled.includes("Exploring"));
 
     // Data Export
