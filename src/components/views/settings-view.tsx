@@ -3,6 +3,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { Icon, IconName } from "@/components/shared/icon";
+import { GlassSelect, toOptions } from "@/components/ui/glass-select";
 import { GlassSwitch } from "@/components/ui/glass-switch";
 import { IconCamera } from "@tabler/icons-react";
 import { type UserProfile } from "@/components/layout/sidebar";
@@ -59,6 +60,7 @@ interface SettingsViewProps {
 }
 
 const CANONICAL_STATUSES = ["To explore", "Exploring", "Completed"] as const;
+const DIGEST_TIMES = ["Sunday morning (9:00 AM)", "Monday morning (8:00 AM)", "Friday evening (6:00 PM)"];
 const CANONICAL_CATEGORIES = [
   "Frontend",
   "Backend",
@@ -154,13 +156,10 @@ export function SettingsView({
   const [duplicateWarning, setDuplicateWarning] = useState(true);
 
   // Dropdown Open States
-  const [isStatusOpen, setIsStatusOpen] = useState(false);
-  const [isCategoryOpen, setIsCategoryOpen] = useState(false);
-  const [isDigestScheduleOpen, setIsDigestScheduleOpen] = useState(false);
 
   // Notifications State
   const [weeklyDigest, setWeeklyDigest] = useState(true);
-  const [digestSchedule, setDigestSchedule] = useState("Sunday morning (9:00 AM)");
+  const [digestSchedule, setDigestSchedule] = useState(DIGEST_TIMES[0]);
   const [notificationPermission, setNotificationPermission] = useState<string>("default");
 
   // Backup file
@@ -981,45 +980,18 @@ export function SettingsView({
                   <b>Default status</b>
                   <small>The status a new link starts with.</small>
                 </div>
-                <div className="settings-dropdown-wrap">
-                  <button
-                    type="button"
-                    className="select-button"
-                    onClick={() => {
-                      setIsStatusOpen((p) => !p);
-                      setIsCategoryOpen(false);
-                    }}
-                    aria-haspopup="listbox"
-                    aria-expanded={isStatusOpen}
-                  >
-                    <span>{defaultStatus}</span>
-                    <Icon name="chevron" size={13} className={isStatusOpen ? "rotate-chevron" : ""} />
-                  </button>
-
-                  {isStatusOpen && (
-                    <ul className="settings-dropdown-menu" role="listbox">
-                      {CANONICAL_STATUSES.map((st) => (
-                        <li
-                          key={st}
-                          role="option"
-                          aria-selected={defaultStatus === st}
-                          className={defaultStatus === st ? "selected" : ""}
-                          onClick={() => {
-                            setDefaultStatus(st);
-                            setIsStatusOpen(false);
-                            try {
-                              localStorage.setItem("devvault-default-status", st);
-                            } catch {}
-                            onToast?.(`Default status set to "${st}"`);
-                          }}
-                        >
-                          <span>{st}</span>
-                          {defaultStatus === st && <Icon name="check" size={13} />}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+                <GlassSelect
+                  value={defaultStatus}
+                  options={toOptions(CANONICAL_STATUSES)}
+                  label="Default status"
+                  onChange={(next) => {
+                    setDefaultStatus(next);
+                    try {
+                      localStorage.setItem("devvault-default-status", next);
+                    } catch {}
+                    onToast?.(`Default status set to "${next}"`);
+                  }}
+                />
               </div>
 
               {/* Default Category Shelf Dropdown */}
@@ -1028,45 +1000,18 @@ export function SettingsView({
                   <b>Default category</b>
                   <small>The category a new link starts with.</small>
                 </div>
-                <div className="settings-dropdown-wrap">
-                  <button
-                    type="button"
-                    className="select-button"
-                    onClick={() => {
-                      setIsCategoryOpen((p) => !p);
-                      setIsStatusOpen(false);
-                    }}
-                    aria-haspopup="listbox"
-                    aria-expanded={isCategoryOpen}
-                  >
-                    <span>{defaultCategory}</span>
-                    <Icon name="chevron" size={13} className={isCategoryOpen ? "rotate-chevron" : ""} />
-                  </button>
-
-                  {isCategoryOpen && (
-                    <ul className="settings-dropdown-menu" role="listbox">
-                      {CANONICAL_CATEGORIES.map((cat) => (
-                        <li
-                          key={cat}
-                          role="option"
-                          aria-selected={defaultCategory === cat}
-                          className={defaultCategory === cat ? "selected" : ""}
-                          onClick={() => {
-                            setDefaultCategory(cat);
-                            setIsCategoryOpen(false);
-                            try {
-                              localStorage.setItem("devvault-default-category", cat);
-                            } catch {}
-                            onToast?.(`Default category set to "${cat}"`);
-                          }}
-                        >
-                          <span>{cat}</span>
-                          {defaultCategory === cat && <Icon name="check" size={13} />}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+                <GlassSelect
+                  value={defaultCategory}
+                  options={toOptions(CANONICAL_CATEGORIES)}
+                  label="Default category"
+                  onChange={(next) => {
+                    setDefaultCategory(next);
+                    try {
+                      localStorage.setItem("devvault-default-category", next);
+                    } catch {}
+                    onToast?.(`Default category set to "${next}"`);
+                  }}
+                />
               </div>
 
               {/* Smart Auto-Tagging */}
@@ -1146,46 +1091,18 @@ export function SettingsView({
                   <b>Digest schedule & delivery time</b>
                   <small>Preferred window to receive your unread exploration queue.</small>
                 </div>
-                <div className="settings-dropdown-wrap">
-                  <button
-                    type="button"
-                    className="select-button"
-                    onClick={() => setIsDigestScheduleOpen((p) => !p)}
-                    aria-haspopup="listbox"
-                    aria-expanded={isDigestScheduleOpen}
-                  >
-                    <span>{digestSchedule}</span>
-                    <Icon name="chevron" size={13} className={isDigestScheduleOpen ? "rotate-chevron" : ""} />
-                  </button>
-
-                  {isDigestScheduleOpen && (
-                    <ul className="settings-dropdown-menu" role="listbox">
-                      {[
-                        "Sunday morning (9:00 AM)",
-                        "Monday morning (8:00 AM)",
-                        "Friday evening (6:00 PM)",
-                      ].map((sch) => (
-                        <li
-                          key={sch}
-                          role="option"
-                          aria-selected={digestSchedule === sch}
-                          className={digestSchedule === sch ? "selected" : ""}
-                          onClick={() => {
-                            setDigestSchedule(sch);
-                            setIsDigestScheduleOpen(false);
-                            try {
-                              localStorage.setItem("devvault-digest-schedule", sch);
-                            } catch {}
-                            onToast?.(`Digest schedule updated to ${sch}`);
-                          }}
-                        >
-                          <span>{sch}</span>
-                          {digestSchedule === sch && <Icon name="check" size={13} />}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+                <GlassSelect
+                  value={digestSchedule}
+                  options={toOptions(DIGEST_TIMES)}
+                  label="Digest schedule and delivery time"
+                  onChange={(next) => {
+                    setDigestSchedule(next);
+                    try {
+                      localStorage.setItem("devvault-digest-schedule", next);
+                    } catch {}
+                    onToast?.(`Digest schedule updated to ${next}`);
+                  }}
+                />
               </div>
 
               {/* Desktop Browser Notifications */}

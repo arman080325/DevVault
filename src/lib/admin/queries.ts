@@ -1177,6 +1177,14 @@ export async function listAdminAuditLog(
     throw new Error("Failed to query admin_audit_log.");
   }
 
+  // Entries keep the name from the sign-in. The list shows the name people use in DevVault now
+  const actorIds = [...new Set(rows.flatMap((e) => (e.actor_id ? [e.actor_id] : [])))];
+  const { data: profiles } = actorIds.length
+    ? await adminSupabase.from("profiles").select("id, full_name").in("id", actorIds)
+    : { data: null };
+  const names = new Map((profiles ?? []).map((p) => [p.id, p.full_name?.trim()]));
+  rows = rows.map((e) => ({ ...e, actor_name: names.get(e.actor_id ?? "") || e.actor_name }));
+
   const needle = (filters.q || "").trim().toLowerCase();
   const entries = rows.filter((e) => {
     if (!needle) return true;

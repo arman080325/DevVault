@@ -21,6 +21,7 @@ import { useFeatureFlag } from "@/lib/ops/runtime-config";
 import { SavedViewsDropdown } from "@/components/library/saved-views-dropdown";
 import { LibraryHowItWorksCta } from "@/components/views/library-how-it-works-cta";
 import ctaStyles from "@/components/views/library-how-it-works-cta.module.css";
+import { GlassSelect, toOptions } from "@/components/ui/glass-select";
 
 type ViewMode = "grid" | "list";
 type SortOption = AdvancedSortOption;
@@ -738,7 +739,7 @@ export function LibraryView({
       </header>
 
       {/* Search Bar */}
-      <div className={`library-search ${isSearching ? "is-loading" : ""}`}>
+      <div className={`library-search glass-field ${isSearching ? "is-loading" : ""}`}>
         <Icon name="search" />
         <input
           value={query}
@@ -971,18 +972,13 @@ export function LibraryView({
                   {/* Collection Section */}
                   <div className="filter-section">
                     <label className="filter-section-label">Collection</label>
-                    <select
-                      className="filter-select"
+                    <GlassSelect
+                      wide
+                      label="Filter by collection"
                       value={selectedCollection}
-                      onChange={(e) => handleCollectionChange(e.target.value)}
-                      aria-label="Filter by collection"
-                    >
-                      {availableCollections.map((col) => (
-                        <option key={col} value={col}>
-                          {col === "All" ? "All Collections" : col}
-                        </option>
-                      ))}
-                    </select>
+                      options={toOptions(availableCollections, (name) => (name === "All" ? "All Collections" : name))}
+                      onChange={handleCollectionChange}
+                    />
                   </div>
 
                   {/* Tags Section (Multi-select AND) */}

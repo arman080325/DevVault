@@ -103,13 +103,11 @@ test("23: the full logo stays, and Sign In gets smaller to make room", () => {
   }
 });
 
-test("51: settings menus open from the left on phones", () => {
-  for (const width of PHONES) {
-    const phone = rulesAt(width, ".settings-dropdown-menu").pop();
-    assert.match(phone, /left:\s*0/, `${width}px`);
-    assert.match(phone, /right:\s*auto/, `${width}px`);
-  }
-  assert.doesNotMatch(rulesAt(1280, ".settings-dropdown-menu").pop(), /left:\s*0/);
+test("51: dropdown lists stay on the screen on phones", () => {
+  const select = read("src/components/ui/glass-select.tsx");
+  assert.match(select, /Math\.max\(EDGE, Math\.min\(left, window\.innerWidth - menu\.offsetWidth - EDGE\)\)/);
+  const styles = read("src/components/ui/glass-select.module.css");
+  assert.match(styles, /max-width: min\(340px, calc\(100vw - 20px\)\);/);
 });
 
 test("50: people never see the extractor's own diagnostics", () => {

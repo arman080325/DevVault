@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { useAdminToast } from "@/components/admin/admin-toast";
+import { GlassSelect, toOptions } from "@/components/ui/glass-select";
 
 async function send(payload: Record<string, unknown>) {
   try {
@@ -55,14 +56,16 @@ export function BackupCheckForm({ onSaved }: { onSaved: () => void }) {
   return (
     <form onSubmit={save} className="mb-4 space-y-2">
       <div className="flex flex-wrap items-end gap-2">
-        <label className="min-w-[200px] flex-1 space-y-1 text-[13px]">
+        <div className="min-w-[200px] flex-1 space-y-1 text-[13px]">
           <span className="font-medium">What you found in GitHub Actions</span>
-          <select value={result} onChange={(e) => setResult(e.target.value as keyof typeof RESULTS)} className="w-full">
-            {Object.entries(RESULTS).map(([id, r]) => (
-              <option key={id} value={id}>{r.label}</option>
-            ))}
-          </select>
-        </label>
+          <GlassSelect
+            wide
+            label="What you found in GitHub Actions"
+            value={result}
+            onChange={setResult}
+            options={toOptions(Object.keys(RESULTS) as Array<keyof typeof RESULTS>, (id) => RESULTS[id].label)}
+          />
+        </div>
         <button type="submit" disabled={saving} className="v2-btn solid tall">
           {saving ? "Saving…" : "Record check"}
         </button>

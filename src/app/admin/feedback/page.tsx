@@ -12,6 +12,7 @@ import { FeedbackHurtMap } from "@/components/admin/feedback-hurt-map";
 import { FlipGroup } from "@/components/admin/admin-effects";
 import { FEEDBACK_CATEGORIES, feedbackCategoryLabel } from "@/lib/beta/feedback-categories";
 import { useAdminToast } from "@/components/admin/admin-toast";
+import { GlassSelect, toOptions } from "@/components/ui/glass-select";
 
 interface FeedbackRow {
   id: string;
@@ -60,6 +61,7 @@ interface FeedbackDetail {
 }
 
 const STATUSES = ["new", "triaged", "in_progress", "resolved", "wont_fix"] as const;
+const statusLabel = (status: string) => status.replace("_", " ");
 const SEVERITIES = ["low", "medium", "high", "critical"] as const;
 
 /** Fields that one press of Undo can put back, with what to call them. */
@@ -432,46 +434,31 @@ export default function AdminFeedbackPage() {
             className="h-9 w-full rounded-md border border-[var(--rule)] bg-[var(--surface)] pl-8 pr-3 text-xs outline-none focus:border-[var(--accent)]"
           />
         </div>
-        <select
+        <GlassSelect
+          label="Filter by status"
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          aria-label="Filter by status"
-          className="h-9 rounded-md border border-[var(--rule)] bg-[var(--surface)] px-2.5 text-xs"
-        >
-          <option value="all">All statuses</option>
-          <option value="open">Open only</option>
-          {STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {s.replace("_", " ")}
-            </option>
-          ))}
-        </select>
-        <select
+          onChange={setStatusFilter}
+          options={[
+            { value: "all", label: "All statuses" },
+            { value: "open", label: "Open only" },
+            ...toOptions(STATUSES, statusLabel),
+          ]}
+        />
+        <GlassSelect
+          label="Filter by severity"
           value={severityFilter}
-          onChange={(e) => setSeverityFilter(e.target.value)}
-          aria-label="Filter by severity"
-          className="h-9 rounded-md border border-[var(--rule)] bg-[var(--surface)] px-2.5 text-xs"
-        >
-          <option value="">All severities</option>
-          {SEVERITIES.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
-        <select
+          onChange={setSeverityFilter}
+          options={[{ value: "", label: "All severities" }, ...toOptions(SEVERITIES)]}
+        />
+        <GlassSelect
+          label="Filter by category"
           value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-          aria-label="Filter by category"
-          className="h-9 rounded-md border border-[var(--rule)] bg-[var(--surface)] px-2.5 text-xs"
-        >
-          <option value="">All categories</option>
-          {FEEDBACK_CATEGORIES.map((c) => (
-            <option key={c} value={c}>
-              {feedbackCategoryLabel(c)}
-            </option>
-          ))}
-        </select>
+          onChange={setCategoryFilter}
+          options={[
+            { value: "", label: "All categories" },
+            ...toOptions(FEEDBACK_CATEGORIES, (category) => feedbackCategoryLabel(category)),
+          ]}
+        />
       </div>
 
       <ErrorNote message={error} onRetry={loadList} />
@@ -575,87 +562,72 @@ export default function AdminFeedbackPage() {
                 </p>
 
                 <div className="grid grid-cols-2 gap-2 text-xs">
-                  <label className="space-y-1">
+                  <div className="space-y-1">
                     <span className="text-[var(--muted)]">Status</span>
-                    <select
+                    <GlassSelect
+                      wide
+                      label="Status"
                       value={detail.feedback.status}
                       disabled={saving}
-                      onChange={(e) => updateReport({ status: e.target.value })}
-                      className="h-9 w-full rounded-md border border-[var(--rule)] bg-[var(--canvas)] px-2"
-                    >
-                      {STATUSES.map((s) => (
-                        <option key={s} value={s}>
-                          {s.replace("_", " ")}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="space-y-1">
+                      onChange={(status) => updateReport({ status })}
+                      options={toOptions(STATUSES, statusLabel)}
+                    />
+                  </div>
+                  <div className="space-y-1">
                     <span className="text-[var(--muted)]">Severity</span>
-                    <select
+                    <GlassSelect
+                      wide
+                      label="Severity"
                       value={detail.feedback.severity}
                       disabled={saving}
-                      onChange={(e) => updateReport({ severity: e.target.value })}
-                      className="h-9 w-full rounded-md border border-[var(--rule)] bg-[var(--canvas)] px-2"
-                    >
-                      {SEVERITIES.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="space-y-1">
+                      onChange={(severity) => updateReport({ severity })}
+                      options={toOptions(SEVERITIES)}
+                    />
+                  </div>
+                  <div className="space-y-1">
                     <span className="text-[var(--muted)]">Category</span>
-                    <select
+                    <GlassSelect
+                      wide
+                      label="Category"
                       value={detail.feedback.category}
                       disabled={saving}
-                      onChange={(e) => updateReport({ category: e.target.value })}
-                      className="h-9 w-full rounded-md border border-[var(--rule)] bg-[var(--canvas)] px-2"
-                    >
-                      {FEEDBACK_CATEGORIES.map((c) => (
-                        <option key={c} value={c}>
-                          {feedbackCategoryLabel(c, detail.feedback.custom_category)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="space-y-1">
+                      onChange={(category) => updateReport({ category })}
+                      options={toOptions(FEEDBACK_CATEGORIES, (category) =>
+                        feedbackCategoryLabel(category, detail.feedback.custom_category)
+                      )}
+                    />
+                  </div>
+                  <div className="space-y-1">
                     <span className="text-[var(--muted)]">Assignee</span>
-                    <select
+                    <GlassSelect
+                      wide
+                      label="Assignee"
                       value={detail.feedback.assignee_id || ""}
                       disabled={saving}
-                      onChange={(e) =>
-                        updateReport({ assigneeId: e.target.value || null })
-                      }
-                      className="h-9 w-full rounded-md border border-[var(--rule)] bg-[var(--canvas)] px-2"
-                    >
-                      <option value="">Unassigned</option>
-                      {(detail.admins || []).map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="col-span-2 space-y-1">
+                      onChange={(id) => updateReport({ assigneeId: id || null })}
+                      options={[
+                        { value: "", label: "Unassigned" },
+                        ...(detail.admins || []).map(({ id, name }) => ({ value: id, label: name })),
+                      ]}
+                    />
+                  </div>
+                  <div className="col-span-2 space-y-1">
                     <span className="text-[var(--muted)]">Duplicate of</span>
-                    <select
+                    <GlassSelect
+                      wide
+                      label="Duplicate of"
                       value={detail.feedback.duplicate_of || ""}
                       disabled={saving}
-                      onChange={(e) =>
-                        updateReport({ duplicateOf: e.target.value || null })
-                      }
-                      className="h-9 w-full rounded-md border border-[var(--rule)] bg-[var(--canvas)] px-2"
-                    >
-                      <option value="">Not a duplicate</option>
-                      {(detail.duplicate_candidates || []).map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.title} ({c.status})
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      onChange={(id) => updateReport({ duplicateOf: id || null })}
+                      options={[
+                        { value: "", label: "Not a duplicate" },
+                        ...(detail.duplicate_candidates || []).map((report) => ({
+                          value: report.id,
+                          label: `${report.title} (${report.status})`,
+                        })),
+                      ]}
+                    />
+                  </div>
                 </div>
 
                 <div className="rounded-md border border-[var(--rule)] bg-[color:color-mix(in_srgb,var(--sunken)_40%,transparent)] p-2.5 font-mono text-[11px] text-[var(--muted)]">
