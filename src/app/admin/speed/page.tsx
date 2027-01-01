@@ -11,6 +11,7 @@ import {
   SourceNote,
   useAdminData,
 } from "@/components/admin/admin-page";
+import { ProgressRing } from "@/components/admin/progress-ring";
 import { SpeedRace } from "@/components/admin/speed-race";
 import type { SpeedReport } from "@/lib/admin/speed";
 import { formatSpeed, SPEED_GOALS } from "@/lib/admin/speed-goals";
@@ -83,7 +84,20 @@ export default function AdminSpeedPage() {
           <SpeedRace screens={mine} />
 
           {mine.length > 0 && (
-            <Section title="Against the goals" sub="Goals: something shows within 1.8 s, main content within 2.5 s, a tap is answered within 200 ms, and the layout moves by less than 0.1">
+            <Section
+              title="Against the goals"
+              sub="Goals: something shows within 1.8 s, main content within 2.5 s, a tap is answered within 200 ms, and the layout moves by less than 0.1"
+              tools={
+                measured.length > 0 ? (
+                  <ProgressRing
+                    value={measured.length - misses.length}
+                    max={measured.length}
+                    label="Screens that meet every goal"
+                    caption="Fast enough"
+                  />
+                ) : undefined
+              }
+            >
               <DataTable
                 caption="Speed of each screen against the goals"
                 head={[

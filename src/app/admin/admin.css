@@ -2236,6 +2236,19 @@
 .v2-figs dt { font-size: 13px; color: var(--muted); }
 .v2-figs dd { font-size: 27px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.3; font-variant-numeric: tabular-nums; }
 .v2-figs small { font-size: 13px; color: var(--muted); }
+.v2-figs .share { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; column-gap: 14px; }
+.v2-figs .share dt { grid-column: 2; align-self: end; }
+.v2-figs .share dd { display: flex; grid-column: 1; grid-row: 1 / span 2; }
+.v2-figs .share > small { grid-column: 2; }
+
+/* A share of a total. The number keeps the text colour, so it reads the same whatever the ring says. */
+.v2-ring { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; flex-shrink: 0; letter-spacing: 0; line-height: 1.3; }
+.v2-ring > span { position: relative; display: block; width: 72px; height: 72px; }
+.v2-ring svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); }
+.v2-ring circle { fill: none; stroke-width: 9; transition: stroke-dasharray 1s ease, stroke-dashoffset 1s ease, stroke 300ms ease, opacity 200ms ease; }
+.v2-ring .rest { stroke: var(--rule); stroke-linecap: round; }
+.v2-ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 17px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.v2-ring > small { font-size: 12px; font-weight: 400; color: var(--muted); }
 
 .v2-table { overflow-x: auto; }
 .v2-table table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
@@ -2372,6 +2385,10 @@
 @media (max-width: 720px) {
   .v2-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 0; }
   .v2-figs > div:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .v2-figs > div { padding-right: 12px; }
+  .v2-figs .share { grid-template-columns: minmax(0, 1fr); }
+  .v2-figs .share :is(dt, dd, small) { grid-column: 1; grid-row: auto; }
+  .v2-figs .share dd { margin: 8px 0; }
   .v2-picks button { min-height: 44px; }
   .v2-trace li { grid-template-columns: 18px minmax(0, 1fr) 58px; padding: 10px 0; }
   .v2-trace .lane { grid-column: 2 / -1; grid-row: 2; }

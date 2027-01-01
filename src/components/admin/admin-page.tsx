@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, RotateCcw } from "lucide-react";
 import { PlayOnce } from "@/components/admin/admin-effects";
+import { ProgressRing } from "@/components/admin/progress-ring";
 import type { TelemetryStatus } from "@/lib/admin/telemetry";
 
 /** What to say when a request failed. The browser's own words ("Failed to fetch") help nobody. */
@@ -187,15 +188,25 @@ export function Section({
 export function Figures({
   items,
 }: {
-  items: Array<{ label: string; value: React.ReactNode; note: string }>;
+  /** With `of`, the figure is the share of that total and is drawn as a ring. */
+  items: Array<
+    | { label: string; value: React.ReactNode; note: string; of?: undefined }
+    | { label: string; value: number; of: number; tone?: string; note: string }
+  >;
 }) {
   return (
     <dl className="v2-figs">
-      {items.map(({ label, value, note }) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{value}</dd>
-          <small>{note}</small>
+      {items.map((item) => (
+        <div key={item.label} className={item.of === undefined ? undefined : "share"}>
+          <dt>{item.label}</dt>
+          <dd>
+            {item.of === undefined ? (
+              item.value
+            ) : (
+              <ProgressRing value={item.value} max={item.of} label={item.label} tone={item.tone} />
+            )}
+          </dd>
+          <small>{item.note}</small>
         </div>
       ))}
     </dl>

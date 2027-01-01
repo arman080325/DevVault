@@ -8,6 +8,7 @@ import { ArrowRight } from "lucide-react";
 import { ErrorNote, loadErrorText } from "@/components/admin/admin-page";
 import { CountUp } from "@/components/admin/admin-effects";
 import { FindingPicture } from "@/components/admin/finding-picture";
+import { ProgressRing } from "@/components/admin/progress-ring";
 import type { AdminOverviewData } from "@/lib/admin/queries";
 import {
   BetaFunnelRiver,
@@ -90,7 +91,7 @@ export default function AdminOverviewPage() {
       <ErrorNote message={error} onRetry={() => setAttempt((n) => n + 1)} />
 
       {loading && !data && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
             <div
               key={i}
@@ -108,7 +109,7 @@ export default function AdminOverviewPage() {
 
       {data && (
         <>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <div className="v2-glass-card">
               <p className="text-xs font-medium text-[var(--muted)]">Registered users</p>
               <p className="mt-1 font-mono text-2xl font-medium text-[var(--ink)]">
@@ -118,14 +119,24 @@ export default function AdminOverviewPage() {
                 {data.kpis.totalCollections} collections total
               </p>
             </div>
-            <div className="v2-glass-card">
-              <p className="text-xs font-medium text-[var(--muted)]">Active beta testers</p>
-              <p className="mt-1 font-mono text-2xl font-medium text-[var(--ink)]">
-                <CountUp value={data.kpis.activeTesters} />
-              </p>
-              <p className="mt-1 text-xs text-[var(--muted)]">
-                {data.kpis.invitedTesters} awaiting activation
-              </p>
+            <div className="v2-glass-card flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-[var(--muted)]">Active beta testers</p>
+                <p className="mt-1 font-mono text-2xl font-medium text-[var(--ink)]">
+                  <CountUp value={data.kpis.activeTesters} />
+                </p>
+                <p className="mt-1 text-xs text-[var(--muted)]">
+                  {data.kpis.invitedTesters} awaiting activation
+                </p>
+              </div>
+              {data.kpis.activeTesters + data.kpis.invitedTesters > 0 && (
+                <ProgressRing
+                  value={data.kpis.activeTesters}
+                  max={data.kpis.activeTesters + data.kpis.invitedTesters}
+                  label="Invited testers who joined"
+                  caption="Joined"
+                />
+              )}
             </div>
             <div className="v2-glass-card">
               <p className="text-xs font-medium text-[var(--muted)]">
@@ -136,15 +147,25 @@ export default function AdminOverviewPage() {
               </p>
               <Sparkline points={data.dailyCaptures} />
             </div>
-            <div className="v2-glass-card">
-              <p className="text-xs font-medium text-[var(--muted)]">Open feedback</p>
-              <p className="mt-1 font-mono text-2xl font-medium text-[var(--ink)]">
-                <CountUp value={data.kpis.openFeedback} />
-              </p>
-              <p className="mt-1 text-xs text-[var(--muted)]">
-                {data.kpis.criticalOpen} critical · {data.kpis.highOpen} high ·{" "}
-                {data.kpis.resolvedFeedback} closed
-              </p>
+            <div className="v2-glass-card flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-[var(--muted)]">Open feedback</p>
+                <p className="mt-1 font-mono text-2xl font-medium text-[var(--ink)]">
+                  <CountUp value={data.kpis.openFeedback} />
+                </p>
+                <p className="mt-1 text-xs text-[var(--muted)]">
+                  {data.kpis.criticalOpen} critical · {data.kpis.highOpen} high ·{" "}
+                  {data.kpis.resolvedFeedback} closed
+                </p>
+              </div>
+              {data.kpis.openFeedback + data.kpis.resolvedFeedback > 0 && (
+                <ProgressRing
+                  value={data.kpis.resolvedFeedback}
+                  max={data.kpis.openFeedback + data.kpis.resolvedFeedback}
+                  label="Feedback closed"
+                  caption="Closed"
+                />
+              )}
             </div>
           </div>
 

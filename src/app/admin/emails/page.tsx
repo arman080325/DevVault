@@ -13,6 +13,7 @@ import {
 } from "@/components/admin/admin-page";
 import { useAdminMotion } from "@/components/admin/admin-motion-context";
 import { Mailroom } from "@/components/admin/mailroom";
+import { ProgressRing } from "@/components/admin/progress-ring";
 import type { EmailReport } from "@/lib/admin/emails";
 
 export default function AdminEmailsPage() {
@@ -28,7 +29,14 @@ export default function AdminEmailsPage() {
 
   return (
     <div className="space-y-5">
-      <PageHead title="Emails">
+      <PageHead
+        title="Emails"
+        tools={
+          ready && sent > 0 ? (
+            <ProgressRing value={delivered} max={sent} label="Emails delivered" caption="Delivered" />
+          ) : undefined
+        }
+      >
         {ready && sent > 0
           ? `${sent.toLocaleString("en-GB")} sent in ${data.days} days, ${((delivered / sent) * 100).toFixed(1)}% delivered. `
           : ""}
